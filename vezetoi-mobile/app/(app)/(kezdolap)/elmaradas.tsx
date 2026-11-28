@@ -1,8 +1,10 @@
-import { Linking, Text, View } from 'react-native'
+import { Linking, View } from 'react-native'
 
-import { DetailSkeleton, ExplainCard, FooterText, StaleStrip } from '@/components/pulse'
+import { SoftHero } from '@/components/belepok-viz'
+import { DetailSkeleton, ExplainCard, StaleStrip } from '@/components/pulse'
 import { WEB_ORIGIN } from '@/lib/api'
 import { shortDateHu } from '@/lib/date'
+import { joinCopy } from '@/lib/format'
 import type { ElmaradasDetail } from '@/lib/pulse-types'
 import { useMobileApi } from '@/lib/use-mobile-api'
 import { Button, ListRow, Screen } from '@/ui'
@@ -20,42 +22,43 @@ export default function ElmaradasScreen() {
 
       {d ? (
         <>
-          <View className="gap-1 px-1">
-            <Text className="text-[13px] font-medium text-muted-foreground">Csúszó rendelések</Text>
-            <Text
-              className="text-[34px] font-bold text-foreground"
-              style={{ fontVariant: ['tabular-nums'], letterSpacing: -0.8 }}
-            >
-              {d.summary.count > 0 ? `${num(d.summary.count)} rendelés` : 'Nincs'}
-            </Text>
-            {d.summary.count > 0 ? (
-              <FooterText tone="warning">
-                {`⚠ ${num(d.summary.meters)} m · ${num(d.summary.notStarted)} el sem indult`}
-              </FooterText>
-            ) : (
-              <FooterText tone="success">✓ Minden rendelés időben van</FooterText>
-            )}
-          </View>
+          <SoftHero
+            value={d.summary.count > 0 ? `${num(d.summary.count)} rendelés` : 'Nincs'}
+            delta={null}
+            deltaLabel={null}
+            verdict={
+              d.summary.count > 0
+                ? { label: 'Csúszik', tone: 'warning' }
+                : { label: 'Időben', tone: 'success' }
+            }
+            meta={
+              d.summary.count > 0
+                ? joinCopy(
+                    `${num(d.summary.meters)} m`,
+                    `${num(d.summary.notStarted)} el sem indult`
+                  )
+                : 'Minden rendelés időben van'
+            }
+          />
 
           {d.rows.length > 0 ? (
-            <View className="gap-2">
-              <Text className="px-1 text-[13px] font-medium text-muted-foreground">
-                {d.summary.count > d.rows.length
-                  ? `A ${d.rows.length} legrégebbi`
-                  : 'Legrégebbi elöl'}
-              </Text>
-              <View className="overflow-hidden rounded-xl border border-border">
-                {d.rows.map((r) => (
-                  <ListRow
-                    key={r.id}
-                    title={`${r.orderNumber} · ${r.customerName}`}
-                    meta={`Gyártás: ${shortDateHu(r.productionDate)} · ${num(r.meters)} m${r.notStarted ? ' · el sem indult' : ''}`}
-                    warning={r.notStarted}
-                    value={`${num(r.daysLate)} napja`}
-                    valueTone="warning"
-                  />
-                ))}
-              </View>
+            <View className="overflow-hidden rounded-xl border border-border">
+              {d.rows.map((r) => (
+                <ListRow
+                  key={r.id}
+                  title={r.orderNumber}
+                  meta={joinCopy(
+                    r.customerName,
+                    `gyártás ${shortDateHu(r.productionDate)}`,
+                    `${num(r.meters)} m`,
+                    r.notStarted ? 'el sem indult' : null
+                  )}
+                  warning={r.notStarted}
+                  value={`${num(r.daysLate)} napja`}
+                  valueTone="warning"
+                  surface="warning"
+                />
+              ))}
             </View>
           ) : null}
 

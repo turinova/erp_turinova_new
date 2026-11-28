@@ -1,6 +1,8 @@
 import { Text, View } from 'react-native'
 
-import { DetailSkeleton, ExplainCard, FooterText, StaleStrip, ThinBar } from '@/components/pulse'
+import { SoftHero } from '@/components/belepok-viz'
+import { DetailSkeleton, ExplainCard, StaleStrip, ThinBar } from '@/components/pulse'
+import { joinCopy } from '@/lib/format'
 import type { SzabasDetail } from '@/lib/pulse-types'
 import { useMobileApi } from '@/lib/use-mobile-api'
 import { Card, Screen } from '@/ui'
@@ -27,18 +29,22 @@ export default function SzabasScreen() {
 
       {d?.today ? (
         <>
-          <View className="gap-1 px-1">
-            <Text className="text-[13px] font-medium text-muted-foreground">Mai szabás lefoglalva</Text>
-            <Text
-              className="text-[34px] font-bold text-foreground"
-              style={{ fontVariant: ['tabular-nums'], letterSpacing: -0.8 }}
-            >
-              {`${d.today.pct}%`}
-            </Text>
+          <SoftHero
+            value={`${d.today.pct}%`}
+            delta={null}
+            deltaLabel={null}
+            verdict={
+              d.today.pct >= 100
+                ? { label: 'Betelt', tone: 'warning' }
+                : null
+            }
+            meta={joinCopy(
+              `${num(d.today.usedM)} / ${num(d.today.limitM)} m`,
+              `${num(d.today.orderCount)} rendelés`
+            )}
+          />
+          <View className="px-1">
             <ThinBar pct={d.today.pct} />
-            <FooterText tone={d.today.pct >= 100 ? 'warning' : 'muted'}>
-              {`${d.today.pct >= 100 ? '⚠ Betelt · ' : ''}${num(d.today.usedM)} / ${num(d.today.limitM)} m · ${num(d.today.orderCount)} rendelés`}
-            </FooterText>
           </View>
 
           {d.byMachine.length > 1 ? (
@@ -64,7 +70,10 @@ export default function SzabasScreen() {
                   key={day.ymd}
                   title={day.label}
                   pct={pct}
-                  detail={`${num(day.usedM)} / ${num(day.limitM)} m · ${num(day.orderCount)} rendelés`}
+                  detail={joinCopy(
+                    `${num(day.usedM)} / ${num(day.limitM)} m`,
+                    `${num(day.orderCount)} rendelés`
+                  )}
                 />
               )
             })}

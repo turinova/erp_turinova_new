@@ -1,31 +1,31 @@
 import { useRouter, type Href } from 'expo-router'
 import {
   ChevronDown,
-  DoorOpen,
   FileText,
   Gauge,
   RotateCw,
-  Scissors,
+  Star,
   TriangleAlert,
-  Users
+  Users,
+  Wallet
 } from 'lucide-react-native'
-import { Alert, Pressable, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Alert, Image, Linking, Pressable, Text, View } from 'react-native'
 
+import { SoftHero, verdictFromDelta } from '@/components/belepok-viz'
 import { FlagsPending } from '@/components/flags-pending'
 import {
-  DeltaFooter,
   FooterText,
   Group,
-  HeroCard,
+  MiniSpark,
   StaleStrip,
-  ThinBar,
-  Tile
+  ThinBar
 } from '@/components/pulse'
 import { useAuth } from '@/features/auth/auth-context'
 import { usePeriod } from '@/features/period/period-context'
 import { useFlags } from '@/features/tenant/flags-context'
 import { getBelepokPeriodGlance, type BelepokPeriodGlance } from '@/lib/belepok'
-import { formatClock, formatDelta, formatFt } from '@/lib/format'
+import { formatClock, formatDelta, formatFt, joinCopy } from '@/lib/format'
 import { getBentMost, type BentMost } from '@/lib/kezdolap'
 import { PERIOD_OPTIONS, type MobilePulse, type Period } from '@/lib/pulse-types'
 import { supabase } from '@/lib/supabase'
@@ -59,7 +59,7 @@ export default function KezdolapScreen() {
   const router = useRouter()
   const tenantId = current?.tenantId ?? null
 
-  const pulse = useMobileApi<MobilePulse>('kezdolap', period, flags.lapszabaszat)
+  const pulse = useMobileApi<MobilePulse>('kezdolap', period, true)
   const belepok = useCachedResource<BelepokPeriodGlance>(
     flags.footcounter && tenantId ? `belepok:${tenantId}:${period}` : null,
     () => getBelepokPeriodGlance(supabase, tenantId ?? '', period)
@@ -73,6 +73,8 @@ export default function KezdolapScreen() {
   if (!flagsReady) return <FlagsPending />
 
   const lap = pulse.data?.lapszabaszat ?? null
+  const google = pulse.data?.google ?? null
+  const inbox = pulse.data?.inbox ?? { partnerCount: 0, kioskCount: 0 }
   const refreshing = pulse.refreshing || belepok.refreshing || bent.refreshing
   const refreshAll = () => {
     void pulse.refresh()
@@ -80,6 +82,22 @@ export default function KezdolapScreen() {
     void bent.refresh()
   }
   const go = (path: string) => () => router.push(path as Href)
+
+  const rendeltDelta = lap
+    ? formatDelta(lap.rendelt.gross, lap.rendelt.compare?.gross ?? null, formatFt)
+    : null
+  const rendeltVerdict = verdictFromDelta(rendeltDelta, {
+    up: 'Erősebb',
+    down: 'Gyengébb',
+    flat: 'Hasonló'
+  })
+
+  const kintlevo = lap?.kintlevo
+  const spark = lap?.spark ?? []
+  const showFigyelem = Boolean(
+    lap && (lap.elmaradas.count > 0 || (kintlevo != null && kintlevo.openDue > 0))
+  )
+  const showBeerkezett = inbox.partnerCount > 0 || inbox.kioskCount > 0
 
   return (
     <Screen contentStyle={{ gap: 20 }} refreshing={refreshing} onRefresh={refreshAll}>
@@ -95,7 +113,7 @@ export default function KezdolapScreen() {
 
       {flags.lapszabaszat && pulse.loading ? <KezdolapSkeleton /> : null}
 
-      {flags.lapszabaszat && pulse.error && !pulse.data ? (
+      {pulse.error && !pulse.data ? (
         <Card tone="danger">
           <Text className="text-[14px] font-semibold text-destructive-foreground">
             Nem sikerült betölteni a számokat.
@@ -107,122 +125,247 @@ export default function KezdolapScreen() {
       ) : null}
 
       {lap ? (
-        <HeroCard
-          icon={Scissors}
-          label={RENDELT_LABEL[period]}
-          value={formatFt(lap.rendelt.gross)}
+        <Pressable
           onPress={go('/rendelt')}
-          footer={
-            <View className="gap-0.5">
-              <DeltaFooter
-                delta={formatDelta(lap.rendelt.gross, lap.rendelt.compare?.gross ?? null, formatFt)}
-                label={lap.rendelt.compareLabel}
-              />
-              <FooterText>
-                {lap.rendelt.count > 0
-                  ? `${num(lap.rendelt.count)} rendelés${
-                      lap.rendelt.compare
-                        ? ` · ${COMPARE_COUNT_WORD[period]}: ${num(Math.round(lap.rendelt.compare.count))}`
-                        : ''
-                    }`
-                  : `Még nincs rendelés ${PERIOD_WORD[period]}`}
-              </FooterText>
-            </View>
-          }
-        />
+          accessibilityRole="button"
+          accessibilityLabel={RENDELT_LABEL[period]}
+          style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+        >
+          <SoftHero
+            value={formatFt(lap.rendelt.gross)}
+            delta={rendeltDelta}
+            deltaLabel={lap.rendelt.compareLabel}
+            verdict={rendeltVerdict}
+            meta={
+              lap.rendelt.count > 0
+                ? joinCopy(
+                    `${num(lap.rendelt.count)} rendelés`,
+                    lap.rendelt.compare
+                      ? `${COMPARE_COUNT_WORD[period]} ${num(Math.round(lap.rendelt.compare.count))}`
+                      : null
+                  )
+                : `Még nincs rendelés ${PERIOD_WORD[period]}`
+            }
+            trailing={
+              spark.length >= 2 ? <MiniSpark values={spark} width={76} height={40} /> : null
+            }
+          />
+        </Pressable>
       ) : null}
 
-      {lap || (flags.footcounter && belepok.data) ? (
-        <View className="flex-row gap-3">
+      {showFigyelem && lap ? (
+        <Group>
+          <View className="overflow-hidden rounded-xl border border-border">
+            {lap.elmaradas.count > 0 ? (
+              <ListRow
+                leading={<TriangleAlert size={18} color={colors.warning} />}
+                title="Elmaradás"
+                meta={
+                  lap.elmaradas.notStarted > 0
+                    ? joinCopy(
+                        `${num(lap.elmaradas.meters)} m`,
+                        `${num(lap.elmaradas.notStarted)} el sem indult`
+                      )
+                    : `${num(lap.elmaradas.meters)} m csúszik`
+                }
+                value={`${num(lap.elmaradas.count)} rendelés`}
+                valueTone="warning"
+                surface="warning"
+                onPress={go('/elmaradas')}
+              />
+            ) : null}
+            {kintlevo && kintlevo.openDue > 0 ? (
+              <ListRow
+                leading={<Wallet size={18} color={colors.warning} />}
+                title="Kintlévő"
+                meta={
+                  kintlevo.paidPct != null
+                    ? joinCopy(
+                        `${num(kintlevo.orderCount)} megrendelés`,
+                        `${kintlevo.paidPct}% fizetve`
+                      )
+                    : `${num(kintlevo.orderCount)} megrendelés`
+                }
+                value={formatFt(kintlevo.openDue)}
+                valueTone="warning"
+                surface="warning"
+                onPress={go('/rendelt')}
+              />
+            ) : null}
+          </View>
+        </Group>
+      ) : null}
+
+      {lap || bent.data || (flags.footcounter && belepok.data) ? (
+        <Group>
           {lap ? (
-            <Tile
-              icon={FileText}
-              label="Ajánlatok"
-              value={`${num(lap.ajanlatok.total)} db`}
-              onPress={go('/ajanlatok')}
-              footer={
+            <View className="flex-row gap-2">
+              {lap.szabas ? (
+                <Pressable
+                  onPress={go('/szabas')}
+                  accessibilityRole="button"
+                  className="min-w-0 flex-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-3"
+                  style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+                >
+                  <View className="flex-row items-center gap-1.5">
+                    <Gauge size={14} color={colors.inkMuted} />
+                    <Text className="text-[12px] font-medium text-muted-foreground">Szabás</Text>
+                  </View>
+                  <Text
+                    className="text-[22px] font-bold text-foreground"
+                    style={{ fontVariant: ['tabular-nums'] }}
+                  >
+                    {lap.szabas.pct}%
+                  </Text>
+                  <ThinBar pct={lap.szabas.pct} />
+                  <FooterText tone={lap.szabas.pct >= 100 ? 'warning' : 'muted'}>
+                    {`${lap.szabas.pct >= 100 ? '⚠ ' : ''}${num(lap.szabas.usedM)} / ${num(lap.szabas.limitM)} m`}
+                  </FooterText>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={go('/ajanlatok')}
+                accessibilityRole="button"
+                className="min-w-0 flex-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-3"
+                style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+              >
+                <View className="flex-row items-center gap-1.5">
+                  <FileText size={14} color={colors.inkMuted} />
+                  <Text className="text-[12px] font-medium text-muted-foreground">Ajánlatok</Text>
+                </View>
+                <Text
+                  className="text-[22px] font-bold text-foreground"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                >
+                  {`${num(lap.ajanlatok.total)} db`}
+                </Text>
                 <FooterText>
                   {lap.ajanlatok.partner.count > 0
                     ? `${num(lap.ajanlatok.partner.count)} partnertől`
                     : 'partnertől nem jött'}
                 </FooterText>
-              }
-            />
-          ) : null}
-          {flags.footcounter && belepok.data ? (
-            <BelepokTile glance={belepok.data} onPress={go('/belepok')} />
-          ) : null}
-        </View>
-      ) : null}
-
-      {lap || bent.data ? (
-        <Group title="Most">
-          {lap ? (
-            <View className="flex-row gap-3">
-              {lap.szabas ? (
-                <Tile
-                  icon={Gauge}
-                  label="Szabás ma"
-                  value={`${lap.szabas.pct}%`}
-                  onPress={go('/szabas')}
-                  footer={
-                    <>
-                      <ThinBar pct={lap.szabas.pct} />
-                      <FooterText tone={lap.szabas.pct >= 100 ? 'warning' : 'muted'}>
-                        {`${lap.szabas.pct >= 100 ? '⚠ ' : ''}${num(lap.szabas.usedM)} / ${num(lap.szabas.limitM)} m`}
-                      </FooterText>
-                    </>
-                  }
-                />
-              ) : null}
-              <Tile
-                icon={TriangleAlert}
-                label="Elmaradás"
-                value={lap.elmaradas.count > 0 ? `${num(lap.elmaradas.count)} rendelés` : 'Nincs'}
-                onPress={go('/elmaradas')}
-                footer={
-                  lap.elmaradas.count > 0 ? (
-                    <View className="gap-0.5">
-                      <FooterText tone="warning">
-                        {lap.elmaradas.notStarted > 0
-                          ? `⚠ ${num(lap.elmaradas.notStarted)} el sem indult`
-                          : `⚠ ${num(lap.elmaradas.meters)} m csúszik`}
-                      </FooterText>
-                      {lap.elmaradas.notStarted > 0 ? (
-                        <FooterText>{`${num(lap.elmaradas.meters)} m`}</FooterText>
-                      ) : null}
-                    </View>
-                  ) : (
-                    <FooterText tone="success">✓ Minden időben</FooterText>
-                  )
-                }
-              />
+              </Pressable>
             </View>
           ) : null}
-          {bent.data ? (
-            <View className="overflow-hidden rounded-2xl border border-border">
+
+          <View className="overflow-hidden rounded-xl border border-border">
+            {bent.data ? (
               <ListRow
                 leading={<Users size={18} color={colors.inkMuted} />}
                 title="Bent most"
                 value={`${bent.data.bentCount} / ${bent.data.activeCount}`}
                 onPress={go('/jelenlet')}
               />
-            </View>
-          ) : null}
+            ) : null}
+            {flags.footcounter && belepok.data ? (
+              <BelepokRow glance={belepok.data} onPress={go('/belepok')} />
+            ) : null}
+          </View>
         </Group>
       ) : null}
 
-      {!flags.lapszabaszat ? (
+      {showBeerkezett ? (
+        <Group>
+          <View className="overflow-hidden rounded-xl border border-border">
+            {inbox.partnerCount > 0 ? (
+              <ListRow
+                title="Partner ajánlatok"
+                value={`${num(inbox.partnerCount)} új`}
+                valueTone="default"
+                onPress={go('/ajanlatok')}
+              />
+            ) : null}
+            {inbox.kioskCount > 0 ? (
+              <ListRow
+                title="Kiosk ajánlatok"
+                value={`${num(inbox.kioskCount)} új`}
+                onPress={go('/ajanlatok')}
+              />
+            ) : null}
+          </View>
+        </Group>
+      ) : null}
+
+      {google ? (
+        <Group>
+          <Pressable
+            onPress={() => {
+              const url = google.placeId
+                ? `https://search.google.com/local/reviews?placeid=${encodeURIComponent(google.placeId)}`
+                : 'https://www.google.com/maps'
+              void Linking.openURL(url)
+            }}
+            accessibilityRole="link"
+            className="flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-3"
+            style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+          >
+            <Star size={18} color={colors.ink} fill={colors.ink} />
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text
+                className="text-[15px] font-semibold text-foreground"
+                style={{ fontVariant: ['tabular-nums'] }}
+              >
+                {google.rating.toFixed(1).replace('.', ',')}
+              </Text>
+              <Text className="text-[12px] text-muted-foreground">
+                {joinCopy(
+                  `${num(google.count)} értékelés`,
+                  google.delta30d != null && google.delta30d > 0
+                    ? `+${num(google.delta30d)} / 30 nap`
+                    : 'Google'
+                )}
+              </Text>
+            </View>
+            {google.series.length >= 2 ? (
+              <MiniSpark values={google.series} width={64} height={32} />
+            ) : null}
+          </Pressable>
+        </Group>
+      ) : null}
+
+      {!flags.lapszabaszat && !flags.footcounter && !flags.jelenlet && !google ? (
         <Card>
           <Text className="text-[14px] font-semibold text-foreground">
-            A lapszabászat modul nincs bekapcsolva.
+            Nincs megjeleníthető modul.
           </Text>
           <Text className="text-[13px] text-muted-foreground">
-            Itt jelennének meg a rendelések, az ajánlatok, a szabás és az elmaradás.
+            Kapcsolj be lapszabászatot, belépőket vagy jelenlétet a Turinova adminban.
           </Text>
         </Card>
       ) : null}
     </Screen>
+  )
+}
+
+function BelepokRow({
+  glance,
+  onPress
+}: {
+  glance: BelepokPeriodGlance
+  onPress: () => void
+}) {
+  if (glance.closed) {
+    return (
+      <ListRow
+        title="Belépők"
+        value="Zárva"
+        meta="ma nincs nyitva"
+        onPress={onPress}
+      />
+    )
+  }
+  const delta = formatDelta(glance.value, glance.compare)
+  return (
+    <ListRow
+      title="Belépők"
+      value={`${num(glance.value)} fő`}
+      meta={
+        delta.text !== 'Nincs összevetési adat'
+          ? joinCopy(delta.text, glance.compareLabel)
+          : glance.compareLabel
+      }
+      onPress={onPress}
+    />
   )
 }
 
@@ -238,6 +381,14 @@ function KezdolapHeader({
   const { current, memberships, selectTenant } = useAuth()
   const multi = memberships.length > 1
   const stale = updatedAt != null && Date.now() - updatedAt > STALE_AFTER_MS
+  const logoUrl = current?.logoUrl ?? null
+  const [logoFailed, setLogoFailed] = useState(false)
+
+  useEffect(() => {
+    setLogoFailed(false)
+  }, [logoUrl, current?.tenantId])
+
+  const showLogo = Boolean(logoUrl) && !logoFailed
 
   const pickTenant = () => {
     Alert.alert('Cég váltása', undefined, [
@@ -258,16 +409,26 @@ function KezdolapHeader({
         disabled={!multi}
         accessibilityRole={multi ? 'button' : 'header'}
         accessibilityLabel={multi ? `Cég: ${current?.tenantName}. Váltás` : current?.tenantName}
-        className="min-w-0 flex-1 flex-row items-center gap-1"
+        className="min-w-0 flex-1 flex-row items-center gap-1.5"
         style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
       >
-        <Text
-          className="shrink text-[22px] font-bold text-foreground"
-          style={{ letterSpacing: -0.4 }}
-          numberOfLines={1}
-        >
-          {current?.tenantName ?? ''}
-        </Text>
+        {showLogo && logoUrl ? (
+          <Image
+            source={{ uri: logoUrl }}
+            accessibilityIgnoresInvertColors
+            resizeMode="contain"
+            onError={() => setLogoFailed(true)}
+            style={{ height: 28, width: 160, maxWidth: '100%' }}
+          />
+        ) : (
+          <Text
+            className="shrink text-[22px] font-bold text-foreground"
+            style={{ letterSpacing: -0.4 }}
+            numberOfLines={1}
+          >
+            {current?.tenantName ?? ''}
+          </Text>
+        )}
         {multi ? <ChevronDown size={18} color={colors.inkMuted} strokeWidth={2.25} /> : null}
       </Pressable>
       <Pressable
@@ -294,43 +455,14 @@ function KezdolapHeader({
   )
 }
 
-function BelepokTile({ glance, onPress }: { glance: BelepokPeriodGlance; onPress: () => void }) {
-  if (glance.closed) {
-    return (
-      <Tile
-        icon={DoorOpen}
-        label="Belépők"
-        value="Zárva"
-        onPress={onPress}
-        footer={<FooterText>ma nincs nyitva</FooterText>}
-      />
-    )
-  }
-  return (
-    <Tile
-      icon={DoorOpen}
-      label="Belépők"
-      value={`${num(glance.value)} fő`}
-      onPress={onPress}
-      footer={
-        <DeltaFooter delta={formatDelta(glance.value, glance.compare)} label={glance.compareLabel} />
-      }
-    />
-  )
-}
-
 function KezdolapSkeleton() {
   return (
     <View className="gap-3">
-      <Skeleton className="h-40 w-full rounded-2xl" label="Kezdőlap betöltése" />
-      <View className="flex-row gap-3">
-        <Skeleton className="h-[128px] flex-1 rounded-2xl" />
-        <Skeleton className="h-[128px] flex-1 rounded-2xl" />
-      </View>
-      <Skeleton className="mt-3 h-4 w-20" />
-      <View className="flex-row gap-3">
-        <Skeleton className="h-[128px] flex-1 rounded-2xl" />
-        <Skeleton className="h-[128px] flex-1 rounded-2xl" />
+      <Skeleton className="h-36 w-full rounded-xl" label="Kezdőlap betöltése" />
+      <Skeleton className="h-16 w-full rounded-xl" />
+      <View className="flex-row gap-2">
+        <Skeleton className="h-28 flex-1 rounded-xl" />
+        <Skeleton className="h-28 flex-1 rounded-xl" />
       </View>
     </View>
   )

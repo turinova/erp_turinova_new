@@ -9,6 +9,8 @@ export type TenantMembership = {
   tenantName: string
   tenantSlug: string
   tenantStatus: string
+  /** `tenant_companies.logo_url` — Kezdőlap header; null → cégnév. */
+  logoUrl: string | null
 }
 
 type TenantEmbed = {
@@ -68,7 +70,7 @@ export async function listActiveMemberships(
     tenants: TenantEmbed | TenantEmbed[] | null
   }>
 
-  return rows
+  const base = rows
     .map((row) => {
       const t = normalizeTenant(row.tenants)
       if (!t || t.status === 'churned') return null
@@ -78,10 +80,40 @@ export async function listActiveMemberships(
         role: row.role,
         tenantName: t.name,
         tenantSlug: t.slug,
-        tenantStatus: t.status
+        tenantStatus: t.status,
+        logoUrl: null as string | null
       } satisfies TenantMembership
     })
     .filter((m): m is TenantMembership => m != null)
+
+  if (base.length === 0) return base
+
+  const { data: companies, error: companyError } = await supabase
+    .from('tenant_companies')
+    .select('tenant_id, logo_url')
+    .in(
+      'tenant_id',
+      base.map((m) => m.tenantId)
+    )
+
+  if (companyError) {
+    console.warn('[memberships] logo_url', companyError.message)
+    return base
+  }
+
+  const logoByTenant = new Map<string, string | null>()
+  for (const row of companies ?? []) {
+    const url = (row as { tenant_id: string; logo_url: string | null }).logo_url
+    logoByTenant.set(
+      (row as { tenant_id: string }).tenant_id,
+      typeof url === 'string' && url.length > 0 ? url : null
+    )
+  }
+
+  return base.map((m) => ({
+    ...m,
+    logoUrl: logoByTenant.get(m.tenantId) ?? null
+  }))
 }
 
 export function pickMembership(

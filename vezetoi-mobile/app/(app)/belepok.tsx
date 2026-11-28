@@ -2,10 +2,19 @@ import { useCallback, useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ChevronLeft, ChevronRight } from 'lucide-react-native'
 
-import { CountBarsCard } from '@/components/count-bars-card'
+import {
+  HourBars,
+  MetaChips,
+  ProgressRing,
+  PropRow,
+  SoftHero,
+  WeatherImpactCard,
+  WeatherStrip,
+  verdictFromDelta
+} from '@/components/belepok-viz'
 import { DeviceStatus } from '@/components/device-status'
 import { FlagsPending } from '@/components/flags-pending'
-import { StatCard } from '@/components/stat-card'
+import { DetailSkeleton, ExplainCard } from '@/components/pulse'
 import { useAuth } from '@/features/auth/auth-context'
 import { useFlags } from '@/features/tenant/flags-context'
 import {
@@ -19,10 +28,11 @@ import {
   type BelepokWeek
 } from '@/lib/belepok'
 import { budapestYearMonth } from '@/lib/date'
+import { formatDelta, joinCopy } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
 import { useBudapestToday } from '@/lib/use-budapest-today'
 import { colors } from '@/theme'
-import { Card, HeroMetric, Screen, SegmentedControl, Skeleton } from '@/ui'
+import { Card, Screen, SegmentedControl } from '@/ui'
 
 const PERIODS: { id: BelepokPeriod; label: string }[] = [
   { id: 'today', label: 'Ma' },
@@ -31,22 +41,10 @@ const PERIODS: { id: BelepokPeriod; label: string }[] = [
 ]
 
 const fmt = (n: number) => new Intl.NumberFormat('hu-HU').format(n)
+const fmtFo = (n: number) => `${fmt(n)} fő`
 
-function compareLine(
-  current: number,
-  prev: number,
-  against: string
-): { text: string; tone: 'muted' | 'success' | 'warning' } {
-  if (prev <= 0) {
-    return current > 0
-      ? { text: `${against.charAt(0).toUpperCase()}${against.slice(1)} nem volt mért belépő.`, tone: 'muted' }
-      : { text: `Nincs mért belépő, ${against} sem volt.`, tone: 'muted' }
-  }
-  const pct = Math.round(((current - prev) / prev) * 100)
-  if (pct === 0) return { text: `Ugyanannyi, mint ${against} (${fmt(prev)} fő)`, tone: 'muted' }
-  return pct > 0
-    ? { text: `▲ ${pct}%-kal több, mint ${against} (${fmt(prev)} fő)`, tone: 'success' }
-    : { text: `▼ ${Math.abs(pct)}%-kal kevesebb, mint ${against} (${fmt(prev)} fő)`, tone: 'warning' }
+function dayName(name: string) {
+  return name.charAt(0).toUpperCase() + name.slice(1)
 }
 
 export default function BelepokTab() {
@@ -72,6 +70,7 @@ export default function BelepokTab() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(false)
+  const [showMonthDays, setShowMonthDays] = useState(false)
 
   const load = useCallback(async () => {
     if (!current || !flags.footcounter) {
@@ -90,11 +89,11 @@ export default function BelepokTab() {
       setLoading(false)
       setRefreshing(false)
     }
-    // todayYmd: éjfél után a „Ma” / „7 nap” nézet újratölt.
   }, [current, flags.footcounter, period, year, month, todayYmd])
 
   useEffect(() => {
     setLoading(true)
+    setShowMonthDays(false)
     void load()
   }, [load])
 
@@ -107,8 +106,7 @@ export default function BelepokTab() {
         <Card>
           <Text className="text-[15px] font-semibold text-foreground">Nincs belépőszámláló</Text>
           <Text className="text-[13px] leading-[18px] text-muted-foreground">
-            Ehhez a céghez nincs bekapcsolva. Kérj jogosultságot a Turinova
-            adminisztrátortól.
+            Ehhez a céghez nincs bekapcsolva. Kérj jogosultságot a Turinova adminisztrátortól.
           </Text>
         </Card>
       </Screen>
@@ -126,7 +124,7 @@ export default function BelepokTab() {
         void load()
       }}
     >
-      {device ? <DeviceStatus device={device} /> : <View className="h-4" />}
+      {device ? <DeviceStatus device={device} /> : null}
 
       <SegmentedControl options={PERIODS} value={period} onChange={setPeriod} />
 
@@ -143,7 +141,7 @@ export default function BelepokTab() {
         />
       ) : null}
 
-      {loading ? <BelepokSkeleton /> : null}
+      {loading ? <DetailSkeleton /> : null}
 
       {!loading && error ? (
         <Card tone="danger">
@@ -159,7 +157,11 @@ export default function BelepokTab() {
       {!loading && !error && period === 'today' && today ? <TodayView data={today} /> : null}
       {!loading && !error && period === 'week' && week ? <WeekView data={week} /> : null}
       {!loading && !error && period === 'month' && monthData ? (
-        <MonthView data={monthData} />
+        <MonthView
+          data={monthData}
+          showDays={showMonthDays}
+          onToggleDays={() => setShowMonthDays((v) => !v)}
+        />
       ) : null}
     </Screen>
   )
@@ -168,186 +170,243 @@ export default function BelepokTab() {
 function TodayView({ data }: { data: BelepokToday }) {
   if (data.closed) {
     return (
-      <Card>
-        <Text className="text-[15px] font-semibold text-foreground">Ma zárva</Text>
-        <Text className="text-[13px] text-muted-foreground">
-          A nyitvatartás szerint ma nincs nyitva a bolt.
-        </Text>
-      </Card>
+      <>
+        <SoftHero
+          value="Zárva"
+          delta={null}
+          deltaLabel={null}
+          verdict={null}
+          meta="Ma nincs nyitvatartás."
+        />
+        {data.weather ? <WeatherStrip weather={data.weather} /> : null}
+        <ExplainCard
+          lines={[
+            'A belépő a számláló által mért belépés nyitvatartási órákban.',
+            'Zárva napokon nem számolunk forgalmat.'
+          ]}
+        />
+      </>
     )
   }
 
+  const until = data.todayIn
+  const baseline = data.typicalUntil
+  const delta =
+    baseline != null
+      ? formatDelta(until, baseline, fmtFo)
+      : data.mood
+        ? { text: data.mood.text, tone: data.mood.tone }
+        : null
+
+  const progressPct =
+    baseline != null && baseline > 0 ? Math.round((until / baseline) * 100) : null
+
+  const verdict = verdictFromDelta(delta, {
+    up: 'Erősebb a tipikusnál',
+    down: 'Gyengébb a tipikusnál',
+    flat: 'Tipikus szint'
+  })
+
+  const openHours = data.hours.filter((h) => h.value != null || h.isNow)
+
   return (
     <>
-      <View className="px-1">
-        <HeroMetric
-          align="left"
-          label="Ma bejött"
-          value={`${fmt(data.todayIn)} fő`}
-          delta={data.mood}
-          hint={data.mood ? null : data.typicalLine}
-        />
-      </View>
+      <SoftHero
+        value={fmtFo(data.todayIn)}
+        delta={delta}
+        deltaLabel={baseline != null ? 'tipikus ilyenkor' : null}
+        verdict={verdict}
+        meta={data.typicalLine}
+        trailing={progressPct != null ? <ProgressRing pct={progressPct} /> : null}
+      />
 
-      <View className="flex-row gap-3">
-        <StatCard
-          label="Bent most"
-          value={`≈ ${fmt(data.insideNow)} fő`}
-          hint="becslés: belépők − kilépők"
-        />
-        <StatCard
-          label="Csúcsóra"
-          value={data.peakHour != null ? `${data.peakHour}–${data.peakHour + 1} óra` : 'Még nincs'}
-          hint={data.peakHour != null ? `${fmt(data.peakCount)} fő jött be` : null}
-        />
-      </View>
+      {data.weather ? <WeatherStrip weather={data.weather} /> : null}
 
-      {data.todayIn > 0 ? (
-        <CountBarsCard
-          title="Óráról órára"
-          unit="belépő"
-          color={colors.belepok}
-          softColor={colors.belepokSoft}
-          bars={data.hours.map((h) => ({
-            x: String(h.hour),
-            title: `${h.hour}:00–${h.hour + 1}:00`,
-            value: h.value,
-            highlight: h.isNow
-          }))}
-          ticks={5}
-        >
-          <Text className="text-[12px] leading-[17px] text-muted-foreground">
-            Az erős oszlop a mostani óra. Nyitvatartás: {data.openLabel} óra. Tartsd rajta
-            az ujjad a pontos számért.
-          </Text>
-        </CountBarsCard>
-      ) : (
-        <Card>
-          <Text className="text-[14px] text-muted-foreground">Ma még senki nem jött be.</Text>
-        </Card>
-      )}
+      <MetaChips
+        items={[
+          { label: 'Bent most', value: `≈ ${fmt(data.insideNow)}` },
+          {
+            label: 'Csúcs',
+            value:
+              data.peakHour != null
+                ? `${data.peakHour}–${data.peakHour + 1}, ${fmt(data.peakCount)} fő`
+                : '—'
+          }
+        ]}
+      />
+
+      {openHours.length > 0 ? (
+        <View className="overflow-hidden rounded-xl border border-border bg-card px-4 py-3">
+          <HourBars hours={openHours} peakHour={data.peakHour} />
+        </View>
+      ) : null}
+
+      <ExplainCard
+        lines={[
+          'Belépő = mért belépés a nyitvatartásban.',
+          'Bent most = belépők − kilépők (becslés).',
+          'A tipikus érték az elmúlt hasonló hétköznapok átlaga ugyaneddig az óráig.',
+          'Az időjárás a nyitvatartási órákra vonatkozik.'
+        ]}
+      />
     </>
   )
 }
 
 function WeekView({ data }: { data: BelepokWeek }) {
+  const delta = formatDelta(data.total, data.prevTotal > 0 ? data.prevTotal : null, fmtFo)
+  const verdict = verdictFromDelta(delta, {
+    up: 'Erősebb hét',
+    down: 'Gyengébb hét',
+    flat: 'Hasonló hét'
+  })
+  const max = Math.max(...data.days.map((d) => d.value), 1)
+
   return (
     <>
+      <SoftHero
+        value={fmtFo(data.total)}
+        delta={delta}
+        deltaLabel="előző 7 nap"
+        verdict={verdict}
+        meta={
+          joinCopy(
+            data.avgOpenDay > 0 ? `Átlag ${fmtFo(data.avgOpenDay)} / nyitvatartási nap` : null,
+            data.weatherHint,
+            data.best ? `Legerősebb: ${data.best.title.replace(/^Ma, /, '')}` : null,
+            data.worst && data.worst.ymd !== data.best?.ymd
+              ? `Leggyengébb: ${data.worst.title.replace(/^Ma, /, '')}`
+              : null
+          ) || null
+        }
+      />
+
       <View className="px-1">
-        <HeroMetric
-          align="left"
-          label="Az utolsó 7 napban bejött"
-          value={`${fmt(data.total)} fő`}
-          delta={compareLine(data.total, data.prevTotal, 'az előző 7 napban')}
-          hint={data.avgOpenDay > 0 ? `Átlagosan ${fmt(data.avgOpenDay)} fő egy nyitvatartási napon.` : null}
-        />
+        {[...data.days].reverse().map((d, i) => (
+          <PropRow
+            key={d.ymd}
+            first={i === 0}
+            name={d.title.replace(/^Ma, /, 'Ma, ')}
+            value={d.value}
+            display={fmtFo(d.value)}
+            max={max}
+            strong={data.best?.ymd === d.ymd}
+            weatherKind={d.weatherKind}
+          />
+        ))}
       </View>
 
-      <CountBarsCard
-        title="Napról napra"
-        unit="belépő"
-        color={colors.belepok}
-        softColor={colors.belepokSoft}
-        bars={data.days.map((d) => ({
-          x: d.label,
-          title: d.title,
-          value: d.value,
-          highlight: d.highlight
-        }))}
-      >
-        {data.best ? (
-          <Text className="text-[13px] text-foreground">
-            Legforgalmasabb nap: {data.best.title.split(', ').pop()},{' '}
-            <Text className="font-semibold">{fmt(data.best.value)} fő</Text>
-          </Text>
-        ) : (
-          <Text className="text-[13px] text-muted-foreground">Az elmúlt 7 napban senki.</Text>
-        )}
-        <Text className="text-[12px] text-muted-foreground">Az erős oszlop a mai nap.</Text>
-      </CountBarsCard>
+      <ExplainCard
+        lines={[
+          '7 nap = ma + az előző 6 naptári nap.',
+          'Az összevetés az azt megelőző 7 nap összesen.',
+          'Az ikonok a jelentős esőt / szelet / hideget jelzik.'
+        ]}
+      />
     </>
   )
 }
 
-function MonthView({ data }: { data: BelepokMonth }) {
-  const ranked = data.weekdays.filter((w) => w.samples > 0)
-  const top = ranked.length ? ranked.reduce((a, b) => (b.avg > a.avg ? b : a)) : null
-  const low = ranked.length ? ranked.reduce((a, b) => (b.avg < a.avg ? b : a)) : null
+function MonthView({
+  data,
+  showDays,
+  onToggleDays
+}: {
+  data: BelepokMonth
+  showDays: boolean
+  onToggleDays: () => void
+}) {
   const isCurrent = !data.canGoNextMonth
+  const delta = formatDelta(data.total, data.prevTotal > 0 ? data.prevTotal : null, fmtFo)
+  const verdict = verdictFromDelta(delta, {
+    up: 'Erősebb hónap',
+    down: 'Gyengébb hónap',
+    flat: 'Hasonló hónap'
+  })
+  const ranked = data.weekdays.filter((w) => w.samples > 0).sort((a, b) => b.avg - a.avg)
+  const weekdayBars = data.weekdays.filter((w) => w.samples > 0)
+  const wdMax = Math.max(...weekdayBars.map((w) => w.avg), 1)
+  const dayMax = Math.max(...data.days.map((d) => d.value), 1)
 
   return (
     <>
-      <View className="px-1">
-        <HeroMetric
-          align="left"
-          label={isCurrent ? 'Ebben a hónapban eddig bejött' : 'Ebben a hónapban bejött'}
-          value={`${fmt(data.total)} fő`}
-          delta={compareLine(
-            data.total,
-            data.prevTotal,
-            isCurrent ? 'a teljes előző hónapban' : 'az előző hónapban'
+      <SoftHero
+        value={fmtFo(data.total)}
+        delta={delta}
+        deltaLabel={isCurrent ? 'teljes előző hónap' : 'előző hónap'}
+        verdict={verdict}
+        meta={
+          data.openDays > 0
+            ? joinCopy(`${data.openDays} nap`, `átlag ${fmtFo(data.avgOpenDay)}`)
+            : null
+        }
+      />
+
+      {data.best ? (
+        <Text className="px-1 text-[13px] text-muted-foreground">
+          {joinCopy(
+            `Legjobb nap: ${data.best.title}`,
+            fmtFo(data.best.value),
+            data.peakHour != null ? `csúcsóra ${data.peakHour}–${data.peakHour + 1}` : null
           )}
-          hint={
-            data.openDays > 0
-              ? `${data.openDays} nyitvatartási nap · átlagosan ${fmt(data.avgOpenDay)} fő naponta`
-              : null
-          }
-        />
-      </View>
-
-      {data.total > 0 ? (
-        <CountBarsCard
-          title="Napról napra"
-          unit="belépő"
-          color={colors.belepok}
-          softColor={colors.belepokSoft}
-          bars={data.days.map((d) => ({
-            x: d.label,
-            title: d.title,
-            value: d.value,
-            highlight: d.highlight
-          }))}
-          ticks={5}
-        >
-          {data.best ? (
-            <Text className="text-[13px] text-foreground">
-              Legjobb nap: {data.best.title},{' '}
-              <Text className="font-semibold">{fmt(data.best.value)} fő</Text>
-            </Text>
-          ) : null}
-          {data.peakHour != null ? (
-            <Text className="text-[12px] text-muted-foreground">
-              A hónap legforgalmasabb órája: {data.peakHour}–{data.peakHour + 1} óra.
-            </Text>
-          ) : null}
-        </CountBarsCard>
-      ) : (
-        <Card>
-          <Text className="text-[14px] text-muted-foreground">Ebben a hónapban senki.</Text>
-        </Card>
-      )}
-
-      {top && low && ranked.length > 1 ? (
-        <CountBarsCard
-          title="Melyik napon jönnek a legtöbben?"
-          unit="fő átlagosan"
-          color={colors.belepok}
-          softColor={colors.belepokSoft}
-          orientation="horizontal"
-          bars={data.weekdays.map((w) => ({
-            x: w.label,
-            title: `${w.name.charAt(0).toUpperCase()}${w.name.slice(1)} (átlag)`,
-            value: w.avg,
-            highlight: w.weekday === top.weekday
-          }))}
-        >
-          <Text className="text-[13px] leading-[18px] text-foreground">
-            <Text className="font-semibold">{top.name.charAt(0).toUpperCase() + top.name.slice(1)}</Text>{' '}
-            jön a legtöbb ember (átlag {fmt(top.avg)} fő), {low.name} a legkevesebb (
-            {fmt(low.avg)} fő).
-          </Text>
-        </CountBarsCard>
+        </Text>
       ) : null}
+
+      {weekdayBars.length > 0 ? (
+        <View className="rounded-xl border border-border bg-card px-4 py-1">
+          {weekdayBars.map((w, i) => (
+            <PropRow
+              key={w.weekday}
+              first={i === 0}
+              name={dayName(w.name)}
+              value={w.avg}
+              display={fmtFo(w.avg)}
+              max={wdMax}
+              note={`${w.samples} nap alapján`}
+              strong={ranked[0]?.weekday === w.weekday}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      <WeatherImpactCard impact={data.weatherImpact} monthLabel={data.monthLabel} />
+
+      {data.days.length > 0 ? (
+        <Pressable onPress={onToggleDays} accessibilityRole="button" className="px-1 py-1">
+          <Text className="text-[13px] font-medium text-muted-foreground">
+            {showDays ? 'Napi lista elrejtése' : 'Napi lista mutatása'}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {showDays ? (
+        <View className="px-1">
+          {[...data.days]
+            .filter((d) => d.value > 0)
+            .sort((a, b) => b.value - a.value)
+            .map((d, i) => (
+              <PropRow
+                key={d.ymd}
+                first={i === 0}
+                name={d.title}
+                value={d.value}
+                display={fmtFo(d.value)}
+                max={dayMax}
+                strong={data.best?.ymd === d.ymd}
+                weatherKind={d.weatherKind}
+              />
+            ))}
+        </View>
+      ) : null}
+
+      <ExplainCard
+        lines={[
+          'Havi összesen: a hónap elejétől máig (vagy a hónap végéig).',
+          'Hétköznap-átlag: csak napokból, ahol volt legalább 1 belépő.',
+          'Időjárás-hatás: nyitvatartási napok bucketjei a havi átlaghoz képest.',
+          'Előző hónap: teljes naptári hónap összesen.'
+        ]}
+      />
     </>
   )
 }
@@ -364,7 +423,7 @@ function MonthStepper({
   onShift: (d: -1 | 1) => void
 }) {
   return (
-    <View className="flex-row items-center justify-between">
+    <View className="flex-row items-center justify-between px-1">
       <Pressable
         disabled={!canPrev}
         onPress={() => onShift(-1)}
@@ -388,19 +447,6 @@ function MonthStepper({
       >
         <ChevronRight size={20} color={colors.ink} />
       </Pressable>
-    </View>
-  )
-}
-
-function BelepokSkeleton() {
-  return (
-    <View className="gap-3">
-      <View className="gap-2 px-1">
-        <Skeleton className="h-4 w-28" label="Belépők betöltése" />
-        <Skeleton className="h-11 w-40" />
-        <Skeleton className="h-4 w-64" />
-      </View>
-      <Skeleton className="h-48 w-full rounded-xl" />
     </View>
   )
 }

@@ -59,10 +59,38 @@ Walkthrough:
 Intended distribution: Unlisted App (partner / customer leadership BYOD).
 ```
 
-### 5) Utána
+### 5) Production build (kész) + submit
 
-- Production / TestFlight build + submit
-- Unlisted kérvény (miután a build review alatt / approved)
+Production IPA (buildNumber **3**):  
+https://expo.dev/accounts/turinova/projects/vezetoi-mobile/builds/a7a068fa-c90f-4efc-b5f5-529c2c876ac0
+
+**Submithez kell egy App Store Connect app** (még nincs `ascAppId` az `eas.json`-ban):
+
+1. [App Store Connect](https://appstoreconnect.apple.com) → **My Apps → + → New App**
+   - Platforms: iOS  
+   - Name: **Turinova Admin**  
+   - Primary language: Hungarian  
+   - Bundle ID: `hu.optinova.vezetoi`  
+   - SKU: `vezetoi-mobile`  
+   - User Access: Full Access  
+2. Az app oldal URL-jéből / App Information → **Apple ID** (szám) = `ascAppId`
+3. Tedd az `eas.json` `submit.production` alá:
+   ```json
+   "submit": {
+     "production": {
+       "ios": { "ascAppId": "XXXXXXXXXX" }
+     }
+   }
+   ```
+4. Majd:
+   ```bash
+   cd vezetoi-mobile
+   npx eas-cli submit -p ios --id a7a068fa-c90f-4efc-b5f5-529c2c876ac0 --non-interactive
+   ```
+5. ASC → a verzió → **App Privacy**, képernyőképek (6,9"), Support URL, Privacy Policy:  
+   `https://app.optinova.hu/adatkezelesi-tajekoztato`  
+   Review Notes: fenti demó sablon + *Intended for unlisted distribution.*
+6. Submit for Review → utána [Unlisted kérvény](https://developer.apple.com/support/unlisted-app-distribution/)
 
 ## Demó adatok (mit hoz létre a SQL)
 

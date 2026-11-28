@@ -63,8 +63,17 @@ export function formatCompareSentence(
 
 export type Delta = { text: string; tone: 'muted' | 'success' | 'warning' }
 
+/** Meta / lábsor összefűzés — vessző, soha nem középpont (·). */
+export function joinCopy(
+  ...parts: Array<string | null | undefined | false>
+): string {
+  return parts
+    .filter((p): p is string => typeof p === 'string' && p.length > 0)
+    .join(', ')
+}
+
 /**
- * Kezdőlap delta: „▲ 18% · +158 000 Ft”. ±2% alatt „≈ ugyanannyi” (szürke),
+ * Kezdőlap delta: „▲ 18% (+158 000 Ft)”. ±2% alatt „≈ ugyanannyi” (szürke),
  * nincs bázis → „Nincs összevetési adat”. Soha nem ír „+∞%”-ot.
  */
 export function formatDelta(
@@ -74,7 +83,9 @@ export function formatDelta(
 ): Delta {
   if (baseline == null) return { text: 'Nincs összevetési adat', tone: 'muted' }
   const diff = current - baseline
-  const abs = formatAbs ? ` · ${diff >= 0 ? '+' : '−'}${formatAbs(Math.abs(diff))}` : ''
+  const abs = formatAbs
+    ? ` (${diff >= 0 ? '+' : '−'}${formatAbs(Math.abs(diff))})`
+    : ''
   if (baseline <= 0) {
     return current > 0
       ? { text: `▲ ${formatAbs ? formatAbs(current) : 'több'} (akkor 0)`, tone: 'success' }

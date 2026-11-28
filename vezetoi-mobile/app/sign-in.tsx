@@ -69,7 +69,7 @@ export default function SignInScreen() {
               resizeMode="contain"
               accessibilityLabel="Turinova"
             />
-            <Text style={styles.product}>Turinova · Admin</Text>
+            <Text style={styles.product}>Turinova Admin</Text>
           </View>
 
           {!configured ? (

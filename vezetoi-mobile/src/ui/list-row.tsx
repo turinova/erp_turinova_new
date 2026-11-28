@@ -7,6 +7,9 @@ import { colors } from '@/theme'
 import { cn } from './cn'
 import type { StatusTone } from './status-text'
 
+/** Soft sorháttér — státusz mindig szöveggel is (certainty). */
+export type ListRowSurface = 'default' | 'success' | 'warning' | 'danger'
+
 type Props = {
   /** Bal oldali elem, pl. avatar. */
   leading?: ReactNode
@@ -15,6 +18,8 @@ type Props = {
   /** Jobb oldali tabular érték (Notion / iOS beállítás sor). */
   value?: string | null
   valueTone?: StatusTone
+  /** Teljes sor soft háttere (pl. Jelenlét távollét). */
+  surface?: ListRowSurface
   warning?: boolean
   destructive?: boolean
   onPress?: () => void
@@ -28,12 +33,20 @@ const VALUE_TONE: Record<StatusTone, string> = {
   danger: 'text-destructive-foreground'
 }
 
+const SURFACE_BG: Record<ListRowSurface, string> = {
+  default: 'bg-card',
+  success: 'bg-success-soft',
+  warning: 'bg-warning-soft',
+  danger: 'bg-destructive-soft'
+}
+
 export function ListRow({
   leading,
   title,
   meta,
   value,
   valueTone = 'default',
+  surface = 'default',
   warning,
   destructive,
   onPress
@@ -43,7 +56,10 @@ export function ListRow({
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      className="min-h-12 flex-row items-center gap-3 bg-card px-4 py-3"
+      className={cn(
+        'min-h-12 flex-row items-center gap-3 px-4 py-3',
+        SURFACE_BG[surface]
+      )}
       style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
     >
       {leading}

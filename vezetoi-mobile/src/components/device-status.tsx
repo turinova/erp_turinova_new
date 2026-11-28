@@ -2,7 +2,6 @@ import { Text, View } from 'react-native'
 
 import type { BelepokDevice } from '@/lib/belepok'
 import { colors } from '@/theme'
-import { Card } from '@/ui'
 
 function ago(iso: string): string {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000))
@@ -13,7 +12,11 @@ function ago(iso: string): string {
   return `${Math.round(h / 24)} napja`
 }
 
-/** Belépőszámláló állapota: mindig egy sor, kiesésnél figyelmeztető kártya. */
+/**
+ * Belépőszámláló állapot — halk sor.
+ * Nincs „nem aktív / nem küldött” warning: a kamera csak nyitvatartásban mér,
+ * zárás után a last_seen elöregedése normális.
+ */
 export function DeviceStatus({ device }: { device: BelepokDevice }) {
   if (device.status === 'none') {
     return (
@@ -23,32 +26,31 @@ export function DeviceStatus({ device }: { device: BelepokDevice }) {
     )
   }
 
-  if (device.status === 'live') {
-    return (
-      <View className="flex-row items-center gap-1.5 px-1">
-        <View
-          style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.presenceIn }}
-        />
-        <Text className="text-[12px] font-medium text-foreground">Élő</Text>
-        <Text className="text-[12px] text-muted-foreground">
-          · {device.lastSeenAt ? `${ago(device.lastSeenAt)} frissült` : 'adatot küld'}
-        </Text>
-      </View>
-    )
-  }
-
-  const since = device.lastSeenAt ? ago(device.lastSeenAt) : null
+  const live = device.status === 'live'
   return (
-    <Card tone="warning">
-      <Text className="text-[14px] font-semibold text-warning-foreground">
-        {since
-          ? `A számláló ${since} nem küldött adatot.`
-          : 'A számláló még nem küldött adatot.'}
+    <View className="flex-row items-center gap-1.5 px-1">
+      <View
+        style={{
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: live ? colors.presenceIn : colors.borderStrong
+        }}
+      />
+      <Text
+        className={
+          live
+            ? 'text-[12px] font-medium text-foreground'
+            : 'text-[12px] text-muted-foreground'
+        }
+      >
+        {live ? 'Élő' : 'Számláló'}
       </Text>
-      <Text className="text-[13px] leading-[18px] text-muted-foreground">
-        Az ez utáni számok hiányosak lehetnek. Nézd meg, hogy az eszköz be van-e
-        dugva, és van-e internet.
-      </Text>
-    </Card>
+      {device.lastSeenAt ? (
+        <Text className="text-[12px] text-muted-foreground">
+          {ago(device.lastSeenAt)} frissült
+        </Text>
+      ) : null}
+    </View>
   )
 }

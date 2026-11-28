@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import Svg, { Circle, Polyline } from 'react-native-svg'
 import {
   ChevronDown,
   ChevronRight,
@@ -67,13 +68,15 @@ function Header({
   )
 }
 
-/** Csoport: cím + kártyák 12px-re; csoportok között a képernyő 24px-e. */
-export function Group({ title, children }: { title: string; children: ReactNode }) {
+/** Csoport: opcionális cím + kártyák; a cím nélküli blokk a default (gap elég). */
+export function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <View className="gap-3">
-      <Text className="px-1 text-[15px] font-semibold text-foreground" accessibilityRole="header">
-        {title}
-      </Text>
+      {title ? (
+        <Text className="px-1 text-[15px] font-semibold text-foreground" accessibilityRole="header">
+          {title}
+        </Text>
+      ) : null}
       {children}
     </View>
   )
@@ -109,7 +112,7 @@ export function HeroCard({
   )
 }
 
-/** Fix magasságú csempe: felirat · szám · lábsor. Egy sorban mindig kettő. */
+/** Fix magasságú csempe: felirat, szám, lábsor. Egy sorban mindig kettő. */
 export function Tile({
   icon,
   label,
@@ -165,7 +168,7 @@ export function FooterText({
   )
 }
 
-/** Delta két sorban: „▲ 18% · +158 000 Ft” (színes, jellel) + „a szokásos csütörtökhöz képest”. */
+/** Delta két sorban: „▲ 18% (+158 000 Ft)” + „a szokásos csütörtökhöz képest”. */
 export function DeltaFooter({ delta, label }: { delta: Delta; label: string | null }) {
   return (
     <View className="gap-0.5">
@@ -236,6 +239,48 @@ export function ThinBar({ pct }: { pct: number }) {
         }}
       />
     </View>
+  )
+}
+
+/** Charcoal mini spark — SoftHero trailing / Hírnév. */
+export function MiniSpark({
+  values,
+  width = 72,
+  height = 36
+}: {
+  values: number[]
+  width?: number
+  height?: number
+}) {
+  if (values.length < 2) return null
+  const max = Math.max(...values, 1)
+  const min = 0
+  const pad = 2
+  const innerW = width - pad * 2
+  const innerH = height - pad * 2
+  const pts = values
+    .map((v, i) => {
+      const x = pad + (i / (values.length - 1)) * innerW
+      const y = pad + innerH - ((v - min) / (max - min || 1)) * innerH
+      return `${x},${y}`
+    })
+    .join(' ')
+  const last = values[values.length - 1] ?? 0
+  const lastX = pad + innerW
+  const lastY = pad + innerH - ((last - min) / (max - min || 1)) * innerH
+
+  return (
+    <Svg width={width} height={height} accessibilityLabel="Trend">
+      <Polyline
+        points={pts}
+        fill="none"
+        stroke={colors.ink}
+        strokeWidth={2}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <Circle cx={lastX} cy={lastY} r={3} fill={colors.ink} />
+    </Svg>
   )
 }
 

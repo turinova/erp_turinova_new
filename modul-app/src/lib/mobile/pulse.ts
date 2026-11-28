@@ -6,7 +6,14 @@ import {
   budapestTodayYmd,
   mondayOfWeek
 } from '@/lib/home/date'
-import { priorMonthRangeLabel, priorMonthRangeYmd } from '@/lib/home/kpi-queries'
+import { getHomeKioskInbox } from '@/lib/home/kiosk-inbox'
+import {
+  getHomeLapszabaszatKpis,
+  priorMonthRangeLabel,
+  priorMonthRangeYmd
+} from '@/lib/home/kpi-queries'
+import { getHomePartnerPortalInbox } from '@/lib/home/partner-portal-inbox'
+import { getTopbarGoogleRating } from '@/lib/reviews/google-rating'
 import { daysInMonth } from '@/lib/jelenlet/hours'
 import { isWorkdayYmd, lateCutoffYmd, loadWorkCalendar } from '@/lib/orders/late-cutoff'
 import { getSchedulerKpis } from '@/lib/orders/scheduler-kpi-queries'
@@ -46,15 +53,42 @@ export type SzabasSummary = { usedM: number; limitM: number; pct: number; orderC
 
 export type ElmaradasSummary = { count: number; notStarted: number; meters: number; cutoffYmd: string }
 
+/** Lapszab. kintlévő — web home OpenDue parity. */
+export type KintlevoSummary = {
+  openDue: number
+  openGross: number
+  orderCount: number
+  /** 0–100, fizetett arány; nincs bruttó → null. */
+  paidPct: number | null
+}
+
+export type GoogleGlance = {
+  rating: number
+  count: number
+  delta30d: number | null
+  series: number[]
+  placeId: string
+}
+
+export type InboxGlance = {
+  partnerCount: number
+  kioskCount: number
+}
+
 export type MobilePulse = {
   generatedAt: string
   period: MobilePeriod
   lapszabaszat: {
     rendelt: RendeltSummary
+    /** Utolsó 7 nap megrendelés Ft — SoftHero spark. */
+    spark: number[]
     ajanlatok: AjanlatokSummary
     szabas: SzabasSummary | null
     elmaradas: ElmaradasSummary
+    kintlevo: KintlevoSummary
   } | null
+  google: GoogleGlance | null
+  inbox: InboxGlance
 }
 
 // --- idő ablakok --------------------------------------------------------
@@ -383,26 +417,67 @@ export async function getMobilePulse(
   hasLapszab: boolean
 ): Promise<MobilePulse> {
   const generatedAt = new Date().toISOString()
-  if (!hasLapszab) return { generatedAt, period, lapszabaszat: null }
+
+  const [google, partnerRows, kioskBox] = await Promise.all([
+    getTopbarGoogleRating(supabase, tenantId).catch(() => null),
+    getHomePartnerPortalInbox(supabase, tenantId, 10).catch(() => []),
+    hasLapszab
+      ? getHomeKioskInbox(supabase, tenantId, 1).catch(() => ({ rows: [], total: 0 }))
+      : Promise.resolve({ rows: [], total: 0 })
+  ])
+
+  const inbox: InboxGlance = {
+    partnerCount: partnerRows.length,
+    kioskCount: kioskBox.total
+  }
+
+  const googleGlance: GoogleGlance | null = google
+    ? {
+        rating: google.rating,
+        count: google.count,
+        delta30d: google.delta30d,
+        series: google.series,
+        placeId: google.placeId
+      }
+    : null
+
+  if (!hasLapszab) {
+    return { generatedAt, period, lapszabaszat: null, google: googleGlance, inbox }
+  }
 
   const rendelt = await loadRendelt(supabase, tenantId, period)
-  const [quotes, szabas, late] = await Promise.all([
+  const [quotes, szabas, late, homeKpi] = await Promise.all([
     fetchQuotes(supabase, tenantId, rendelt.windows.current),
     loadSzabas(supabase, tenantId),
-    loadLate(supabase, tenantId)
+    loadLate(supabase, tenantId),
+    getHomeLapszabaszatKpis(supabase, tenantId)
   ])
   const staff = quoteBucket(quotes.staff)
   const partner = quoteBucket(quotes.partner)
+  const collected = Math.max(0, homeKpi.openOrderGross - homeKpi.openDue)
+  const paidPct =
+    homeKpi.openOrderGross > 0
+      ? Math.round((collected / homeKpi.openOrderGross) * 100)
+      : null
 
   return {
     generatedAt,
     period,
     lapszabaszat: {
       rendelt: rendelt.summary,
+      spark: homeKpi.last7Days.map((d) => d.gross),
       ajanlatok: { total: staff.count + partner.count, staff, partner },
       szabas,
-      elmaradas: late.summary
-    }
+      elmaradas: late.summary,
+      kintlevo: {
+        openDue: homeKpi.openDue,
+        openGross: homeKpi.openOrderGross,
+        orderCount: homeKpi.openOrderCount,
+        paidPct
+      }
+    },
+    google: googleGlance,
+    inbox
   }
 }
 

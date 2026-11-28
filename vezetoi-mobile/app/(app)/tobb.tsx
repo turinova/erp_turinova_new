@@ -1,7 +1,7 @@
 import Constants from 'expo-constants'
 import * as Haptics from 'expo-haptics'
 import { useCallback, useState } from 'react'
-import { Linking } from 'react-native'
+import { Linking, Text, View } from 'react-native'
 
 import { useAuth } from '@/features/auth/auth-context'
 import { useFlags } from '@/features/tenant/flags-context'
@@ -38,18 +38,18 @@ export default function TobbScreen() {
 
   return (
     <>
-      <Screen
-        title="Több"
-        subtitle={user?.email}
-        refreshing={refreshing}
-        onRefresh={() => void onRefresh()}
-      >
+      <Screen refreshing={refreshing} onRefresh={() => void onRefresh()}>
+        {user?.email ? (
+          <Text className="px-1 text-[13px] text-muted-foreground" numberOfLines={1}>
+            {user.email}
+          </Text>
+        ) : null}
+
         <ListSection
-          title="Cég"
           footer={
             multi
-              ? 'A számaid a kiválasztott céghez tartoznak. Koppints egy másik cégre a váltáshoz.'
-              : 'A számaid ehhez a céghez tartoznak.'
+              ? 'A számok a kiválasztott céghez tartoznak. Koppints egy másikra a váltáshoz.'
+              : 'A számok ehhez a céghez tartoznak.'
           }
         >
           {memberships.map((m) => {
@@ -74,10 +74,7 @@ export default function TobbScreen() {
           })}
         </ListSection>
 
-        <ListSection
-          title="Információ"
-          footer={`Turinova Admin ${APP_VERSION}`}
-        >
+        <ListSection>
           <ListRow
             key="adatvedelem"
             title="Adatkezelési tájékoztató"
@@ -104,6 +101,14 @@ export default function TobbScreen() {
             onPress={() => setConfirmOpen(true)}
           />
         </ListSection>
+
+        {APP_VERSION ? (
+          <View className="items-center px-1 pt-2">
+            <Text className="text-[12px] text-muted-foreground">
+              Turinova Admin {APP_VERSION}
+            </Text>
+          </View>
+        ) : null}
       </Screen>
 
       <ConfirmDialog

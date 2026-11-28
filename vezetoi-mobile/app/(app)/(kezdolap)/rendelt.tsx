@@ -3,22 +3,17 @@ import { Leaderboard } from 'panelui-native/components/leaderboard'
 import { LineChart } from 'panelui-native/components/line-chart'
 import { Text, View } from 'react-native'
 
-import { DeltaFooter, DetailSkeleton, ExplainCard, FooterText, StaleStrip } from '@/components/pulse'
+import { SoftHero, verdictFromDelta } from '@/components/belepok-viz'
+import { DetailSkeleton, ExplainCard, StaleStrip } from '@/components/pulse'
 import { SplitBar } from '@/components/split-bar'
 import { usePeriod } from '@/features/period/period-context'
-import { formatCompactFt, formatCount, formatDelta, formatFt } from '@/lib/format'
+import { formatCompactFt, formatCount, formatDelta, formatFt, joinCopy } from '@/lib/format'
 import { PERIOD_OPTIONS, type Period, type RendeltDetail } from '@/lib/pulse-types'
 import { useMobileApi } from '@/lib/use-mobile-api'
 import { colors } from '@/theme'
 import { Card, Screen, SegmentedControl } from '@/ui'
 
 const num = (n: number) => new Intl.NumberFormat('hu-HU').format(n)
-
-const TITLE: Record<Period, string> = {
-  ma: 'Ma rendeltek',
-  het: 'E héten rendeltek',
-  honap: 'E hónapban rendeltek'
-}
 
 const COMPARE_SERIES: Record<Period, string> = {
   ma: 'Szokásos',
@@ -31,6 +26,15 @@ export default function RendeltScreen() {
   const res = useMobileApi<RendeltDetail>('rendelt', period)
   const d = res.data
 
+  const delta = d
+    ? formatDelta(d.summary.gross, d.summary.compare?.gross ?? null, formatFt)
+    : null
+  const verdict = verdictFromDelta(delta, {
+    up: 'Erősebb',
+    down: 'Gyengébb',
+    flat: 'Hasonló'
+  })
+
   return (
     <Screen stacked refreshing={res.refreshing} onRefresh={() => void res.refresh()}>
       <SegmentedControl options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
@@ -39,28 +43,18 @@ export default function RendeltScreen() {
 
       {d ? (
         <>
-          <View className="gap-1 px-1">
-            <Text className="text-[13px] font-medium text-muted-foreground">{TITLE[period]}</Text>
-            <Text
-              className="text-[34px] font-bold text-foreground"
-              style={{ fontVariant: ['tabular-nums'], letterSpacing: -0.8 }}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {formatFt(d.summary.gross)}
-            </Text>
-            <DeltaFooter
-              delta={formatDelta(d.summary.gross, d.summary.compare?.gross ?? null, formatFt)}
-              label={d.summary.compareLabel}
-            />
-            <FooterText>
-              {`${num(d.summary.count)} rendelés${
-                d.summary.compare
-                  ? ` · ${COMPARE_SERIES[period].toLowerCase()}: ${num(Math.round(d.summary.compare.count))}`
-                  : ''
-              }`}
-            </FooterText>
-          </View>
+          <SoftHero
+            value={formatFt(d.summary.gross)}
+            delta={delta}
+            deltaLabel={d.summary.compareLabel}
+            verdict={verdict}
+            meta={joinCopy(
+              `${num(d.summary.count)} rendelés`,
+              d.summary.compare
+                ? `${COMPARE_SERIES[period].toLowerCase()} ${num(Math.round(d.summary.compare.count))}`
+                : null
+            )}
+          />
 
           <SeriesCard detail={d} period={period} />
 
@@ -71,14 +65,20 @@ export default function RendeltScreen() {
                 key: 'staff',
                 label: 'Saját (mi rögzítettük)',
                 value: d.split.staff.gross,
-                display: `${num(d.split.staff.count)} db · ${formatCompactFt(d.split.staff.gross)}`,
+                display: joinCopy(
+                  `${num(d.split.staff.count)} db`,
+                  formatCompactFt(d.split.staff.gross)
+                ),
                 color: colors.lapszab
               },
               {
                 key: 'portal',
                 label: 'Partnerportálról',
                 value: d.split.portal.gross,
-                display: `${num(d.split.portal.count)} db · ${formatCompactFt(d.split.portal.gross)}`,
+                display: joinCopy(
+                  `${num(d.split.portal.count)} db`,
+                  formatCompactFt(d.split.portal.gross)
+                ),
                 color: colors.portal
               }
             ]}

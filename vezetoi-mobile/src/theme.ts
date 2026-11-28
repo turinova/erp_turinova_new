@@ -27,15 +27,23 @@ export const colors = {
   chartCompare: '#A1A1AA',
   /** Partnerportálról érkezett megrendelés (web Ajánlatok csempe). */
   portal: '#7C3AED',
-  /** Belépők domain szín (web nav teal). */
-  belepok: '#0D9488',
-  belepokSoft: '#99F6E4',
-  /** Jelenlét státuszok — mindig felirattal együtt. */
+  /**
+   * Belépők chart skála — modul-app FOOTCOUNTER_CHART (charcoal, nem teal).
+   * belepok = strong ink; soft = mid zinc a sávokhoz.
+   */
+  belepok: '#18181B',
+  belepokSoft: '#52525B',
+  belepokTrack: '#EEEFF2',
+  /** Időjárás-jelentés a barokon (web rain / wind). */
+  weatherRain: '#93A4C4',
+  weatherWind: '#B6BCC6',
+  /** Jelenlét státuszok — mindig felirattal együtt (szín + szöveg). */
   presenceIn: '#16A34A',
   presenceLeft: '#71717A',
-  presenceVacation: '#0EA5E9',
-  presenceSick: '#A855F7',
-  presenceNone: '#D4D4D8'
+  /** Szabadság = zöld; beteg = piros; nincs jelölés = borostyán. */
+  presenceVacation: '#15803D',
+  presenceSick: '#DC2626',
+  presenceNone: '#B45309'
 } as const
 
 export const space = {

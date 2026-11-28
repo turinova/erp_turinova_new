@@ -21,15 +21,39 @@ export type SzabasSummary = { usedM: number; limitM: number; pct: number; orderC
 
 export type ElmaradasSummary = { count: number; notStarted: number; meters: number; cutoffYmd: string }
 
+export type KintlevoSummary = {
+  openDue: number
+  openGross: number
+  orderCount: number
+  paidPct: number | null
+}
+
+export type GoogleGlance = {
+  rating: number
+  count: number
+  delta30d: number | null
+  series: number[]
+  placeId: string
+}
+
+export type InboxGlance = {
+  partnerCount: number
+  kioskCount: number
+}
+
 export type MobilePulse = {
   generatedAt: string
   period: Period
   lapszabaszat: {
     rendelt: RendeltSummary
+    spark: number[]
     ajanlatok: AjanlatokSummary
     szabas: SzabasSummary | null
     elmaradas: ElmaradasSummary
+    kintlevo: KintlevoSummary
   } | null
+  google: GoogleGlance | null
+  inbox: InboxGlance
 }
 
 export type SeriesPoint = {

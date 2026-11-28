@@ -6,6 +6,16 @@ import {
   budapestYearMonth,
   MONTH_NAMES_HU
 } from '@/lib/date'
+import {
+  buildWeatherImpact,
+  classifyWeather,
+  loadWeatherByDay,
+  monthDayKeys,
+  toTodayWeatherStrip,
+  type TodayWeatherStrip,
+  type WeatherImpact,
+  type WeatherKind
+} from '@/lib/belepok-weather'
 
 export type BelepokOpenHours = {
   weekdayOpen: number
@@ -326,6 +336,7 @@ export type BelepokToday = {
   typicalLine: string | null
   /** Egy átlagos ugyanilyen nap eddig (zárás után: egész nap); nincs minta → null. */
   typicalUntil: number | null
+  weather: TodayWeatherStrip | null
 }
 
 export type BelepokDayBar = {
@@ -334,6 +345,9 @@ export type BelepokDayBar = {
   title: string
   value: number
   highlight: boolean
+  weatherKind?: WeatherKind | null
+  rainSignificant?: boolean
+  windSignificant?: boolean
 }
 
 export type BelepokWeek = {
@@ -341,8 +355,13 @@ export type BelepokWeek = {
   total: number
   prevTotal: number
   days: BelepokDayBar[]
+  /** Ugyanannyi elem, mint `days` — az azt megelőző 7 nap. */
+  prevDays: BelepokDayBar[]
   best: BelepokDayBar | null
+  worst: BelepokDayBar | null
   avgOpenDay: number
+  /** Rövid weather insight a 7 napról, ha van. */
+  weatherHint: string | null
 }
 
 export type BelepokWeekdayAvg = {
@@ -366,6 +385,7 @@ export type BelepokMonth = {
   best: BelepokDayBar | null
   peakHour: number | null
   weekdays: BelepokWeekdayAvg[]
+  weatherImpact: WeatherImpact
   canGoPrevMonth: boolean
   canGoNextMonth: boolean
 }
@@ -425,19 +445,21 @@ export async function getBelepokToday(
   tenantId: string
 ): Promise<BelepokToday> {
   const now = budapestYearMonth()
-  const [openHours, device, agg] = await Promise.all([
+  const today = budapestTodayYmd()
+  const [openHours, device, agg, weatherMap] = await Promise.all([
     loadOpenHours(supabase, tenantId),
     loadDevice(supabase, tenantId),
-    dashboardAgg(supabase, tenantId, now.year, now.month)
+    dashboardAgg(supabase, tenantId, now.year, now.month),
+    loadWeatherByDay(supabase, [today])
   ])
 
-  const today = budapestTodayYmd()
   const wd = isoWeekdayFromYmd(today)
   const range = todayDisplayRange(openHours, wd)
   const hourlyIn = asIntArray(agg.today_in_by_hour, 24)
   const hourlyOut = asIntArray(agg.today_out_by_hour, 24)
   const nowHour = budapestHourNow()
   const openLabel = `${range.open}–${range.close}`
+  const weather = toTodayWeatherStrip(weatherMap.get(today) ?? null)
 
   if (range.closed) {
     return {
@@ -451,7 +473,8 @@ export async function getBelepokToday(
       hours: [],
       mood: null,
       typicalLine: null,
-      typicalUntil: null
+      typicalUntil: null,
+      weather
     }
   }
 
@@ -522,7 +545,8 @@ export async function getBelepokToday(
     typicalLine: typicalDay
       ? `Egy átlagos ${WEEKDAY_ON_HU[wd]} egész nap ${fmt(typicalDay)} fő jön.`
       : null,
-    typicalUntil
+    typicalUntil,
+    weather
   }
 }
 
@@ -619,18 +643,26 @@ function bestOf(days: BelepokDayBar[]): BelepokDayBar | null {
   return best
 }
 
+function worstOf(days: BelepokDayBar[]): BelepokDayBar | null {
+  let worst: BelepokDayBar | null = null
+  for (const d of days) if (d.value > 0 && (!worst || d.value < worst.value)) worst = d
+  return worst
+}
+
 /** 7 nap: ma + előző 6 nap, összevetve az azt megelőző 7 nappal. */
 export async function getBelepokWeek(
   supabase: SupabaseClient,
   tenantId: string
 ): Promise<BelepokWeek> {
   const now = budapestYearMonth()
-  const [openHours, device, agg] = await Promise.all([
+  const today = budapestTodayYmd()
+  const weekKeys = Array.from({ length: 7 }, (_, i) => addDaysYmd(today, -(6 - i)))
+  const [openHours, device, agg, weatherMap] = await Promise.all([
     loadOpenHours(supabase, tenantId),
     loadDevice(supabase, tenantId),
-    dashboardAgg(supabase, tenantId, now.year, now.month)
+    dashboardAgg(supabase, tenantId, now.year, now.month),
+    loadWeatherByDay(supabase, weekKeys)
   ])
-  const today = budapestTodayYmd()
   const look = lookbackMap(agg)
   const range = todayDisplayRange(openHours, isoWeekdayFromYmd(today))
   const todayIn = range.closed
@@ -641,30 +673,57 @@ export async function getBelepokWeek(
   const days: BelepokDayBar[] = []
   for (let i = 6; i >= 0; i--) {
     const ymd = addDaysYmd(today, -i)
+    const w = weatherMap.get(ymd)
     days.push({
       ymd,
       label: WEEKDAY_SHORT_HU[isoWeekdayFromYmd(ymd)],
       title: ymd === today ? `Ma, ${dayTitle(ymd)}` : dayTitle(ymd),
       value: look.get(ymd) ?? 0,
-      highlight: ymd === today
+      highlight: ymd === today,
+      weatherKind: w ? classifyWeather(w) : null,
+      rainSignificant: w?.rainSignificant ?? false,
+      windSignificant: w?.windSignificant ?? false
     })
   }
+  const prevDays: BelepokDayBar[] = []
   let prevTotal = 0
-  for (let i = 13; i >= 7; i--) prevTotal += look.get(addDaysYmd(today, -i)) ?? 0
+  for (let i = 13; i >= 7; i--) {
+    const ymd = addDaysYmd(today, -i)
+    const value = look.get(ymd) ?? 0
+    prevTotal += value
+    prevDays.push({
+      ymd,
+      label: WEEKDAY_SHORT_HU[isoWeekdayFromYmd(ymd)],
+      title: dayTitle(ymd),
+      value,
+      highlight: false
+    })
+  }
 
   const total = days.reduce((s, d) => s + d.value, 0)
   const open = days.filter((d) => d.value > 0)
+  const rainDays = days.filter((d) => d.rainSignificant).length
+  const weatherHint =
+    rainDays >= 2
+      ? `${rainDays} esős nap az elmúlt 7-ből`
+      : days.some((d) => d.windSignificant)
+        ? 'Szeles napok is voltak a héten'
+        : null
+
   return {
     device,
     total,
     prevTotal,
     days,
+    prevDays,
     best: bestOf(days),
-    avgOpenDay: open.length ? Math.round(total / open.length) : 0
+    worst: worstOf(days),
+    avgOpenDay: open.length ? Math.round(total / open.length) : 0,
+    weatherHint
   }
 }
 
-/** Hónap: napi bontás, előző hónap, hét napja profil. */
+/** Hónap: napi bontás, előző hónap, hét napja profil + időjárás-hatás. */
 export async function getBelepokMonth(
   supabase: SupabaseClient,
   tenantId: string,
@@ -672,9 +731,11 @@ export async function getBelepokMonth(
   month: number
 ): Promise<BelepokMonth> {
   const now = budapestYearMonth()
-  const [device, agg] = await Promise.all([
+  const keys = monthDayKeys(year, month)
+  const [device, agg, weatherMap] = await Promise.all([
     loadDevice(supabase, tenantId),
-    dashboardAgg(supabase, tenantId, year, month)
+    dashboardAgg(supabase, tenantId, year, month),
+    loadWeatherByDay(supabase, keys)
   ])
   const today = budapestTodayYmd()
   const dim = daysInMonth(year, month)
@@ -688,6 +749,17 @@ export async function getBelepokMonth(
   const days: BelepokDayBar[] = []
   const wdSum = Array.from({ length: 7 }, () => 0)
   const wdN = Array.from({ length: 7 }, () => 0)
+  const weatherDays: {
+    value: number
+    closed?: boolean
+    tempMaxC?: number | null
+    tempMinC?: number | null
+    precipOpenMm?: number | null
+    rainSignificant?: boolean
+    windSignificant?: boolean
+    windMaxKmh?: number | null
+  }[] = []
+
   for (let day = 1; day <= dim; day++) {
     const ymd = `${prefix}-${String(day).padStart(2, '0')}`
     if (ymd > today) break
@@ -697,12 +769,26 @@ export async function getBelepokMonth(
       wdSum[wd] += value
       wdN[wd] += 1
     }
+    const w = weatherMap.get(ymd)
     days.push({
       ymd,
       label: String(day),
       title: dayTitle(ymd),
       value,
-      highlight: false
+      highlight: false,
+      weatherKind: w ? classifyWeather(w) : null,
+      rainSignificant: w?.rainSignificant ?? false,
+      windSignificant: w?.windSignificant ?? false
+    })
+    weatherDays.push({
+      value,
+      closed: value <= 0 && wd === 6,
+      tempMaxC: w?.tempMaxC ?? null,
+      tempMinC: w?.tempMinC ?? null,
+      precipOpenMm: w?.precipOpenMm ?? w?.precipDayMm ?? null,
+      rainSignificant: w?.rainSignificant ?? false,
+      windSignificant: w?.windSignificant ?? false,
+      windMaxKmh: w?.windMaxKmh ?? null
     })
   }
   const best = bestOf(days)
@@ -743,6 +829,7 @@ export async function getBelepokMonth(
     best,
     peakHour: peakBest > 0 ? peakHour : null,
     weekdays,
+    weatherImpact: buildWeatherImpact(weatherDays),
     canGoPrevMonth: year > 2026 || (year === 2026 && month > 1),
     canGoNextMonth: year < now.year || (year === now.year && month < now.month)
   }

@@ -6,8 +6,10 @@ import { addDaysYmd, budapestTodayYmd } from '@/lib/date'
 export const JELENLET_MAX_PAST_DAYS = 90
 
 /**
- * bent = érkezett, ma még nem ment el · elment = érkezés + távozás ·
- * nyitott = múltbeli nap, távozás nincs rögzítve · nincs = dolgozna, de nincs jelölés ·
+ * bent = érkezett, ma még nem ment el;
+ * elment = érkezés + távozás;
+ * nyitott = múltbeli nap, távozás nincs rögzítve;
+ * nincs = dolgozna, de nincs jelölés;
  * szabadnap = vasárnap / nem szombatos / munkaszüneti nap.
  */
 export type JelenletRowKind =
@@ -214,6 +216,21 @@ function budapestNowHhmm(): string {
   }).format(new Date())
 }
 
+/** Csak az érkezés–távozás ablakba eső ebédperc (web sheet-engine parity). */
+function lunchOverlap(
+  start: number,
+  end: number,
+  lunchStart: number | null,
+  lunchEnd: number | null
+): number {
+  if (lunchStart == null || lunchEnd == null || lunchEnd <= lunchStart) return 0
+  return Math.max(0, Math.min(end, lunchEnd) - Math.max(start, lunchStart))
+}
+
+/**
+ * Bent töltött perc − átfedő ebéd.
+ * Hiányzó érkezés/távozás → null; ugyanaz a perc → 0 (nem elrejtjük).
+ */
 function workedMinutes(
   arrival: string | null,
   departure: string | null,
@@ -222,18 +239,19 @@ function workedMinutes(
 ): number | null {
   const a = toMinutes(arrival)
   const d = toMinutes(departure)
-  if (a == null || d == null || d <= a) return null
-  let total = d - a
-  const ls = toMinutes(lunchStart)
-  const le = toMinutes(lunchEnd)
-  if (ls != null && le != null && le > ls) total -= le - ls
-  return Math.max(0, total)
+  if (a == null || d == null) return null
+  if (d <= a) return 0
+  return Math.max(
+    0,
+    d - a - lunchOverlap(a, d, toMinutes(lunchStart), toMinutes(lunchEnd))
+  )
 }
 
-/** „8 óra 28 perc” / „45 perc” */
+/** „8 óra 28 perc” / „45 perc” / „0 perc”. */
 export function formatWorked(minutes: number): string {
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
+  const n = Math.max(0, Math.round(minutes))
+  const h = Math.floor(n / 60)
+  const m = n % 60
   if (h === 0) return `${m} perc`
   if (m === 0) return `${h} óra`
   return `${h} óra ${m} perc`

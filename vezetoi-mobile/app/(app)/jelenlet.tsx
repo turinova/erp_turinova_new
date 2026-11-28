@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { Text, View } from 'react-native'
 
@@ -89,6 +90,17 @@ export default function JelenletTab() {
   useEffect(() => {
     void loadWeek()
   }, [loadWeek])
+
+  /** Ma nézet: percenként frissül a „bent” idő (csendes reload, skeleton nélkül). */
+  useFocusEffect(
+    useCallback(() => {
+      if (ymd !== today) return
+      const id = setInterval(() => {
+        void loadDay()
+      }, 60_000)
+      return () => clearInterval(id)
+    }, [ymd, today, loadDay])
+  )
 
   if (!current) return null
   if (!flagsReady) return <FlagsPending />

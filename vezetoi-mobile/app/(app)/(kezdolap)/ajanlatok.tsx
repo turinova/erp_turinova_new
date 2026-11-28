@@ -1,22 +1,17 @@
 import { BarChart } from 'panelui-native/components/bar-chart'
 import { Text, View } from 'react-native'
 
-import { DetailSkeleton, ExplainCard, FooterText, StaleStrip } from '@/components/pulse'
+import { SoftHero } from '@/components/belepok-viz'
+import { DetailSkeleton, ExplainCard, StaleStrip } from '@/components/pulse'
 import { SplitBar } from '@/components/split-bar'
 import { usePeriod } from '@/features/period/period-context'
-import { formatCompactFt } from '@/lib/format'
-import { PERIOD_OPTIONS, type AjanlatokDetail, type Period } from '@/lib/pulse-types'
+import { formatCompactFt, joinCopy } from '@/lib/format'
+import { PERIOD_OPTIONS, type AjanlatokDetail } from '@/lib/pulse-types'
 import { useMobileApi } from '@/lib/use-mobile-api'
 import { colors } from '@/theme'
 import { Card, ListRow, Screen, SegmentedControl } from '@/ui'
 
 const num = (n: number) => new Intl.NumberFormat('hu-HU').format(n)
-
-const TITLE: Record<Period, string> = {
-  ma: 'Ma készült ajánlat',
-  het: 'E héten készült ajánlat',
-  honap: 'E hónapban készült ajánlat'
-}
 
 export default function AjanlatokScreen() {
   const { period, setPeriod } = usePeriod()
@@ -31,18 +26,17 @@ export default function AjanlatokScreen() {
 
       {d ? (
         <>
-          <View className="gap-1 px-1">
-            <Text className="text-[13px] font-medium text-muted-foreground">{TITLE[period]}</Text>
-            <Text
-              className="text-[34px] font-bold text-foreground"
-              style={{ fontVariant: ['tabular-nums'], letterSpacing: -0.8 }}
-            >
-              {`${num(d.summary.total)} db`}
-            </Text>
-            <FooterText>
-              {`Saját ${num(d.summary.staff.count)} · partnertől ${num(d.summary.partner.count)} · összesen ${formatCompactFt(d.summary.staff.gross + d.summary.partner.gross)}`}
-            </FooterText>
-          </View>
+          <SoftHero
+            value={`${num(d.summary.total)} db`}
+            delta={null}
+            deltaLabel={null}
+            verdict={null}
+            meta={joinCopy(
+              `Saját ${num(d.summary.staff.count)}`,
+              `partnertől ${num(d.summary.partner.count)}`,
+              `összesen ${formatCompactFt(d.summary.staff.gross + d.summary.partner.gross)}`
+            )}
+          />
 
           {period !== 'ma' ? (
             <Card className="gap-3">
@@ -74,37 +68,38 @@ export default function AjanlatokScreen() {
                 key: 'staff',
                 label: 'Saját (mi készítettük)',
                 value: d.summary.staff.count,
-                display: `${num(d.summary.staff.count)} db · ${formatCompactFt(d.summary.staff.gross)}`,
+                display: joinCopy(
+                  `${num(d.summary.staff.count)} db`,
+                  formatCompactFt(d.summary.staff.gross)
+                ),
                 color: colors.lapszab
               },
               {
                 key: 'partner',
                 label: 'Partner küldte be',
                 value: d.summary.partner.count,
-                display: `${num(d.summary.partner.count)} db · ${formatCompactFt(d.summary.partner.gross)}`,
+                display: joinCopy(
+                  `${num(d.summary.partner.count)} db`,
+                  formatCompactFt(d.summary.partner.gross)
+                ),
                 color: colors.portal
               }
             ]}
           />
 
-          <View className="gap-2">
-            <Text className="px-1 text-[13px] font-medium text-muted-foreground">
-              Legaktívabb partnerek
-            </Text>
-            <View className="overflow-hidden rounded-xl border border-border">
-              {d.topPartners.length === 0 ? (
-                <ListRow title="Ebben az időszakban partner nem küldött ajánlatot." />
-              ) : (
-                d.topPartners.map((p) => (
-                  <ListRow
-                    key={p.name}
-                    title={p.name}
-                    meta={formatCompactFt(p.gross)}
-                    value={`${num(p.count)} db`}
-                  />
-                ))
-              )}
-            </View>
+          <View className="overflow-hidden rounded-xl border border-border">
+            {d.topPartners.length === 0 ? (
+              <ListRow title="Ebben az időszakban partner nem küldött ajánlatot." />
+            ) : (
+              d.topPartners.map((p) => (
+                <ListRow
+                  key={p.name}
+                  title={p.name}
+                  meta={formatCompactFt(p.gross)}
+                  value={`${num(p.count)} db`}
+                />
+              ))
+            )}
           </View>
 
           <ExplainCard
