@@ -116,6 +116,7 @@ function itemRows(tenantId: string, orderId: string, items: MoItemInput[], start
     accessory_id: it.accessoryId ?? null,
     supplier_id: it.supplierId,
     note: it.note ?? null,
+    also_for_store: Boolean(it.alsoForStore),
     status: 'nyitott',
     sort_order: startSort + index
   }))
@@ -355,7 +356,7 @@ export async function updateManualOrderItemAction(input: {
       current.unit_shortform !== (d.unitShortform || 'db') ||
       current.supplier_id !== d.supplierId)
   ) {
-    return { ok: false, message: 'Megjött tételnél csak az ár és a megjegyzés módosítható.' }
+    return { ok: false, message: 'Megjött tételnél csak az ár, a megjegyzés és a „Boltba is” módosítható.' }
   }
   const { data, error } = await ctx.supabase
     .from('manual_order_items')
@@ -367,6 +368,7 @@ export async function updateManualOrderItemAction(input: {
       unit_price_gross: d.unitPriceGross ?? null,
       supplier_id: d.supplierId,
       note: d.note ?? null,
+      also_for_store: Boolean(d.alsoForStore),
       updated_at: nowIso()
     })
     .eq('id', input.itemId)
@@ -396,7 +398,7 @@ export async function splitManualItemAction(input: {
   const { data: cur } = await ctx.supabase
     .from('manual_order_items')
     .select(
-      'order_id, name, sku, qty, unit_shortform, unit_price_gross, accessory_id, supplier_id, note, status, ordered_at, ordered_by_label, sort_order'
+      'order_id, name, sku, qty, unit_shortform, unit_price_gross, accessory_id, supplier_id, note, also_for_store, status, ordered_at, ordered_by_label, sort_order'
     )
     .eq('id', input.itemId)
     .eq('tenant_id', tenantId)
@@ -424,6 +426,7 @@ export async function splitManualItemAction(input: {
       accessory_id: cur.accessory_id,
       supplier_id: cur.supplier_id,
       note: cur.note,
+      also_for_store: Boolean(cur.also_for_store),
       status: 'megrendelve',
       ordered_at: cur.ordered_at,
       ordered_by_label: cur.ordered_by_label,
@@ -1078,7 +1081,7 @@ export async function getOrderTextAction(input: {
   const [{ data, error }, companyName, companyIntro] = await Promise.all([
     ctx.supabase
       .from('manual_order_items')
-      .select('name, sku, qty, unit_shortform, supplier_id, accessory_id')
+      .select('name, sku, qty, unit_shortform, supplier_id, accessory_id, also_for_store')
       .eq('tenant_id', tenantId)
       .in('id', input.itemIds)
       .is('deleted_at', null)
@@ -1096,7 +1099,8 @@ export async function getOrderTextAction(input: {
     name: r.name as string,
     sku: (r.sku as string | null) ?? null,
     qty: Number(r.qty) || 0,
-    unitShortform: (r.unit_shortform as string) || 'db'
+    unitShortform: (r.unit_shortform as string) || 'db',
+    alsoForStore: Boolean(r.also_for_store)
   }))
   const [info, skus] = await Promise.all([
     loadSupplierInfo(
@@ -1117,6 +1121,7 @@ export async function getOrderTextAction(input: {
       supplierSku,
       qty: r.qty,
       unitShortform: r.unitShortform,
+      alsoForStore: r.alsoForStore,
       shopUrl: s?.urlTemplate
         ? buildSupplierProductUrl({ urlTemplate: s.urlTemplate, sku: r.sku, supplierSku, name: r.name })
         : null

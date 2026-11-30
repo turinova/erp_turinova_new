@@ -13,7 +13,8 @@ export const moItemInputSchema = z.object({
   unitPriceGross: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
   accessoryId: z.string().uuid().nullable().optional(),
   supplierId: z.string().uuid({ message: 'Válassz beszállítót.' }),
-  note: z.string().trim().max(500).transform(emptyToNull).nullable().optional()
+  note: z.string().trim().max(500).transform(emptyToNull).nullable().optional(),
+  alsoForStore: z.boolean().default(false)
 })
 
 const mobileSchema = z

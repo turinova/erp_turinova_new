@@ -40,6 +40,32 @@ describe('buildOrderTextBlocks', () => {
     assert.match(b.text, /1\. FA03 profil – FA03 – 8 Fm \(5 \+ 3\)/)
   })
 
+  it('marks also-for-store lines and keeps the flag when merging', () => {
+    const [b] = buildOrderTextBlocks(
+      [
+        {
+          supplierName: 'Forest',
+          name: 'Csavar',
+          sku: 'CS-1',
+          qty: 10,
+          unitShortform: 'db',
+          alsoForStore: true
+        },
+        {
+          supplierName: 'Forest',
+          name: 'Csavar',
+          sku: 'CS-1',
+          qty: 5,
+          unitShortform: 'db',
+          alsoForStore: false
+        }
+      ],
+      ''
+    )
+    assert.equal(b.lineCount, 1)
+    assert.match(b.text, /1\. Csavar – CS-1 – 15 db \(10 \+ 5\) \(boltba is\)/)
+  })
+
   it('uses supplier intro, supplier sku and mail meta', () => {
     const [b] = buildOrderTextBlocks(
       [

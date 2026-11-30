@@ -183,7 +183,7 @@ export async function getManualOrder(
     supabase
       .from('manual_order_items')
       .select(
-        'id, order_id, name, sku, qty, unit_shortform, unit_price_gross, accessory_id, supplier_id, note, status, ordered_at, ordered_by_label, arrived_at, arrived_by_label, handed_over_at, handed_over_by_label, created_at, suppliers(name)'
+        'id, order_id, name, sku, qty, unit_shortform, unit_price_gross, accessory_id, supplier_id, note, also_for_store, status, ordered_at, ordered_by_label, arrived_at, arrived_by_label, handed_over_at, handed_over_by_label, created_at, suppliers(name)'
       )
       .eq('tenant_id', tenantId)
       .eq('order_id', id)
@@ -292,6 +292,7 @@ function mapItem(i: RawItem): MoItem {
     supplierId: (i.supplier_id as string | null) ?? null,
     supplierName: supplierNameOf(i),
     note: (i.note as string | null) ?? null,
+    alsoForStore: Boolean(i.also_for_store),
     status: i.status as MoItemStatus,
     orderedAt: (i.ordered_at as string | null) ?? null,
     orderedByLabel: (i.ordered_by_label as string | null) ?? null,
@@ -547,7 +548,7 @@ export async function listManualQueue(
     supabase
       .from('manual_order_items')
       .select(
-        'id, order_id, name, sku, qty, unit_shortform, unit_price_gross, supplier_id, accessory_id, note, status, created_at, ordered_at, ordered_by_label, arrived_at, arrived_by_label, handed_over_at, handed_over_by_label, updated_at, manual_orders!inner(order_number, customer_name, customer_mobile, sms_sent_at, deleted_at)'
+        'id, order_id, name, sku, qty, unit_shortform, unit_price_gross, supplier_id, accessory_id, note, also_for_store, status, created_at, ordered_at, ordered_by_label, arrived_at, arrived_by_label, handed_over_at, handed_over_by_label, updated_at, manual_orders!inner(order_number, customer_name, customer_mobile, sms_sent_at, note, deleted_at)'
       )
       .eq('tenant_id', tenantId)
       .is('deleted_at', null)
@@ -605,6 +606,7 @@ export async function listManualQueue(
     customer_name: string
     customer_mobile: string | null
     sms_sent_at: string | null
+    note: string | null
   }
   const byKey = new Map<string, MoQueueItem[]>()
   for (const raw of (detailRes.data ?? []) as Record<string, unknown>[]) {
@@ -628,6 +630,8 @@ export async function listManualQueue(
       supplierId,
       supplierName: supplierId ? (info.get(supplierId)?.name ?? null) : null,
       note: (raw.note as string | null) ?? null,
+      orderNote: (o?.note as string | null) ?? null,
+      alsoForStore: Boolean(raw.also_for_store),
       status,
       createdAt: raw.created_at as string,
       statusAt: statusAtOf(raw),

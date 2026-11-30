@@ -129,6 +129,8 @@ export type MoItem = {
   supplierId: string | null
   supplierName: string | null
   note: string | null
+  /** Boltba is — jelzés a beszerzőnek (nincs külön qty). */
+  alsoForStore: boolean
   status: MoItemStatus
   orderedAt: string | null
   orderedByLabel: string | null
@@ -203,6 +205,9 @@ export type MoQueueItem = {
   supplierId: string | null
   supplierName: string | null
   note: string | null
+  /** Rendelés-szintű megjegyzés (manual_orders.note). */
+  orderNote: string | null
+  alsoForStore: boolean
   status: MoItemStatus
   createdAt: string
   statusAt: string

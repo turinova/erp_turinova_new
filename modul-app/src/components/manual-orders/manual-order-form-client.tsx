@@ -21,6 +21,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { grossFromNet } from '@/lib/accessories/parse'
 import { fetchCsoProductSearch } from '@/lib/customer-orders/product-search-client'
@@ -40,11 +41,13 @@ type Props = {
   canWrite: boolean
 }
 
+type MoDraftLine = CsoDraftLine & { alsoForStore: boolean }
+
 function defaultUnit(units: UnitListItem[]) {
   return units.find((u) => u.shortform === 'db')?.shortform ?? units[0]?.shortform ?? 'db'
 }
 
-function newLine(units: UnitListItem[], partial?: Partial<CsoDraftLine>): CsoDraftLine {
+function newLine(units: UnitListItem[], partial?: Partial<MoDraftLine>): MoDraftLine {
   return {
     key: crypto.randomUUID(),
     name: '',
@@ -55,6 +58,7 @@ function newLine(units: UnitListItem[], partial?: Partial<CsoDraftLine>): CsoDra
     accessoryId: null,
     supplierId: null,
     note: '',
+    alsoForStore: false,
     ...partial
   }
 }
@@ -71,7 +75,7 @@ export function ManualOrderFormClient({ customers, suppliers, units, canWrite }:
   const [note, setNote] = useState('')
   const [depositAmount, setDepositAmount] = useState('')
   const [depositMethod, setDepositMethod] = useState<MoDepositMethod>('keszpenz')
-  const [lines, setLines] = useState<CsoDraftLine[]>([])
+  const [lines, setLines] = useState<MoDraftLine[]>([])
   const [focusLineKey, setFocusLineKey] = useState<string | null>(null)
 
   const [searchQ, setSearchQ] = useState('')
@@ -103,6 +107,7 @@ export function ManualOrderFormClient({ customers, suppliers, units, canWrite }:
   const missingSupplier = filled.filter((l) => !l.supplierId).length
   const missingPrice = filled.filter((l) => !csoHasPrice(l.unitPriceGross)).length
   const supplierCount = new Set(filled.map((l) => l.supplierId).filter(Boolean)).size
+  const storeCount = filled.filter((l) => l.alsoForStore).length
   const depositNum = (() => {
     const n = Number(depositAmount.replace(/\s/g, '').replace(',', '.'))
     return depositAmount.trim() && Number.isFinite(n) && n > 0 ? n : 0
@@ -235,7 +240,8 @@ export function ManualOrderFormClient({ customers, suppliers, units, canWrite }:
             unitPriceGross: l.unitPriceGross,
             accessoryId: l.accessoryId,
             supplierId: l.supplierId ?? '',
-            note: l.note || null
+            note: l.note || null,
+            alsoForStore: l.alsoForStore
           }))
         })
         if (!res.ok) {
@@ -446,24 +452,47 @@ export function ManualOrderFormClient({ customers, suppliers, units, canWrite }:
                   <CsoLineListHeader />
                   <div className="divide-y divide-border">
                     {lines.map((line, idx) => (
-                      <CsoLineEditorRow
+                      <div
                         key={line.key}
-                        index={idx}
-                        line={line}
-                        canWrite={canWrite}
-                        supplierOptions={supplierOptions}
-                        supplierSearchable={suppliers.length > 8}
-                        unitOptions={unitOptions}
-                        nameError={fieldErrors[`items.${idx}.name`]}
-                        supplierError={fieldErrors[`items.${idx}.supplierId`]}
-                        requireSupplier
-                        autoFocusName={focusLineKey === line.key}
-                        onChange={(patch) =>
-                          setLines((prev) => prev.map((l) => (l.key === line.key ? { ...l, ...patch } : l)))
-                        }
-                        onRemove={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-                        onEnterNext={idx === lines.length - 1 ? () => searchInputRef.current?.focus() : undefined}
-                      />
+                        className={cn(line.alsoForStore && 'bg-[var(--nav-rose-soft)]')}
+                      >
+                        <CsoLineEditorRow
+                          index={idx}
+                          line={line}
+                          canWrite={canWrite}
+                          supplierOptions={supplierOptions}
+                          supplierSearchable={suppliers.length > 8}
+                          unitOptions={unitOptions}
+                          nameError={fieldErrors[`items.${idx}.name`]}
+                          supplierError={fieldErrors[`items.${idx}.supplierId`]}
+                          requireSupplier
+                          autoFocusName={focusLineKey === line.key}
+                          onChange={(patch) =>
+                            setLines((prev) =>
+                              prev.map((l) => (l.key === line.key ? { ...l, ...patch } : l))
+                            )
+                          }
+                          onRemove={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
+                          onEnterNext={
+                            idx === lines.length - 1 ? () => searchInputRef.current?.focus() : undefined
+                          }
+                        />
+                        <div className="border-t border-border/60 px-3 pb-2 pt-1.5">
+                          <Switch
+                            id={`mo-store-${line.key}`}
+                            checked={line.alsoForStore}
+                            disabled={!canWrite}
+                            onCheckedChange={(on) =>
+                              setLines((prev) =>
+                                prev.map((l) =>
+                                  l.key === line.key ? { ...l, alsoForStore: on } : l
+                                )
+                              )
+                            }
+                            label="Boltba is"
+                          />
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </>
@@ -489,6 +518,12 @@ export function ManualOrderFormClient({ customers, suppliers, units, canWrite }:
                   <dt className="text-ink-secondary">Beszállítók</dt>
                   <dd className="tabular-nums text-ink">{supplierCount}</dd>
                 </div>
+                {storeCount > 0 ? (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-ink-secondary">Boltba is</dt>
+                    <dd className="tabular-nums text-ink">{storeCount}</dd>
+                  </div>
+                ) : null}
                 <div className="flex justify-between gap-2 border-t border-border pt-1.5">
                   <dt className="text-ink-secondary">Bruttó</dt>
                   <dd className="font-semibold tabular-nums text-ink">{formatMoneyFt(totalGross)} Ft</dd>
@@ -550,6 +585,7 @@ export function ManualOrderFormClient({ customers, suppliers, units, canWrite }:
               <span>
                 {filled.length} tétel ·{' '}
                 <span className="font-semibold tabular-nums text-ink">{formatMoneyFt(totalGross)} Ft</span>
+                {storeCount > 0 ? ` · ${storeCount} boltba is` : ''}
                 {depositNum > 0 ? ` · előleg ${formatMoneyFt(depositNum)} Ft` : ''}
               </span>
             )

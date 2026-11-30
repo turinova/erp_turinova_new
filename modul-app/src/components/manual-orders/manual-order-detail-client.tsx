@@ -573,7 +573,16 @@ export function ManualOrderDetailClient({
                           </DataTableCell>
                           <DataTableCell className="text-ink-secondary">{i.supplierName ?? '—'}</DataTableCell>
                           <DataTableCell align="right" className="whitespace-nowrap">
-                            {moFmtQty(i.qty)} {i.unitShortform}
+                            <span>
+                              {moFmtQty(i.qty)} {i.unitShortform}
+                            </span>
+                            {i.alsoForStore ? (
+                              <span className="mt-0.5 flex justify-end">
+                                <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[12.5px] font-semibold leading-tight tracking-tight bg-[var(--nav-rose)] text-white">
+                                  Boltba is
+                                </span>
+                              </span>
+                            ) : null}
                           </DataTableCell>
                           <DataTableCell align="right" className="whitespace-nowrap">
                             {i.unitPriceGross == null ? (

@@ -8,6 +8,8 @@ export type OrderTextLine = {
   qty: number
   unitShortform: string
   shopUrl?: string | null
+  /** Boltba is — megjelenik a rendelési szövegben. */
+  alsoForStore?: boolean
 }
 
 export type OrderTextSupplier = {
@@ -64,7 +66,8 @@ function mergeSameProduct(lines: OrderTextLine[]): MergedLine[] {
       hit.parts.push(l.qty)
       hit.supplierSku ||= l.supplierSku
       hit.shopUrl ||= l.shopUrl
-    } else m.set(key, { ...l, parts: [l.qty] })
+      hit.alsoForStore = Boolean(hit.alsoForStore || l.alsoForStore)
+    } else m.set(key, { ...l, alsoForStore: Boolean(l.alsoForStore), parts: [l.qty] })
   }
   return [...m.values()]
 }
@@ -97,7 +100,8 @@ export function buildOrderTextBlocks(
           const code = (r.supplierSku || r.sku)?.trim()
           const sku = code ? ` – ${code}` : ''
           const split = r.parts.length > 1 ? ` (${r.parts.map(fmtQty).join(' + ')})` : ''
-          return `${i + 1}. ${r.name}${sku} – ${fmtQty(r.qty)} ${r.unitShortform}${split}`
+          const store = r.alsoForStore ? ' (boltba is)' : ''
+          return `${i + 1}. ${r.name}${sku} – ${fmtQty(r.qty)} ${r.unitShortform}${split}${store}`
         })
         .join('\n')
       const supplierIntro = introToPlain(meta?.intro)

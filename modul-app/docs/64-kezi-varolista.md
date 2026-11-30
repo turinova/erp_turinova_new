@@ -14,6 +14,10 @@ Tétel: `nyitott → megrendelve → megerkezett → atadva` (+ `torolve`). A fe
 
 Következő lépés (fix szabály, `moNextAction`): Nyitott → Megrendelve → Megjött → Átadás.
 
+**Boltba is** (`manual_order_items.also_for_store`): tételenkénti kapcsoló — jelzés a beszerzőnek (nincs külön qty). Várólista / detail: badge a **Menny.** oszlopban; rendelési szöveg: `(boltba is)`.
+
+**Megjegyzés a várólistán:** tétel- és rendelés-note ikon + native tooltip (minden nézet); teljes szöveg nem a sorban.
+
 ## Képernyők
 
 | Útvonal | Layout |

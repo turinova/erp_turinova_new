@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useState, useTransition } from 'react'
-import { AlertTriangle, Copy, ExternalLink, ListChecks, Search, X } from 'lucide-react'
+import { AlertTriangle, Copy, ExternalLink, ListChecks, MessageSquare, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -82,6 +82,27 @@ function CopyBtn({ text, label }: { text: string; label: string }) {
     >
       <Copy className="size-3" aria-hidden />
     </button>
+  )
+}
+
+function queueNoteTitle(itemNote: string | null, orderNote: string | null): string | null {
+  const item = itemNote?.trim() || ''
+  const order = orderNote?.trim() || ''
+  if (item && order && item !== order) return `Tétel: ${item}\nRendelés: ${order}`
+  return item || order || null
+}
+
+function NoteHint({ itemNote, orderNote }: { itemNote: string | null; orderNote: string | null }) {
+  const title = queueNoteTitle(itemNote, orderNote)
+  if (!title) return null
+  return (
+    <span
+      className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-muted"
+      title={title}
+      aria-label={title}
+    >
+      <MessageSquare className="size-3.5" aria-hidden />
+    </span>
   )
 }
 
@@ -396,6 +417,9 @@ export function ManualQueueClient({ data, view, q, supplier, canWrite, loadError
               {new Set(selItems.map((i) => i.supplierId)).size > 1
                 ? ` · ${new Set(selItems.map((i) => i.supplierId)).size} beszállító`
                 : ''}
+              {selItems.filter((i) => i.alsoForStore).length > 0
+                ? ` · ${selItems.filter((i) => i.alsoForStore).length} boltba is`
+                : ''}
               <button
                 type="button"
                 className="ml-2 text-hint text-ink-secondary underline-offset-2 hover:underline"
@@ -513,7 +537,7 @@ function SupplierGroup({
   const oldestDays = g.oldestAt ? moDaysSince(g.oldestAt) : 0
   const oldWarn = view === 'nyitott' ? oldestDays >= 3 : view === 'megrendelve' ? oldestDays >= MO_LATE_DAYS : view === 'megerkezett' ? oldestDays >= MO_SHELF_DAYS : false
   const groupN = groupAction ? validCount(groupAction, g.items) : 0
-  const showNote = view === 'nyitott' || view === 'megrendelve' || archive
+  const storeN = g.items.filter((i) => i.alsoForStore).length
 
   return (
     <section
@@ -536,6 +560,9 @@ function SupplierGroup({
           <h2 className="text-h3 font-semibold text-ink">{g.supplierName}</h2>
           <span className="text-hint text-ink-secondary">
             {g.count} tétel
+            {storeN > 0 ? (
+              <span className="text-[var(--nav-rose-ink)]"> · {storeN} boltba is</span>
+            ) : null}
             {view === 'nyitott' ? (
               <>
                 {' · '}
@@ -623,6 +650,7 @@ function SupplierGroup({
                       <span className="whitespace-normal break-words font-medium text-ink">{i.name}</span>
                     )}
                     <CopyBtn text={i.name} label="Terméknév" />
+                    <NoteHint itemNote={i.note} orderNote={i.orderNote} />
                   </div>
                   {i.sku || i.supplierSku ? (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-hint text-ink-secondary">
@@ -640,7 +668,6 @@ function SupplierGroup({
                       ) : null}
                     </div>
                   ) : null}
-                  {showNote && i.note ? <p className="whitespace-pre-wrap text-hint text-ink-secondary">{i.note}</p> : null}
                   {i.onWay.length > 0 ? (
                     <p className="mt-0.5 flex items-start gap-1 text-hint text-warning-ink">
                       <AlertTriangle className="mt-px size-3 shrink-0" aria-hidden />
@@ -649,7 +676,16 @@ function SupplierGroup({
                   ) : null}
                 </DataTableCell>
                 <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
-                  {moFmtQty(i.qty)} {i.unitShortform}
+                  <span>
+                    {moFmtQty(i.qty)} {i.unitShortform}
+                  </span>
+                  {i.alsoForStore ? (
+                    <span className="mt-0.5 flex justify-end">
+                      <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[12.5px] font-semibold leading-tight tracking-tight bg-[var(--nav-rose)] text-white">
+                        Boltba is
+                      </span>
+                    </span>
+                  ) : null}
                 </DataTableCell>
                 <DataTableCell className="py-1.5">
                   <Link

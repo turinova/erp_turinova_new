@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { CustomerMenuSelect } from '@/components/customers/customer-menu-select'
 import {
@@ -165,6 +166,8 @@ export function AddItemDialog({
   const [unit, setUnit] = useState('db')
   const [price, setPrice] = useState('')
   const [supplierId, setSupplierId] = useState('')
+  const [note, setNote] = useState('')
+  const [alsoForStore, setAlsoForStore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
 
@@ -182,7 +185,9 @@ export function AddItemDialog({
             qty: Number(qty.replace(',', '.')),
             unitShortform: unit,
             unitPriceGross: price.trim() ? Number(price.replace(/\s/g, '').replace(',', '.')) : null,
-            supplierId
+            supplierId,
+            note: note.trim() || null,
+            alsoForStore
           }
         ]
       })
@@ -234,6 +239,15 @@ export function AddItemDialog({
               ))}
             </Select>
           </FormField>
+          <Switch
+            id="mo-a-store"
+            checked={alsoForStore}
+            onCheckedChange={setAlsoForStore}
+            label="Boltba is"
+          />
+          <FormField label="Megjegyzés" htmlFor="mo-a-note" optionalLabel>
+            <Input id="mo-a-note" value={note} onChange={(e) => setNote(e.target.value)} />
+          </FormField>
           {error ? (
             <p className="text-body text-danger-ink" role="alert">
               {error}
@@ -278,6 +292,7 @@ export function EditItemDialog({
   const [price, setPrice] = useState(item.unitPriceGross == null ? '' : String(item.unitPriceGross))
   const [supplierId, setSupplierId] = useState(item.supplierId ?? '')
   const [note, setNote] = useState(item.note ?? '')
+  const [alsoForStore, setAlsoForStore] = useState(item.alsoForStore)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
   const prev = PREV_STATUS[item.status]
@@ -298,7 +313,8 @@ export function EditItemDialog({
           unitPriceGross: price.trim() ? Number(price.replace(/\s/g, '').replace(',', '.')) : null,
           accessoryId: item.accessoryId,
           supplierId,
-          note
+          note,
+          alsoForStore
         }
       })
       if (!res.ok) {
@@ -332,7 +348,9 @@ export function EditItemDialog({
           <DialogTitle>Tétel szerkesztése</DialogTitle>
           <DialogDescription>
             Állapot: {MO_ITEM_STATUS_LABEL[item.status]}
-            {item.status === 'megerkezett' ? ' — a polcon van, csak az ár és a megjegyzés módosítható.' : ''}
+            {item.status === 'megerkezett'
+              ? ' — a polcon van, csak az ár, a megjegyzés és a „Boltba is” módosítható.'
+              : ''}
             {!editable ? ' — nem módosítható, csak az állapot állítható vissza.' : ''}
           </DialogDescription>
         </DialogHeader>
@@ -372,6 +390,13 @@ export function EditItemDialog({
               ))}
             </Select>
           </FormField>
+          <Switch
+            id="mo-ei-store"
+            checked={alsoForStore}
+            disabled={!editable}
+            onCheckedChange={setAlsoForStore}
+            label="Boltba is"
+          />
           <FormField label="Megjegyzés" htmlFor="mo-ei-note" optionalLabel>
             <Input id="mo-ei-note" value={note} disabled={!editable} onChange={(e) => setNote(e.target.value)} />
           </FormField>
