@@ -38,6 +38,38 @@ export type DayHoursInput = {
   shiftEnd: string | null
 }
 
+export type LunchWindow = {
+  lunchStart: string | null
+  lunchEnd: string | null
+}
+
+/**
+ * Effective ebéd a számoláshoz.
+ * - Nap `lunch_*` érvényes pár → nap override
+ * - Egyébként (null / hiányos) → dolgozó alapja
+ * - Dolgozónál is üres → nincs levonás
+ *
+ * Íráskor a napra ne másoljuk az alapot: `null` = „követi az alapot”.
+ */
+export function effectiveLunch(
+  day: LunchWindow | null | undefined,
+  emp: LunchWindow
+): LunchWindow {
+  const ds = normalizeTime(day?.lunchStart)
+  const de = normalizeTime(day?.lunchEnd)
+  if (ds != null && de != null) {
+    const dsM = timeToMinutes(ds)
+    const deM = timeToMinutes(de)
+    if (dsM != null && deM != null && deM > dsM) {
+      return { lunchStart: ds, lunchEnd: de }
+    }
+  }
+  return {
+    lunchStart: normalizeTime(emp.lunchStart),
+    lunchEnd: normalizeTime(emp.lunchEnd)
+  }
+}
+
 /** Fizetett perc: műszakablakon belül, ebéd levonva a fizetett szakaszból. */
 export function computePaidMinutes(input: DayHoursInput): number {
   const arr = timeToMinutes(input.arrival)

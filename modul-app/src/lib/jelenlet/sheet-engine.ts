@@ -3,7 +3,7 @@
  * Szabályok: `sheet-rules.ts`. Dokumentáció: docs/34-jelenlet-addon.md.
  */
 
-import { timeToMinutes } from '@/lib/jelenlet/hours'
+import { effectiveLunch, timeToMinutes } from '@/lib/jelenlet/hours'
 import type { SheetRules } from '@/lib/jelenlet/sheet-rules'
 import type { AbsenceType, WorkCalendarDayType } from '@/lib/jelenlet/types'
 
@@ -353,8 +353,7 @@ function buildDayCtx(input: SheetInput, ymd: string): DayCtx {
     isRelocatedWork: cal?.type === 'relocated_work',
     absence: input.absences.get(ymd) ?? null,
     att,
-    lunchStart: att?.lunchStart ?? input.employee.lunchStart,
-    lunchEnd: att?.lunchEnd ?? input.employee.lunchEnd,
+    ...effectiveLunch(att, input.employee),
     hasAny,
     valid: both && d! > a!,
     invalidOrder: both && d! <= a!

@@ -4,6 +4,7 @@ import {
   budapestTodayYmd,
   computePaidMinutes,
   daysInMonth,
+  effectiveLunch,
   isExpectedAttendanceDay,
   normalizeTime
 } from '@/lib/jelenlet/hours'
@@ -595,11 +596,12 @@ export async function getCalendarMonth(
       }
 
       const complete = Boolean(dayAtt.arrival && dayAtt.departure)
+      const lunch = effectiveLunch(dayAtt, emp)
       const paid = computePaidMinutes({
         arrival: dayAtt.arrival,
         departure: dayAtt.departure,
-        lunchStart: dayAtt.lunchStart ?? emp.lunchStart,
-        lunchEnd: dayAtt.lunchEnd ?? emp.lunchEnd,
+        lunchStart: lunch.lunchStart,
+        lunchEnd: lunch.lunchEnd,
         shiftStart: emp.shiftStart,
         shiftEnd: emp.shiftEnd
       })

@@ -87,6 +87,14 @@ Visszaállítás archiválásból: inaktívként, PIN/RFID újra megadandó.
 - Szombat **sosem kötelező** nap: üres szombat nem teendő, csak a hiányos (csak érkezés/távozás) szombat.
 - `works_on_saturday` = „Szombaton dolgozhat” (lehetőség, nem elvárás).
 
+### Ebéd levonás
+
+- **Dolgozó alap** (`hr_employees.lunch_*`): van-e levonás, milyen sáv. Üres = nincs levonás.
+- **Nap** (`hr_attendance_days.lunch_*`): `NULL` = követi az alapot; kitöltött pár = nap override.
+- Terminál / naptár mentés **nem másolja** az alapot a napra.
+- Migráció: `20261033_hr_attendance_lunch_follow_default.sql` (másolt / stale nap-ebéd → null).
+- Dolgozó űrlap: „Rögzített napok ebédjének törlése” → minden nap override törlése.
+
 ---
 
 ## Jelenléti ív varázsló

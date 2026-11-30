@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
 
   const { data: employee, error: empErr } = await ctx.admin
     .from('hr_employees')
-    .select('id, lunch_start, lunch_end')
+    .select('id')
     .eq('tenant_id', ctx.tenantId)
     .eq('id', employeeId)
     .is('deleted_at', null)
@@ -124,10 +124,9 @@ export async function POST(request: NextRequest) {
     }))
   )
 
-  const lunchStart =
-    normalizeTime(day?.lunch_start as string | null) ?? normalizeTime(employee.lunch_start as string | null)
-  const lunchEnd =
-    normalizeTime(day?.lunch_end as string | null) ?? normalizeTime(employee.lunch_end as string | null)
+  // Nap lunch null = követi a dolgozó alapját; ne másoljuk az emp lunchöt.
+  const lunchStart = normalizeTime(day?.lunch_start as string | null)
+  const lunchEnd = normalizeTime(day?.lunch_end as string | null)
 
   const { error: upErr } = await ctx.admin.from('hr_attendance_days').upsert(
     {

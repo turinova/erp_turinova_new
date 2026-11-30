@@ -332,7 +332,7 @@ export async function saveAttendanceDayAction(
 
   const { data: emp } = await ctx.supabase
     .from('hr_employees')
-    .select('id, lunch_start, lunch_end')
+    .select('id')
     .eq('id', d.employeeId)
     .eq('tenant_id', tenantId)
     .maybeSingle()
@@ -396,14 +396,9 @@ export async function saveAttendanceDayAction(
     .eq('start_date', d.workDate)
     .eq('end_date', d.workDate)
 
-  const lunchStart =
-    d.lunchStart ??
-    (emp.lunch_start
-      ? String(emp.lunch_start).slice(0, 5)
-      : null)
-  const lunchEnd =
-    d.lunchEnd ??
-    (emp.lunch_end ? String(emp.lunch_end).slice(0, 5) : null)
+  // Null lunch a napon = követi a dolgozó alapját (ne másoljuk ide az emp lunchöt).
+  const lunchStart = d.lunchStart
+  const lunchEnd = d.lunchEnd
 
   const { data: existing } = await ctx.supabase
     .from('hr_attendance_days')
@@ -458,4 +453,57 @@ export async function saveAttendanceDayAction(
   if (error) return { ok: false, message: error.message }
   revalidateHr(d.employeeId)
   return { ok: true }
+}
+
+/** Törli a dolgozó napjain rögzített ebéd override-ot → a napok követik az alapot. */
+export async function clearEmployeeDayLunchesAction(input: {
+  employeeId: string
+  /** Ha megadva: csak erre a hónapra (1–12). */
+  year?: number
+  month?: number
+}): Promise<JelenletActionResult & { cleared?: number }> {
+  const ctx = await requireWritableTenant()
+  if (!ctx.ok) return { ok: false, message: ctx.message }
+
+  const tenantId = ctx.user.tenantId!
+  const { data: emp } = await ctx.supabase
+    .from('hr_employees')
+    .select('id')
+    .eq('id', input.employeeId)
+    .eq('tenant_id', tenantId)
+    .is('deleted_at', null)
+    .maybeSingle()
+  if (!emp) return { ok: false, message: 'Dolgozó nem található.' }
+
+  let q = ctx.supabase
+    .from('hr_attendance_days')
+    .update({
+      lunch_start: null,
+      lunch_end: null,
+      updated_at: new Date().toISOString()
+    })
+    .eq('tenant_id', tenantId)
+    .eq('employee_id', input.employeeId)
+    .or('lunch_start.not.is.null,lunch_end.not.is.null')
+
+  if (
+    input.year != null &&
+    input.month != null &&
+    input.year >= 2000 &&
+    input.year <= 2100 &&
+    input.month >= 1 &&
+    input.month <= 12
+  ) {
+    const mm = String(input.month).padStart(2, '0')
+    const start = `${input.year}-${mm}-01`
+    const lastDay = new Date(input.year, input.month, 0).getDate()
+    const end = `${input.year}-${mm}-${String(lastDay).padStart(2, '0')}`
+    q = q.gte('work_date', start).lte('work_date', end)
+  }
+
+  const { data, error } = await q.select('id')
+  if (error) return { ok: false, message: error.message }
+
+  revalidateHr(input.employeeId)
+  return { ok: true, cleared: data?.length ?? 0 }
 }

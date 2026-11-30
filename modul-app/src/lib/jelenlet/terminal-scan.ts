@@ -106,7 +106,7 @@ export async function processJelenletTerminalScan(
 
   let empQuery = admin
     .from('hr_employees')
-    .select('id, name, lunch_start, lunch_end')
+    .select('id, name')
     .eq('tenant_id', tenantId)
     .eq('active', true)
     .is('deleted_at', null)
@@ -217,18 +217,12 @@ export async function processJelenletTerminalScan(
     }
   }
 
+  // Nap lunch null = követi a dolgozó alapját. Ne másoljuk az emp lunchöt a napra.
+  // Meglévő nap-override (ha van) megmarad.
   const lunchStart =
-    day?.lunch_start != null
-      ? String(day.lunch_start).slice(0, 5)
-      : employee.lunch_start
-        ? String(employee.lunch_start).slice(0, 5)
-        : null
+    day?.lunch_start != null ? String(day.lunch_start).slice(0, 5) : null
   const lunchEnd =
-    day?.lunch_end != null
-      ? String(day.lunch_end).slice(0, 5)
-      : employee.lunch_end
-        ? String(employee.lunch_end).slice(0, 5)
-        : null
+    day?.lunch_end != null ? String(day.lunch_end).slice(0, 5) : null
 
   const { error: upErr } = await admin.from('hr_attendance_days').upsert(
     {

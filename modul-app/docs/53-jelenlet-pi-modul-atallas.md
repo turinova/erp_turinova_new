@@ -100,7 +100,7 @@ Szerver:
 2. `scan_time` = a Pi helyi ideje (naiv ISO) → **Europe/Budapest** falióra; ebből `work_date` és `HH:MM`. Offline sorból később érkező log is a **valódi** időt kapja.
 3. Típus a Pi döntése (`arrival*` → érkezés mező, `departure*` → távozás mező).
 4. Ha a mező **kézi** (`*_source = 'manual'`) → nem írja felül, `200 { ok: true, skipped: "manual" }` (main view: a kézi nyer).
-5. Különben upsert `hr_attendance_days`: a mező ideje + `*_source = 'rfid' | 'pin'`, `source = 'terminal'`; ebéd a dolgozó alapértelmezéséből, ha a napon még nincs.
+5. Különben upsert `hr_attendance_days`: a mező ideje + `*_source = 'rfid' | 'pin'`, `source = 'terminal'`; **ebédet nem másol** a napra (`lunch_*` null = követi a dolgozó alapját; meglévő nap-override megmarad).
 6. Ugyanaz a log újraküldve (azonos dolgozó + típus + idő) → ugyanazt a választ adja (idempotens), így a `verify_log_in_supabase` helyett elég a `POST` sikere.
 7. `jelenlet_devices.last_seen_at` frissül.
 

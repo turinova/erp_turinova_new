@@ -17,6 +17,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
   archiveEmployeeAction,
+  clearEmployeeDayLunchesAction,
   softDeleteEmployeeAction,
   upsertEmployeeAction
 } from '@/lib/jelenlet/actions'
@@ -60,8 +61,12 @@ export function EmployeeFormClient({
   const [active, setActive] = useState(employee?.active ?? true)
   const [shiftStart, setShiftStart] = useState(employee?.shiftStart ?? '08:00')
   const [shiftEnd, setShiftEnd] = useState(employee?.shiftEnd ?? '16:00')
-  const [lunchStart, setLunchStart] = useState(employee?.lunchStart ?? '12:00')
-  const [lunchEnd, setLunchEnd] = useState(employee?.lunchEnd ?? '12:30')
+  /** Üres = nincs ebédlevonás. Ne defaultoljunk 12:00-ra (null mentés visszatöltődne). */
+  const [lunchStart, setLunchStart] = useState(employee?.lunchStart ?? '')
+  const [lunchEnd, setLunchEnd] = useState(employee?.lunchEnd ?? '')
+  const [lunchDeduct, setLunchDeduct] = useState(
+    Boolean(employee?.lunchStart && employee?.lunchEnd)
+  )
   const [worksOnSaturday, setWorksOnSaturday] = useState(
     employee?.worksOnSaturday ?? false
   )
@@ -92,6 +97,7 @@ export function EmployeeFormClient({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const [clearDayLunchOpen, setClearDayLunchOpen] = useState(false)
 
   function save() {
     if (!canWrite) return
@@ -105,8 +111,8 @@ export function EmployeeFormClient({
           active,
           shiftStart,
           shiftEnd,
-          lunchStart,
-          lunchEnd,
+          lunchStart: lunchDeduct ? lunchStart : '',
+          lunchEnd: lunchDeduct ? lunchEnd : '',
           worksOnSaturday,
           overtimeEnabled,
           overtimeGraceMinutes: Number(overtimeGraceMinutes) || 0,
@@ -136,6 +142,26 @@ export function EmployeeFormClient({
       } else {
         router.refresh()
       }
+    })
+  }
+
+  function confirmClearDayLunches() {
+    if (!canWrite || !employee?.id) return
+    startTransition(async () => {
+      const result = await clearEmployeeDayLunchesAction({
+        employeeId: employee.id
+      })
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      setClearDayLunchOpen(false)
+      toast.success(
+        result.cleared
+          ? `${result.cleared} nap ebédje törölve — most az alap érvényes.`
+          : 'Nem volt napra mentett ebéd.'
+      )
+      router.refresh()
     })
   }
 
@@ -255,7 +281,7 @@ export function EmployeeFormClient({
 
       <FormSection
         title="Műszak és ebéd"
-        description="Fizetett órák ablakja — a naptár ebből számol."
+        description="Fizetett órák ablakja. Az alap a napokra is érvényes, ahol nincs külön nap-ebéd. Üres ebéd = nincs levonás."
         columns={4}
       >
         <FormField label="Műszak eleje" htmlFor="shift-start">
@@ -276,24 +302,63 @@ export function EmployeeFormClient({
             disabled={!canWrite}
           />
         </FormField>
-        <FormField label="Ebéd eleje" htmlFor="lunch-start" optionalLabel>
-          <Input
-            id="lunch-start"
-            type="time"
-            value={lunchStart ?? ''}
-            onChange={(e) => setLunchStart(e.target.value)}
+        <div className="sm:col-span-4">
+          <Switch
+            id="emp-lunch-deduct"
+            checked={lunchDeduct}
+            onCheckedChange={(on) => {
+              setLunchDeduct(on)
+              if (!on) {
+                setLunchStart('')
+                setLunchEnd('')
+              } else if (!lunchStart && !lunchEnd) {
+                setLunchStart('12:00')
+                setLunchEnd('12:30')
+              }
+            }}
             disabled={!canWrite}
+            label="Ebéd levonása az órából"
+            description="Ki: nincs ebédlevonás az alap szerint. Be: az alábbi sáv átfedő része levonódik. Régi napokon maradt egyedi ebédhez használd a törlés gombot."
           />
-        </FormField>
-        <FormField label="Ebéd vége" htmlFor="lunch-end" optionalLabel>
-          <Input
-            id="lunch-end"
-            type="time"
-            value={lunchEnd ?? ''}
-            onChange={(e) => setLunchEnd(e.target.value)}
-            disabled={!canWrite}
-          />
-        </FormField>
+        </div>
+        {lunchDeduct ? (
+          <>
+            <FormField label="Ebéd eleje" htmlFor="lunch-start">
+              <Input
+                id="lunch-start"
+                type="time"
+                value={lunchStart}
+                onChange={(e) => setLunchStart(e.target.value)}
+                disabled={!canWrite}
+              />
+            </FormField>
+            <FormField label="Ebéd vége" htmlFor="lunch-end">
+              <Input
+                id="lunch-end"
+                type="time"
+                value={lunchEnd}
+                onChange={(e) => setLunchEnd(e.target.value)}
+                disabled={!canWrite}
+              />
+            </FormField>
+          </>
+        ) : null}
+        {isEdit && canWrite && employee?.id ? (
+          <div className="sm:col-span-4">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={pending}
+              onClick={() => setClearDayLunchOpen(true)}
+            >
+              Rögzített napok ebédjének törlése
+            </Button>
+            <p className="mt-1.5 text-[12px] text-ink-muted">
+              A napokra mentett ebéd override-ok törlődnek — utána minden nap ezt az alapot
+              követi (naptár összesítő frissül).
+            </p>
+          </div>
+        ) : null}
       </FormSection>
 
       <FormSection
@@ -578,12 +643,30 @@ export function EmployeeFormClient({
       />
     ) : null
 
+  const clearDayLunchDialog =
+    isEdit && canWrite ? (
+      <ConfirmDialog
+        open={clearDayLunchOpen}
+        onOpenChange={(open) => {
+          if (!open && !pending) setClearDayLunchOpen(false)
+        }}
+        title="Napok ebédjének törlése"
+        description={`„${employee?.name ?? 'A dolgozó'}” összes napjára mentett ebéd törlődik. Utána a naptár az alap ebédbeállítást követi (kapcsoló ki = nincs levonás).`}
+        confirmLabel="Ebédek törlése"
+        cancelLabel="Mégse"
+        variant="primary"
+        loading={pending}
+        onConfirm={confirmClearDayLunches}
+      />
+    ) : null
+
   if (embedded) {
     return (
       <>
         {formBody}
         {deleteDialog}
         {archiveDialog}
+        {clearDayLunchDialog}
       </>
     )
   }
@@ -624,6 +707,7 @@ export function EmployeeFormClient({
       {formBody}
       {deleteDialog}
       {archiveDialog}
+      {clearDayLunchDialog}
     </div>
   )
 }

@@ -247,6 +247,21 @@ function workedMinutes(
   )
 }
 
+/** Nap érvényes lunch → override; különben dolgozó alap (modul-app effectiveLunch). */
+function effectiveLunch(
+  day: { lunchStart: string | null; lunchEnd: string | null } | null | undefined,
+  emp: { lunchStart: string | null; lunchEnd: string | null }
+): { lunchStart: string | null; lunchEnd: string | null } {
+  const ds = day?.lunchStart ?? null
+  const de = day?.lunchEnd ?? null
+  const dsM = toMinutes(ds)
+  const deM = toMinutes(de)
+  if (dsM != null && deM != null && deM > dsM) {
+    return { lunchStart: ds, lunchEnd: de }
+  }
+  return { lunchStart: emp.lunchStart, lunchEnd: emp.lunchEnd }
+}
+
 /** „8 óra 28 perc” / „45 perc” / „0 perc”. */
 export function formatWorked(minutes: number): string {
   const n = Math.max(0, Math.round(minutes))
@@ -305,7 +320,9 @@ export async function getJelenletDay(
   ] = await Promise.all([
     supabase
       .from('hr_employees')
-      .select('id, name, employee_type_id, works_on_saturday')
+      .select(
+        'id, name, employee_type_id, works_on_saturday, lunch_start, lunch_end'
+      )
       .eq('tenant_id', tenantId)
       .eq('active', true)
       .is('deleted_at', null)
@@ -410,10 +427,30 @@ export async function getJelenletDay(
     else if (abs === 'sick') kind = 'beteg'
     else if (arrival && departure) {
       kind = 'elment'
-      worked = workedMinutes(arrival, departure, att?.lunchStart ?? null, att?.lunchEnd ?? null)
+      const lunch = effectiveLunch(att, {
+        lunchStart: normalizeTime(emp.lunch_start as string | null),
+        lunchEnd: normalizeTime(emp.lunch_end as string | null)
+      })
+      worked = workedMinutes(
+        arrival,
+        departure,
+        lunch.lunchStart,
+        lunch.lunchEnd
+      )
     } else if (arrival) {
       kind = isToday ? 'bent' : 'nyitott'
-      if (isToday && nowHhmm) worked = workedMinutes(arrival, nowHhmm, null, null)
+      if (isToday && nowHhmm) {
+        const lunch = effectiveLunch(att, {
+          lunchStart: normalizeTime(emp.lunch_start as string | null),
+          lunchEnd: normalizeTime(emp.lunch_end as string | null)
+        })
+        worked = workedMinutes(
+          arrival,
+          nowHhmm,
+          lunch.lunchStart,
+          lunch.lunchEnd
+        )
+      }
     } else if (isRestDay(clamped, dayType, Boolean(emp.works_on_saturday))) {
       kind = 'szabadnap'
     } else kind = 'nincs'

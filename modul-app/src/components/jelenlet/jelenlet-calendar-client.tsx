@@ -48,6 +48,7 @@ import { saveAttendanceDayAction } from '@/lib/jelenlet/actions'
 import { groupEmployeesByType } from '@/lib/jelenlet/employee-type-groups'
 import {
   budapestTodayYmd,
+  effectiveLunch,
   isExpectedAttendanceDay,
   minutesToHoursLabel,
   WEEKDAY_SHORT_HU
@@ -790,11 +791,12 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
         const cell = data.cells[`${emp.id}|${ymd}`]
         if (cell?.kind !== 'complete') continue
         const dow = dowOf(ymd)
+        const lunch = effectiveLunch(cell, emp)
         const split = computeDaySplit({
           arrival: cell.arrival,
           departure: cell.departure,
-          lunchStart: cell.lunchStart ?? emp.lunchStart,
-          lunchEnd: cell.lunchEnd ?? emp.lunchEnd,
+          lunchStart: lunch.lunchStart,
+          lunchEnd: lunch.lunchEnd,
           weekend: (dow === 0 || dow === 6) && !cell.calendarName,
           graceMinutes: totalsRules.graceMinutes,
           employee: policy
