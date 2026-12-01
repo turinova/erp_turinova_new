@@ -167,18 +167,26 @@ async function syncOpg(
 
     const { data: existing } = await supabase
       .from('nav_opg_files')
-      .select('file_number')
+      .select('file_number, content_sha')
       .eq('tenant_id', tenantId)
       .eq('cash_register_id', reg.apNumber)
 
-    const have = new Set((existing ?? []).map((r) => r.file_number as number))
+    const haveSha = new Map(
+      (existing ?? []).map((r) => [
+        r.file_number as number,
+        (r.content_sha as string | null) ?? null
+      ])
+    )
+    /** Mai / legfrissebb állomány napközben bővülhet — mindig újra kérjük. */
+    const latestFileNumber = reg.maxAvailableFileNumber
 
     for (
       let n = reg.minAvailableFileNumber;
       n <= reg.maxAvailableFileNumber;
       n += 1
     ) {
-      if (have.has(n)) continue
+      const isLatest = n === latestFileNumber
+      if (!isLatest && haveSha.has(n)) continue
       const end = Math.min(n, reg.maxAvailableFileNumber)
       const downloaded = await downloadCashRegisterFiles(
         creds,
@@ -187,6 +195,9 @@ async function syncOpg(
         end
       )
       for (const file of downloaded) {
+        const prevSha = haveSha.get(file.fileNumber) ?? null
+        const unchanged = prevSha != null && prevSha === file.sha
+
         const { error: fileErr } = await supabase.from('nav_opg_files').upsert(
           {
             tenant_id: tenantId,
@@ -199,8 +210,9 @@ async function syncOpg(
         )
         if (fileErr) throw new Error(`OPG fájl mentés: ${fileErr.message}`)
         files += 1
+        haveSha.set(file.fileNumber, file.sha)
 
-        if (file.receipts.length === 0) continue
+        if (unchanged || file.receipts.length === 0) continue
         const receiptRows = file.receipts.map((r) => ({
           tenant_id: tenantId,
           cash_register_id: r.cashRegisterId,

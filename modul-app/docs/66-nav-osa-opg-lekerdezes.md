@@ -161,6 +161,8 @@ A script státuszt kér, a `min`…`max` sorszámot párosával tölti, XML-t me
 
 A NAV ablaka rövid. Ha minden nap (zárás után, vagy másnap reggel) lefut a letöltés és a fájl megmarad nálunk, a történet folyamatos. 14 napnál hosszabb kimaradás az API-ból nem pótolható. A zárás pillanatában a napi állomány gyakran még nincs fent; a 14 napos ablak a puffer.
 
+**Sync viselkedés:** a már letöltött OPG fájlsorszámokat kihagyjuk, **kivéve a `maxAvailableFileNumber` (legfrissebb) állományt** — azt minden sync újra kéri. Ha a `content_sha` nem változott, a nyugtákat nem írjuk újra; ha igen (napközbeni bővülés), upsert. Így a „Frissítés most” napközben is tud új bolti nyugtát hozni, amint a NAV kiadja.
+
 ---
 
 ## 5. Mit jelent az árbevétel, ha a kettőt összeadjuk

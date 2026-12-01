@@ -39,10 +39,10 @@ export function ForgalomWeekdayChart({
         const pct = maxAvg > 0 ? (row.avgBolt / maxAvg) * 100 : 0
         const isTop = top != null && row.weekday === top.weekday && !row.closed
         return (
-          <div key={row.weekday} className="flex items-center gap-3">
+          <div key={row.weekday} className="flex items-center gap-2">
             <span
               className={cn(
-                'w-[72px] shrink-0 text-right text-[12px]',
+                'w-[4.5rem] shrink-0 text-right text-[12px]',
                 isTop ? 'font-semibold text-ink' : 'text-ink-secondary'
               )}
             >
@@ -63,7 +63,7 @@ export function ForgalomWeekdayChart({
             </div>
             <span
               className={cn(
-                'w-[96px] shrink-0 text-right text-[12px] tabular-nums',
+                'shrink-0 whitespace-nowrap text-right text-[12px] tabular-nums',
                 row.closed
                   ? 'text-ink-muted'
                   : isTop
