@@ -6,6 +6,7 @@ import {
   CircleDollarSign,
   Download,
   Receipt,
+  TrendingUp,
   Wallet
 } from 'lucide-react'
 
@@ -91,6 +92,13 @@ export default async function PenzugyPage() {
         >
           <Wallet className="size-3.5" aria-hidden />
           Kintlévőség
+        </Link>
+        <Link
+          href="/penzugy/forgalom"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[13px] font-medium text-ink no-underline hover:bg-subtle"
+        >
+          <TrendingUp className="size-3.5" aria-hidden />
+          Forgalom
         </Link>
         <Link
           href="/szamlak?view=awaiting"

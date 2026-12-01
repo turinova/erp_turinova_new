@@ -29,7 +29,7 @@ export type AppPageDef = {
  * Bump when új oldal kerül APP_PAGES-be (pl. migráció után).
  * Session snapshot mismatch → újratölt entitlements DB-ből.
  */
-export const PAGE_CATALOG_VERSION = 28
+export const PAGE_CATALOG_VERSION = 30
 
 /** Single source: oldaljog kulcsok = nav path-ek. */
 export const APP_PAGES: AppPageDef[] = [
@@ -104,6 +104,16 @@ export const APP_PAGES: AppPageDef[] = [
   {
     key: '/penzugy/kintlevoseg',
     label: 'Kintlévőség',
+    category: 'Pénzügy'
+  },
+  {
+    key: '/penzugy/forgalom',
+    label: 'Bizonylati forgalom',
+    category: 'Pénzügy'
+  },
+  {
+    key: '/penzugy/bejovo',
+    label: 'Bejövő számlák (riport)',
     category: 'Pénzügy'
   },
   { key: '/penzugy/afa', label: 'ÁFA összesítő', category: 'Pénzügy' },
@@ -225,6 +235,11 @@ export const APP_PAGES: AppPageDef[] = [
     category: 'Beállítások'
   },
   {
+    key: '/beallitasok/nav',
+    label: 'NAV kapcsolat',
+    category: 'Beállítások'
+  },
+  {
     key: '/beallitasok/elofizetes',
     label: 'Előfizetés',
     category: 'Beállítások'
@@ -331,9 +346,12 @@ export const PAGE_ACCESS_TEMPLATES: Record<
       '/szamlak',
       '/penzugy',
       '/penzugy/kintlevoseg',
+      '/penzugy/forgalom',
+      '/penzugy/bejovo',
       '/penzugy/afa',
       '/penzugy/exportok',
       '/beallitasok/szamlazas',
+      '/beallitasok/nav',
       ...(WEBSHOP_ENABLED
         ? [
             '/webshop',

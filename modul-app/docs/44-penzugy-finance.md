@@ -1,9 +1,9 @@
 # 44 — Pénzügy modul (AR / ÁFA / export)
 
 **Státusz:** P0 + P0b + soft-lock.  
-**Route:** `/penzugy` · `/szamlak` · `/szamlak/uj` · `/penzugy/kintlevoseg` · `/penzugy/afa` · `/penzugy/exportok`  
+**Route:** `/penzugy` · `/szamlak` · `/szamlak/uj` · `/penzugy/kintlevoseg` · `/penzugy/forgalom` · `/penzugy/bejovo` · `/penzugy/afa` · `/penzugy/exportok`  
 **Migráció:** `20260566_penzugy_finance.sql`, `20260567_penzugy_page_access.sql`, `20260568_manual_invoice_source.sql`, `20260588_invoice_source_links.sql`  
-**Kapcsolat:** [36](36-szamlazas-workflow.md) Számlázz Agent · **bejövő AP backlog:** [48](48-nav-inbound-ap.md)
+**Kapcsolat:** [36](36-szamlazas-workflow.md) Számlázz Agent · **bejövő AP backlog:** [48](48-nav-inbound-ap.md) · **NAV visszaolvasás (offline):** [66](66-nav-osa-opg-lekerdezes.md)
 
 ---
 
@@ -11,7 +11,7 @@
 
 > A **Számlázz.hu Agent** a jogi kiállítás + NAV; az Optinova **Pénzügy** a kintlévőség, ÁFA-egyeztetés és könyvelői export — mert az Agent **nem listáz időszakot**.
 
-Bejövő (NAV INBOUND) számla inbox / match: **nincs shipped** — lásd [48](48-nav-inbound-ap.md).
+Bejövő (NAV INBOUND) **riport** shipped: `/penzugy/bejovo` — lásd [48](48-nav-inbound-ap.md). AP inbox / match: később. Lekérdezés: [66](66-nav-osa-opg-lekerdezes.md).
 
 ---
 
@@ -22,6 +22,8 @@ Bejövő (NAV INBOUND) számla inbox / match: **nincs shipped** — lásd [48](4
 | Áttekintés | KPI: kinnlevő, lejárt, 7 nap, havi ÁFA, Agent hibák |
 | Bizonylatok | `/szamlak` lista + forrás filter + **Új számla** (`manual` / `consolidated` + `invoice_source_links`) |
 | Kintlévőség | Aging + **Fizetés** (ERP + `action-szamla_agent_kifiz`) |
+| **Forgalom** | `/penzugy/forgalom` — NAV nyugta bruttó + kimenő számla nettó (dual KPI); beállítás: `/beallitasok/nav` · [66](66-nav-osa-opg-lekerdezes.md) |
+| **Bejövő (riport)** | `/penzugy/bejovo` — NAV INBOUND digest, év/hó + top beszállító; **nincs** AP művelet · [48](48-nav-inbound-ap.md) |
 | ÁFA összesítő | Teljesítés hónap × ÁFA kulcs (díjbekérő nélkül) |
 | Exportok | XLSX / CSV / ZIP + soft-lock + Számlázz adóhatósági deep-link |
 | **Partner fizetés útmutató** | `/penzugy/utmutato` — utalás vs kártya lépések (emberi nyelv); forrásigazság: [57](57-partner-teya-card-payment.md) |

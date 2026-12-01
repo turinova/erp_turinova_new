@@ -15,6 +15,8 @@ import {
   History,
   Home,
   ImageIcon,
+  Inbox,
+  Landmark,
   Layers,
   LayoutGrid,
   ListChecks,
@@ -42,6 +44,7 @@ import {
   Scale,
   Store,
   Tags,
+  TrendingUp,
   Truck,
   Undo2,
   Users,
@@ -409,6 +412,20 @@ const allNavSections: NavSection[] = [
       },
       {
         type: 'link',
+        label: 'Forgalom',
+        href: '/penzugy/forgalom',
+        icon: TrendingUp,
+        accent: 'slate'
+      },
+      {
+        type: 'link',
+        label: 'Bejövő (riport)',
+        href: '/penzugy/bejovo',
+        icon: Inbox,
+        accent: 'slate'
+      },
+      {
+        type: 'link',
         label: 'ÁFA összesítő',
         href: '/penzugy/afa',
         icon: Percent,
@@ -616,6 +633,13 @@ const allNavSections: NavSection[] = [
             },
             {
               type: 'link',
+              label: 'NAV kapcsolat',
+              href: '/beallitasok/nav',
+              icon: Landmark,
+              accent: 'slate'
+            },
+            {
+              type: 'link',
               label: 'Opti beállítások',
               href: '/beallitasok/opti',
               icon: Settings2,
@@ -689,6 +713,8 @@ function topLevelAccent(node: NavNode): NavAccent {
       return 'slate'
     case '/penzugy':
     case '/penzugy/kintlevoseg':
+    case '/penzugy/forgalom':
+    case '/penzugy/bejovo':
     case '/penzugy/afa':
     case '/penzugy/exportok':
     case '/szamlak':

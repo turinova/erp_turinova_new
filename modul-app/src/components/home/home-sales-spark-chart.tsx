@@ -17,6 +17,8 @@ type Props = {
   gradientId?: string
   strokeWidth?: number
   showTooltip?: boolean
+  /** Area stroke / fill base (default charcoal). */
+  color?: string
 }
 
 export function HomeSalesSparkChart({
@@ -26,7 +28,8 @@ export function HomeSalesSparkChart({
   height = 56,
   gradientId = 'salesSparkFill',
   strokeWidth = 1.5,
-  showTooltip = true
+  showTooltip = true,
+  color = '#18181B'
 }: Props) {
   const chartData = useMemo(
     () =>
@@ -55,8 +58,8 @@ export function HomeSalesSparkChart({
         <AreaChart data={chartData} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#18181B" stopOpacity={0.28} />
-              <stop offset="100%" stopColor="#18181B" stopOpacity={0.02} />
+              <stop offset="0%" stopColor={color} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
             </linearGradient>
           </defs>
           <YAxis hide domain={['dataMin', 'dataMax']} />
@@ -81,7 +84,7 @@ export function HomeSalesSparkChart({
           <Area
             type="monotone"
             dataKey="value"
-            stroke="#18181B"
+            stroke={color}
             strokeWidth={strokeWidth}
             fill={`url(#${gradientId})`}
             isAnimationActive={false}

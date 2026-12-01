@@ -1,16 +1,16 @@
 # 48 — NAV bejövő számla (AP inbox) — backlog ötlet
 
-**Státusz:** ötlet / később. **Nincs** implementáció, migráció, route.  
-**Kapcsolat:** [44](44-penzugy-finance.md) Pénzügy (AR ma) · [24](24-beszerzes-workflow.md) Beszerzés · [26](26-beerkezesek.md) Beérkezés · [36](36-szamlazas-workflow.md) kimenő (Számlázz Agent)  
-**Offline minta:** `nav-exports/` (gitignored) — 2024–2026 INBOUND XML + `_work` audit scriptek
+**Státusz:** **P0 riport shipped** (`/penzugy/bejovo`, `nav_inbound_digests`, éves feltöltő gomb). AP inbox / match / könyvelés: **később**.  
+**Kapcsolat:** [44](44-penzugy-finance.md) Pénzügy · [24](24-beszerzes-workflow.md) Beszerzés · [26](26-beerkezesek.md) Beérkezés · [36](36-szamlazas-workflow.md) kimenő · [66](66-nav-osa-opg-lekerdezes.md)  
+**Offline minta:** `nav-exports/` (gitignored) — 2024–2026 INBOUND XML + `_work` audit scriptek  
 
 ---
 
 ## 0. Egy mondat
 
-> A NAV Online Számla **INBOUND** API struktúrált e-számla feedet ad (külföldön Peppol/XRechnung ára); az Optinova **Pénzügy** oldalán ebből AP inbox + egyeztetés + spend/ár-intelligencia legyen — **nem** „NAV böngésző”.
+> P0: NAV **INBOUND digest** → read-only riport (év/hó, top beszállító, ÁFA) — **nincs** AP művelet. Később: inbox + 2/3-way match.
 
-Ma a [44](44-penzugy-finance.md) a **kimenő** AR / ÁFA / export. Ez a doc a **bejövő** (AP / kötelezettség) irány backlogja.
+Ma a [44](44-penzugy-finance.md) a **kimenő** AR / ÁFA / export + Forgalom. Bejövő riport: `/penzugy/bejovo`.
 
 ---
 
