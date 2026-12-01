@@ -21,6 +21,12 @@ type ReceiptRow = {
   cnc: string | null
 }
 
+type HeatReceiptRow = {
+  dts: string
+  sum_gross: number | string | null
+  cnc: string | null
+}
+
 function emptyDay(day: string): ForgalomDayRow {
   return {
     day,
@@ -200,7 +206,7 @@ export async function listOpgReceiptsForHeatmap(
 ): Promise<Array<{ dts: string; sum_gross: number; cnc: string }>> {
   const fromTs = `${from}T00:00:00+01:00`
   const toTs = `${to}T23:59:59.999+01:00`
-  const { data, error } = await fetchAllPages<ReceiptRow>(
+  const { data, error } = await fetchAllPages<HeatReceiptRow>(
     (a, b) =>
       supabase
         .from('nav_opg_receipts')
@@ -210,7 +216,10 @@ export async function listOpgReceiptsForHeatmap(
         .lte('dts', toTs)
         .order('dts', { ascending: true })
         .order('id', { ascending: true })
-        .range(a, b),
+        .range(a, b) as PromiseLike<{
+          data: HeatReceiptRow[] | null
+          error: { message: string } | null
+        }>,
     rowCap(from, to)
   )
 
