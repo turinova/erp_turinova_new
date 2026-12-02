@@ -17,7 +17,7 @@ export function BelepokTodayPanel({ data }: { data: FootcounterTodayPanelData })
     <section className="rounded-md border border-border bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-[13px] font-semibold text-ink">Mai forgalom</p>
+          <p className="text-[13px] font-semibold text-ink">Mai belépők</p>
           <p className="mt-0.5 text-[11.5px] text-ink-muted">{data.label}</p>
           {weather ? (
             <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-secondary">
@@ -118,6 +118,7 @@ export function BelepokTodayPanel({ data }: { data: FootcounterTodayPanelData })
           hourly={data.hourly}
           peakHour={data.peakHour}
           hourLabels={data.hourly.map((h) => String(h.hour))}
+          showPurchases={false}
         />
       </div>
     </section>

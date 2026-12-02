@@ -6,14 +6,22 @@ export function TodayHourlyChart({
   hourly,
   peakHour,
   hourLabels = FOOTCOUNTER_HOUR_LABELS,
+  showPurchases = false,
   className
 }: {
   hourly: FootcounterTodayHourBar[]
   peakHour?: number | null
   hourLabels?: string[]
+  /** Belépő + vásárlás (OPG) — kilépő helyett. */
+  showPurchases?: boolean
   className?: string
 }) {
-  const max = Math.max(1, ...hourly.map((h) => Math.max(h.inCount, h.outCount)))
+  const max = Math.max(
+    1,
+    ...hourly.map((h) =>
+      Math.max(h.inCount, showPurchases ? h.purchaseCount ?? 0 : h.outCount)
+    )
+  )
   const resolvedPeak =
     peakHour ??
     hourly.reduce(
@@ -26,11 +34,24 @@ export function TodayHourlyChart({
       <div className="flex items-end gap-[3px] sm:gap-1.5">
         {hourly.map((h) => {
           const inPct = max > 0 ? (h.inCount / max) * 100 : 0
-          const outPct = max > 0 ? (h.outCount / max) * 100 : 0
+          const second = showPurchases ? h.purchaseCount ?? 0 : h.outCount
+          const secondPct = max > 0 ? (second / max) * 100 : 0
+          const topLabel = showPurchases
+            ? h.pending
+              ? '0'
+              : `${h.inCount}/${second}`
+            : h.pending
+              ? '0'
+              : String(h.inCount)
           return (
             <div
               key={h.hour}
               className="flex min-w-0 flex-1 flex-col items-center gap-1"
+              title={
+                showPurchases && !h.pending
+                  ? `${String(h.hour).padStart(2, '0')}:00 — ${h.inCount} belépő · ${second} vásárlás`
+                  : undefined
+              }
             >
               <span
                 className={cn(
@@ -42,7 +63,7 @@ export function TodayHourlyChart({
                       : 'text-ink-muted'
                 )}
               >
-                {h.pending ? '0' : h.inCount}
+                {topLabel}
               </span>
               <div className="flex h-[104px] w-full items-end justify-center gap-[2px] sm:h-[124px]">
                 {h.pending ? (
@@ -59,8 +80,11 @@ export function TodayHourlyChart({
                       style={{ height: `${Math.max(inPct, 2)}%` }}
                     />
                     <div
-                      className="w-1/2 rounded-t-sm bg-border"
-                      style={{ height: `${Math.max(outPct, 2)}%` }}
+                      className={cn(
+                        'w-1/2 rounded-t-sm',
+                        showPurchases ? 'bg-ink/35' : 'bg-border'
+                      )}
+                      style={{ height: `${Math.max(secondPct, second > 0 ? 2 : 0)}%` }}
                     />
                   </>
                 )}
@@ -78,8 +102,14 @@ export function TodayHourlyChart({
           Belépés
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm bg-border" aria-hidden />
-          Kilépő
+          <span
+            className={cn(
+              'size-2.5 rounded-sm',
+              showPurchases ? 'bg-ink/35' : 'bg-border'
+            )}
+            aria-hidden
+          />
+          {showPurchases ? 'Vásárlás' : 'Kilépő'}
         </span>
         <span className="text-ink-muted">
           Óra · {hourLabels[0]}–{hourLabels.at(-1)}

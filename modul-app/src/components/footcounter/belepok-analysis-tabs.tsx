@@ -5,7 +5,10 @@ import { useState } from 'react'
 import { MonthDailyChart } from '@/components/footcounter/charts/month-daily-chart'
 import { SeasonChart } from '@/components/footcounter/charts/season-chart'
 import { WeekdayProfileChart } from '@/components/footcounter/charts/weekday-profile-chart'
-import { BelepokMonthKpis } from '@/components/footcounter/belepok-hero'
+import {
+  BelepokMonthKpis,
+  type BelepokMonthConversionGlance
+} from '@/components/footcounter/belepok-hero'
 import { BelepokMonthStepper } from '@/components/footcounter/belepok-month-stepper'
 import { BelepokWeatherImpact } from '@/components/footcounter/belepok-weather-impact'
 import type {
@@ -33,7 +36,8 @@ export function BelepokAnalysisTabs({
   monthDays,
   weekdayProfile,
   season,
-  weatherImpact
+  weatherImpact,
+  monthConversion
 }: {
   year: number
   month: number
@@ -43,6 +47,7 @@ export function BelepokAnalysisTabs({
   weekdayProfile: FootcounterWeekdayBar[]
   season: FootcounterSeasonBar[]
   weatherImpact: FootcounterWeatherImpact
+  monthConversion?: BelepokMonthConversionGlance | null
 }) {
   const [active, setActive] = useState<TabKey>('month')
 
@@ -77,11 +82,15 @@ export function BelepokAnalysisTabs({
           <div className="mb-3">
             <BelepokMonthStepper year={year} month={month} />
           </div>
-          <BelepokMonthKpis glance={glance} />
+          <BelepokMonthKpis glance={glance} conversion={monthConversion} />
           <MonthDailyChart
             days={monthDays}
             avgIn={glance.avgPerActiveDay}
-            ariaLabel={`${monthLabel} napi belépésszáma`}
+            ariaLabel={
+              monthConversion
+                ? `${monthLabel} napi belépő és tranzakció`
+                : `${monthLabel} napi belépésszáma`
+            }
           />
           <BelepokWeatherImpact
             impact={weatherImpact}

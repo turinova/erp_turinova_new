@@ -63,7 +63,22 @@ export function BelepokTodayStrip({ today }: { today: FootcounterTodayGlance }) 
   )
 }
 
-export function BelepokMonthKpis({ glance }: { glance: FootcounterMonthGlance }) {
+export type BelepokMonthConversionGlance = {
+  /** nyugta + számla */
+  purchaseTotal: number
+  receiptTotal: number
+  invoiceTotal: number
+  conversionPct: number | null
+  revenuePerVisit: number | null
+}
+
+export function BelepokMonthKpis({
+  glance,
+  conversion
+}: {
+  glance: FootcounterMonthGlance
+  conversion?: BelepokMonthConversionGlance | null
+}) {
   const momClass =
     glance.monthMood === 'strong'
       ? 'border-success/30 bg-success-soft/40 text-success-ink'
@@ -79,58 +94,96 @@ export function BelepokMonthKpis({ glance }: { glance: FootcounterMonthGlance })
   return (
     <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <Kpi
-        label="Összesen"
+        label="Belépő összesen"
         value={fmt(glance.totalIn)}
         hint={`${glance.activeDays} nyitott nap`}
       />
-      <Kpi
-        label="Átlag / nap"
-        value={fmt(Math.round(glance.avgPerActiveDay))}
-        hint="csak nyitott napokon"
-      />
-      <div className="rounded-md border border-border bg-subtle px-3 py-2.5">
-        <p className="text-hint text-ink-secondary">Előző hónaphoz</p>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <span
-            className={cn(
-              'rounded-md border px-2 py-0.5 text-[12px] font-medium',
-              momClass
-            )}
-          >
-            {glance.monthMoodLabel}
-            {momText ? ` · ${momText}` : ''}
-          </span>
+      {conversion ? (
+        <Kpi
+          label="Tranzakció összesen"
+          value={fmt(conversion.purchaseTotal)}
+          hint={`${fmt(conversion.receiptTotal)} nyugta · ${fmt(conversion.invoiceTotal)} számla`}
+        />
+      ) : (
+        <Kpi
+          label="Átlag / nap"
+          value={fmt(Math.round(glance.avgPerActiveDay))}
+          hint="csak nyitott napokon"
+        />
+      )}
+      {conversion ? (
+        <Kpi
+          label="Konverzió"
+          value={
+            conversion.conversionPct == null
+              ? '—'
+              : `${conversion.conversionPct.toLocaleString('hu-HU', {
+                  maximumFractionDigits: 1
+                })}%`
+          }
+          hint="tranzakció ÷ belépő · lezárt napok"
+        />
+      ) : (
+        <div className="rounded-md border border-border bg-subtle px-3 py-2.5">
+          <p className="text-hint text-ink-secondary">Előző hónaphoz</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                'rounded-md border px-2 py-0.5 text-[12px] font-medium',
+                momClass
+              )}
+            >
+              {glance.monthMoodLabel}
+              {momText ? ` · ${momText}` : ''}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-ink-muted">
+            Csúcsóra {hourLabel(glance.peakHour)}
+            {glance.peakHourIn > 0 ? ` · ${fmt(glance.peakHourIn)} belépő` : ''}
+          </p>
         </div>
-        <p className="mt-1 text-[11px] text-ink-muted">
-          Csúcsóra {hourLabel(glance.peakHour)}
-          {glance.peakHourIn > 0 ? ` · ${fmt(glance.peakHourIn)} belépő` : ''}
-        </p>
-      </div>
-      <div className="rounded-md border border-border bg-subtle px-3 py-2.5">
-        <p className="text-hint text-ink-secondary">Szélső értékek</p>
-        <p className="mt-1 text-[13px] tabular-nums text-ink">
-          {glance.best ? (
-            <>
-              <span className="text-success-ink">{glance.best.day}.</span>
-              <span className="text-ink-muted"> · </span>
-              {fmt(glance.best.count)}
-            </>
-          ) : (
-            '—'
-          )}
-          <span className="mx-1.5 text-ink-muted">/</span>
-          {glance.worst ? (
-            <>
-              <span className="text-danger-ink">{glance.worst.day}.</span>
-              <span className="text-ink-muted"> · </span>
-              {fmt(glance.worst.count)}
-            </>
-          ) : (
-            '—'
-          )}
-        </p>
-        <p className="mt-1 text-[11px] text-ink-muted">legjobb · leggyengébb</p>
-      </div>
+      )}
+      {conversion ? (
+        <Kpi
+          label="Ft / belépő"
+          value={
+            conversion.revenuePerVisit != null
+              ? fmt(conversion.revenuePerVisit)
+              : '—'
+          }
+          hint={
+            glance.momChangePct != null
+              ? `Belépő MoM ${momText}`
+              : 'OPG bruttó ÷ belépő'
+          }
+        />
+      ) : (
+        <div className="rounded-md border border-border bg-subtle px-3 py-2.5">
+          <p className="text-hint text-ink-secondary">Szélső értékek</p>
+          <p className="mt-1 text-[13px] tabular-nums text-ink">
+            {glance.best ? (
+              <>
+                <span className="text-success-ink">{glance.best.day}.</span>
+                <span className="text-ink-muted"> · </span>
+                {fmt(glance.best.count)}
+              </>
+            ) : (
+              '—'
+            )}
+            <span className="mx-1.5 text-ink-muted">/</span>
+            {glance.worst ? (
+              <>
+                <span className="text-danger-ink">{glance.worst.day}.</span>
+                <span className="text-ink-muted"> · </span>
+                {fmt(glance.worst.count)}
+              </>
+            ) : (
+              '—'
+            )}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">legjobb · leggyengébb</p>
+        </div>
+      )}
     </div>
   )
 }

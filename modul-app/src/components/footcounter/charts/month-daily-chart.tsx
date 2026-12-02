@@ -10,6 +10,15 @@ import type { FootcounterMonthDayBar } from '@/lib/footcounter/chart-types'
 function dayTitle(d: FootcounterMonthDayBar): string {
   if (d.closed) return `${d.day}. · zárva`
   const parts = [`${d.day}. · ${formatChartCount(d.inCount)} belépő`]
+  if (d.salesPending) {
+    parts.push('vásárlás: holnap reggel')
+  } else if (d.purchaseCount != null) {
+    const rx = d.receiptCount ?? 0
+    const inv = d.invoiceCount ?? 0
+    parts.push(
+      `${formatChartCount(d.purchaseCount)} tranzakció (${formatChartCount(rx)}+${formatChartCount(inv)})`
+    )
+  }
   if (d.tempMinC != null && d.tempMaxC != null) {
     parts.push(`${Math.round(d.tempMinC)}–${Math.round(d.tempMaxC)} °C`)
   } else if (d.tempMaxC != null) {
@@ -44,7 +53,13 @@ export function MonthDailyChart({
   ariaLabel?: string
   className?: string
 }) {
-  const maxIn = Math.max(1, ...days.map((d) => d.inCount))
+  const showPurchases = days.some((d) => d.purchaseCount != null)
+  const maxIn = Math.max(
+    1,
+    ...days.map((d) =>
+      Math.max(d.inCount, showPurchases ? d.purchaseCount ?? 0 : 0)
+    )
+  )
   const avgPct = maxIn > 0 ? (avgIn / maxIn) * 100 : 0
   const empty = days.every((d) => d.closed || d.inCount <= 0)
   const showWeatherLegend = days.some(
@@ -86,6 +101,10 @@ export function MonthDailyChart({
 
             {days.map((d) => {
               const pct = (d.inCount / maxIn) * 100
+              const buyPct =
+                showPurchases && d.purchaseCount != null
+                  ? (d.purchaseCount / maxIn) * 100
+                  : 0
               if (d.closed) {
                 return (
                   <div
@@ -108,16 +127,40 @@ export function MonthDailyChart({
                       {d.inCount}
                     </span>
                   ) : null}
-                  <div
-                    className={cn(
-                      'w-full rounded-t-sm',
-                      d.highlight && 'ring-2 ring-border-strong'
-                    )}
-                    style={{
-                      height: `${Math.max(pct, 2)}%`,
-                      backgroundColor: barColor(d)
-                    }}
-                  />
+                  {showPurchases && !d.salesPending && d.purchaseCount != null ? (
+                    <div
+                      className={cn(
+                        'flex h-full w-full items-end gap-[1px]',
+                        d.highlight && 'ring-2 ring-border-strong'
+                      )}
+                    >
+                      <div
+                        className="w-1/2 rounded-t-sm"
+                        style={{
+                          height: `${Math.max(pct, 2)}%`,
+                          backgroundColor: barColor(d)
+                        }}
+                      />
+                      <div
+                        className="w-1/2 rounded-t-sm bg-ink/30"
+                        style={{
+                          height: `${Math.max(buyPct, d.purchaseCount ? 2 : 0)}%`
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className={cn(
+                        'w-full rounded-t-sm',
+                        d.highlight && 'ring-2 ring-border-strong',
+                        d.salesPending && 'opacity-80'
+                      )}
+                      style={{
+                        height: `${Math.max(pct, 2)}%`,
+                        backgroundColor: barColor(d)
+                      }}
+                    />
+                  )}
                 </div>
               )
             })}
@@ -162,6 +205,22 @@ export function MonthDailyChart({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-secondary">
+        {showPurchases ? (
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="size-2.5 rounded-sm"
+                style={{ backgroundColor: FOOTCOUNTER_CHART.mid }}
+                aria-hidden
+              />
+              Belépő
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm bg-ink/30" aria-hidden />
+              Tranzakció
+            </span>
+          </>
+        ) : null}
         <span className="inline-flex items-center gap-1.5">
           <span
             className="size-2.5 rounded-sm"

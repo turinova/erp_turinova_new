@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 
 import { BelepokAnalysisTabs } from '@/components/footcounter/belepok-analysis-tabs'
+import type { BelepokMonthConversionGlance } from '@/components/footcounter/belepok-hero'
 import { BelepokLiveIndicator } from '@/components/footcounter/belepok-live-indicator'
 import { BelepokOpenHoursSettings } from '@/components/footcounter/belepok-open-hours-settings'
 import { BelepokTodayPanel } from '@/components/footcounter/belepok-today-panel'
@@ -10,6 +11,11 @@ import {
   FOOTCOUNTER_HOUR_LABELS,
   MONTH_SHORT_HU
 } from '@/lib/footcounter/chart-tokens'
+import {
+  conversionPct,
+  getBelepokConversionBundle,
+  revenuePerVisit
+} from '@/lib/footcounter/conversion'
 import { tenantHasFootcounter } from '@/lib/footcounter/entitlement'
 import { hourLabelsForRange } from '@/lib/footcounter/open-hours'
 import {
@@ -18,6 +24,7 @@ import {
 } from '@/lib/footcounter/queries'
 import { buildMonthGlance } from '@/lib/footcounter/summary'
 import { FOOTCOUNTER_PAGE } from '@/lib/footcounter/types'
+import { budapestTodayYmd } from '@/lib/home/date'
 import { createClient } from '@/lib/supabase/server'
 
 export const metadata: Metadata = {
@@ -125,9 +132,14 @@ export default async function BelepokPage({
     )
   }
 
-  const [dashboard, live] = await Promise.all([
+  const monthFrom = `${year}-${String(month).padStart(2, '0')}-01`
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const monthTo = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+
+  const [dashboard, live, conversion] = await Promise.all([
     getFootcounterDashboard(supabase, user.tenantId, year, month),
-    getFootcounterLiveStatus(supabase, user.tenantId)
+    getFootcounterLiveStatus(supabase, user.tenantId),
+    getBelepokConversionBundle(supabase, user.tenantId, monthFrom, monthTo)
   ])
 
   const glance = buildMonthGlance(
@@ -154,6 +166,59 @@ export default async function BelepokPage({
     )
   }
 
+  const todayYmd = budapestTodayYmd()
+
+  let monthDays = dashboard.monthDays
+  let monthConversion: BelepokMonthConversionGlance | null = null
+
+  if (conversion.available) {
+    monthDays = dashboard.monthDays.map((d) => {
+      const ymd = `${year}-${String(month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`
+      if (ymd === todayYmd) {
+        return {
+          ...d,
+          purchaseCount: undefined,
+          receiptCount: undefined,
+          invoiceCount: undefined,
+          purchaseGross: undefined,
+          salesPending: true
+        }
+      }
+      if (ymd > todayYmd) return d
+      const row = conversion.byDay.get(ymd)
+      return {
+        ...d,
+        purchaseCount: row?.transactionCount ?? 0,
+        receiptCount: row?.receiptCount ?? 0,
+        invoiceCount: row?.invoiceCount ?? 0,
+        purchaseGross: row?.receiptGross ?? 0,
+        salesPending: false
+      }
+    })
+
+    let purchaseTotal = 0
+    let receiptTotal = 0
+    let invoiceTotal = 0
+    let grossTotal = 0
+    let entryTotal = 0
+    for (const d of monthDays) {
+      if (d.closed || d.salesPending) continue
+      if (d.purchaseCount == null) continue
+      purchaseTotal += d.purchaseCount
+      receiptTotal += d.receiptCount ?? 0
+      invoiceTotal += d.invoiceCount ?? 0
+      grossTotal += d.purchaseGross ?? 0
+      entryTotal += d.inCount
+    }
+    monthConversion = {
+      purchaseTotal,
+      receiptTotal,
+      invoiceTotal,
+      conversionPct: conversionPct(purchaseTotal, entryTotal),
+      revenuePerVisit: revenuePerVisit(grossTotal, entryTotal)
+    }
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -173,10 +238,11 @@ export default async function BelepokPage({
         month={month}
         monthLabel={monthLabel}
         glance={glance}
-        monthDays={dashboard.monthDays}
+        monthDays={monthDays}
         weekdayProfile={dashboard.weekdayProfile}
         season={dashboard.season}
         weatherImpact={dashboard.weatherImpact}
+        monthConversion={monthConversion}
       />
 
       <section className="rounded-md border border-border bg-surface p-4">

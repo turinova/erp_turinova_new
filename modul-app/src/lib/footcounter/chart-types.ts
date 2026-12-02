@@ -2,6 +2,8 @@ export type FootcounterTodayHourBar = {
   hour: number
   inCount: number
   outCount: number
+  /** OPG nyugta db (tegnapi konverzió chart). */
+  purchaseCount?: number
   pending?: boolean
   running?: boolean
 }
@@ -10,6 +12,13 @@ export type FootcounterMonthDayBar = {
   day: number
   inCount: number
   closed: boolean
+  /** Tranzakció = OPG + számla; undefined = mai / nincs NAV. */
+  purchaseCount?: number
+  purchaseGross?: number
+  receiptCount?: number
+  invoiceCount?: number
+  /** Mai nap: OPG még nem lezárt. */
+  salesPending?: boolean
   /** Csúcs / kiemelt nap. */
   highlight?: boolean
   /** Open-Meteo napi snapshot (opcionális). */
