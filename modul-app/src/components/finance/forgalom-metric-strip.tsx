@@ -5,28 +5,45 @@ import type { ReactNode } from 'react'
 import { ForgalomPayMixBar } from '@/components/finance/forgalom-pay-mix-bar'
 import { HomeSalesSparkChart } from '@/components/home/home-sales-spark-chart'
 import {
+  avgBasket,
+  cashPct,
   compactFt,
   formatDeltaPct,
+  formatDeltaPp,
   shortDayLabel
 } from '@/lib/nav/forgalom-range'
 import type { ForgalomDayRow, ForgalomSummary } from '@/lib/nav/types'
-import { formatMoneyFt } from '@/lib/sales/parse'
 import { cn } from '@/lib/utils'
+
+type PriorSlice = Pick<
+  ForgalomSummary,
+  'receiptGross' | 'receiptCount' | 'payCash' | 'payCard' | 'invoiceNet'
+>
 
 type Props = {
   summary: ForgalomSummary
-  prior?: Pick<ForgalomSummary, 'receiptGross' | 'invoiceNet'> | null
-  strongestDay?: { day: string; bolt: number; label: string } | null
+  prior?: PriorSlice | null
   title?: string
 }
 
-function toSpark(days: ForgalomDayRow[], metric: 'receipt' | 'invoice') {
-  return days.map((d) => ({
-    ymd: d.day,
-    label: shortDayLabel(d.day),
-    gross: metric === 'receipt' ? d.receiptGross : d.invoiceNet,
-    count: metric === 'receipt' ? d.receiptCount : d.invoiceCount
-  }))
+function toSpark(
+  days: ForgalomDayRow[],
+  metric: 'receipt' | 'basket' | 'count'
+) {
+  return days.map((d) => {
+    const basket = avgBasket(d.receiptGross, d.receiptCount)
+    return {
+      ymd: d.day,
+      label: shortDayLabel(d.day),
+      gross:
+        metric === 'receipt'
+          ? d.receiptGross
+          : metric === 'basket'
+            ? basket ?? 0
+            : d.receiptCount,
+      count: d.receiptCount
+    }
+  })
 }
 
 function Cell({
@@ -49,7 +66,7 @@ function Cell({
       <p className="truncate text-hint text-ink-secondary">{label}</p>
       <p
         className={cn(
-          'mt-1 text-[1.5rem] font-semibold tabular-nums leading-none tracking-tight',
+          'mt-1 whitespace-nowrap text-[1.5rem] font-semibold tabular-nums leading-none tracking-tight',
           emphasize === 'warning' && 'text-warning-ink',
           emphasize === 'success' && 'text-success-ink',
           emphasize === 'danger' && 'text-danger-ink',
@@ -73,105 +90,114 @@ function Cell({
   )
 }
 
+function deltaTone(
+  pct: number | null | undefined
+): 'success' | 'danger' | null {
+  if (pct == null) return null
+  if (pct > 0) return 'success'
+  if (pct < 0) return 'danger'
+  return null
+}
+
 export function ForgalomMetricStrip({
   summary,
   prior,
-  strongestDay,
   title = 'Időszak glance'
 }: Props) {
-  const sparkBolt = toSpark(summary.allDays, 'receipt')
-  const sparkInvoice = toSpark(summary.allDays, 'invoice')
-  const payTotal = summary.payCash + summary.payCard
-  const cashPct =
-    payTotal > 0 ? Math.round((summary.payCash / payTotal) * 100) : null
+  const basket = avgBasket(summary.receiptGross, summary.receiptCount)
+  const priorBasket =
+    prior != null ? avgBasket(prior.receiptGross, prior.receiptCount) : null
+  const kp = cashPct(summary.payCash, summary.payCard)
+  const priorKp =
+    prior != null ? cashPct(prior.payCash, prior.payCard) : null
 
+  const basketDelta =
+    basket != null && priorBasket != null
+      ? formatDeltaPct(basket, priorBasket)
+      : null
+  const countDelta = prior
+    ? formatDeltaPct(summary.receiptCount, prior.receiptCount)
+    : null
+  const kpDelta = formatDeltaPp(kp, priorKp)
   const boltDelta = prior
     ? formatDeltaPct(summary.receiptGross, prior.receiptGross)
     : null
-  const invDelta = prior
-    ? formatDeltaPct(summary.invoiceNet, prior.invoiceNet)
-    : null
+
+  const sparkBasket = toSpark(summary.allDays, 'basket')
+  const sparkCount = toSpark(summary.allDays, 'count')
+  const sparkBolt = toSpark(summary.allDays, 'receipt')
+
+  const opgPartialHint =
+    summary.receiptCount > 0
+      ? 'Bolti metrikák a mentett nyugtákból'
+      : undefined
 
   return (
     <section className="rounded-md border border-border bg-surface">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <h2 className="text-body font-semibold text-ink">{title}</h2>
         <p className="text-hint text-ink-muted">
           {summary.from} → {summary.to}
+          {opgPartialHint ? ` · ${opgPartialHint}` : ''}
         </p>
       </div>
       <div className="grid grid-cols-2 divide-x divide-y divide-border lg:grid-cols-4 lg:divide-y-0">
         <Cell
-          label="Bolt (nyugta, bruttó)"
-          value={compactFt(summary.receiptGross)}
+          label="Átlagos kosár (bolt)"
+          value={basket == null ? '—' : compactFt(Math.round(basket))}
           hint={
-            summary.receiptCount === 0
+            basket == null
               ? 'Nincs nyugta'
-              : `${summary.receiptCount} nyugta`
+              : 'Nyugta bruttó ÷ db'
           }
-          hint2={boltDelta?.label}
-          emphasize={
-            boltDelta?.pct == null
-              ? null
-              : boltDelta.pct > 0
-                ? 'success'
-                : boltDelta.pct < 0
-                  ? 'danger'
-                  : null
-          }
+          hint2={basketDelta?.label}
+          emphasize={deltaTone(basketDelta?.pct)}
           footer={
             <HomeSalesSparkChart
-              data={sparkBolt}
+              data={sparkBasket}
               metric="gross"
               height={28}
               strokeWidth={1.25}
-              gradientId="forgalomBoltSpark"
+              gradientId="forgalomBasketSpark"
               showTooltip={false}
               color="#52525B"
             />
           }
         />
         <Cell
-          label="Kimenő számla (nettó)"
-          value={compactFt(summary.invoiceNet)}
+          label="Nyugták száma"
+          value={
+            summary.receiptCount === 0
+              ? '—'
+              : summary.receiptCount.toLocaleString('hu-HU')
+          }
           hint={
-            summary.invoiceCount === 0
-              ? 'Nincs számla'
-              : `${summary.invoiceCount} bizonylat`
+            summary.receiptCount === 0
+              ? 'Nincs nyugta'
+              : 'Ennyi vásárlás (érvényes nyugta)'
           }
-          hint2={
-            invDelta?.label ??
-            (summary.invoiceStornoNet > 0
-              ? `Sztornó ${formatMoneyFt(summary.invoiceStornoNet)} Ft`
-              : 'Sztornóval nettózva')
-          }
-          emphasize={
-            invDelta?.pct != null
-              ? invDelta.pct > 0
-                ? 'success'
-                : invDelta.pct < 0
-                  ? 'danger'
-                  : null
-              : summary.invoiceStornoNet > 0
-                ? 'warning'
-                : null
-          }
+          hint2={countDelta?.label}
+          emphasize={deltaTone(countDelta?.pct)}
           footer={
             <HomeSalesSparkChart
-              data={sparkInvoice}
+              data={sparkCount}
               metric="gross"
               height={28}
               strokeWidth={1.25}
-              gradientId="forgalomInvoiceSpark"
+              gradientId="forgalomCountSpark"
               showTooltip={false}
-              color="#18181B"
+              color="#52525B"
             />
           }
         />
         <Cell
-          label="Fizetés mix (nyugta)"
-          value={cashPct == null ? '—' : `${cashPct}% KP`}
+          label="Készpénz arány"
+          value={kp == null ? '—' : `${kp}% KP`}
           hint="Készpénz és kártya arány"
+          hint2={kpDelta.label}
+          emphasize={
+            kp != null && (kp >= 80 || kp <= 15) ? 'warning' : null
+          }
           footer={
             <ForgalomPayMixBar
               payCash={summary.payCash}
@@ -180,15 +206,25 @@ export function ForgalomMetricStrip({
           }
         />
         <Cell
-          label="Legerősebb bolti nap"
-          value={
-            strongestDay ? compactFt(strongestDay.bolt) : '—'
+          label="Bolt (nyugta, bruttó)"
+          value={compactFt(summary.receiptGross)}
+          hint={
+            summary.receiptCount === 0
+              ? 'Nincs nyugta'
+              : `${summary.receiptCount.toLocaleString('hu-HU')} nyugta`
           }
-          hint={strongestDay ? strongestDay.day : 'Nincs pozitív nap'}
-          hint2={
-            strongestDay
-              ? 'Időszakon belüli csúcs (bruttó)'
-              : 'Frissíts NAV adatot'
+          hint2={boltDelta?.label}
+          emphasize={deltaTone(boltDelta?.pct)}
+          footer={
+            <HomeSalesSparkChart
+              data={sparkBolt}
+              metric="gross"
+              height={28}
+              strokeWidth={1.25}
+              gradientId="forgalomBoltSpark"
+              showTooltip={false}
+              color="#18181B"
+            />
           }
         />
       </div>

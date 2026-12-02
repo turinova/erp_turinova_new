@@ -34,7 +34,7 @@ export function KioskInboxCard({
   if (rows.length === 0) return null
 
   return (
-    <section className="mb-5 rounded-md border border-info/40 bg-surface">
+    <section className="rounded-md border border-info/40 bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-body font-semibold text-ink">

@@ -1,14 +1,148 @@
 import {
   WEEKDAY_LABELS_HU,
+  avgBasket,
   compactFt,
+  formatDeltaPct,
   weekdayIndexMon0
 } from '@/lib/nav/forgalom-range'
 import type {
   ForgalomDayRow,
   ForgalomHeatRow,
   ForgalomSeasonMonth,
+  ForgalomSummary,
   ForgalomWeekdayRow
 } from '@/lib/nav/types'
+
+export type BoltDriverVerdict =
+  | 'both_up'
+  | 'count_up'
+  | 'basket_up'
+  | 'both_down'
+  | 'stable'
+  | 'no_compare'
+
+export type BoltDrivers = {
+  currentGross: number
+  priorGross: number
+  currentCount: number
+  priorCount: number
+  currentBasket: number | null
+  priorBasket: number | null
+  countDelta: ReturnType<typeof formatDeltaPct>
+  basketDelta: ReturnType<typeof formatDeltaPct>
+  verdict: BoltDriverVerdict
+  verdictLabel: string
+}
+
+const STABLE_BAND = 2
+
+function driverVerdict(
+  countPct: number | null,
+  basketPct: number | null
+): { verdict: BoltDriverVerdict; verdictLabel: string } {
+  if (countPct == null && basketPct == null) {
+    return {
+      verdict: 'no_compare',
+      verdictLabel: 'Még nincs elég előző időszaki adat az összevetéshez.'
+    }
+  }
+  const c = countPct ?? 0
+  const b = basketPct ?? 0
+  const cUp = c > STABLE_BAND
+  const cDown = c < -STABLE_BAND
+  const bUp = b > STABLE_BAND
+  const bDown = b < -STABLE_BAND
+  const cFlat = !cUp && !cDown
+  const bFlat = !bUp && !bDown
+
+  if (cUp && bUp) {
+    return {
+      verdict: 'both_up',
+      verdictLabel:
+        'Több vásárlás és nagyobb kosár együtt emelte a forgalmat.'
+    }
+  }
+  if (cDown && bDown) {
+    return {
+      verdict: 'both_down',
+      verdictLabel:
+        'Kevesebb vásárlás és kisebb kosár együtt csökkentette a forgalmat.'
+    }
+  }
+  if (cUp && (bDown || bFlat)) {
+    return {
+      verdict: 'count_up',
+      verdictLabel:
+        'Több vásárlás hozta a forgalmat; a kosár nem nőtt.'
+    }
+  }
+  if (cDown && bUp) {
+    return {
+      verdict: 'basket_up',
+      verdictLabel:
+        'Kevesebb vásárlás, de nagyobb kosár — a kosár tartotta / emelte a forgalmat.'
+    }
+  }
+  if (cFlat && bUp) {
+    return {
+      verdict: 'basket_up',
+      verdictLabel:
+        'A vásárlások száma stabil; a nagyobb kosár emelte a forgalmat.'
+    }
+  }
+  if (cFlat && bDown) {
+    return {
+      verdict: 'both_down',
+      verdictLabel:
+        'A vásárlások száma stabil; a kisebb kosár csökkentette a forgalmat.'
+    }
+  }
+  if (cDown && bFlat) {
+    return {
+      verdict: 'count_up',
+      verdictLabel:
+        'Kevesebb vásárlás csökkentette a forgalmat; a kosár stabil.'
+    }
+  }
+  return {
+    verdict: 'stable',
+    verdictLabel:
+      'A forgalom szerkezete stabil: db és kosár alig változott.'
+  }
+}
+
+/** Havi bolt: db × kosár diagnózis az előző időszakhoz képest. */
+export function buildBoltDrivers(
+  current: Pick<ForgalomSummary, 'receiptGross' | 'receiptCount'>,
+  prior: Pick<ForgalomSummary, 'receiptGross' | 'receiptCount'> | null
+): BoltDrivers {
+  const currentBasket = avgBasket(current.receiptGross, current.receiptCount)
+  const priorBasket =
+    prior != null ? avgBasket(prior.receiptGross, prior.receiptCount) : null
+  const countDelta = prior
+    ? formatDeltaPct(current.receiptCount, prior.receiptCount)
+    : { pct: null, label: 'nincs összevetés' }
+  const basketDelta =
+    currentBasket != null && priorBasket != null
+      ? formatDeltaPct(currentBasket, priorBasket)
+      : { pct: null, label: 'nincs összevetés' }
+  const { verdict, verdictLabel } = driverVerdict(
+    countDelta.pct,
+    basketDelta.pct
+  )
+  return {
+    currentGross: current.receiptGross,
+    priorGross: prior?.receiptGross ?? 0,
+    currentCount: current.receiptCount,
+    priorCount: prior?.receiptCount ?? 0,
+    currentBasket,
+    priorBasket,
+    countDelta,
+    basketDelta,
+    verdict,
+    verdictLabel
+  }
+}
 
 const MONTH_SHORT = [
   'jan.',

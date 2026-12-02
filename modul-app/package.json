@@ -32,6 +32,7 @@
     "test:openai-feed": "npx --yes tsx --test src/lib/feeds/openai/build.test.ts",
     "clean": "rm -rf .next var",
     "speed-test": "node --env-file=.env.local scripts/speed-test.mjs",
+    "speed-test:home": "node --env-file=.env.local scripts/run-speed-test-home.mjs",
     "speed-test:pos-barcode": "node --env-file=.env.local scripts/speed-test-pos-barcode.mjs",
     "speed-test:catalog-barcode": "node --env-file=.env.local scripts/speed-test-catalog-barcode.mjs",
     "seed:footcounter": "node --env-file=.env.local scripts/seed-footcounter-2026.mjs",

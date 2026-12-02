@@ -118,7 +118,8 @@ export const HOME_DASHBOARD_FIXTURE = {
       lateCount: 0,
       lateNotStarted: 0,
       priorMonthRangeLabel: 'okt. 1–26.'
-    }
+    },
+    boltYesterday: null
   } satisfies HomeKpiBundle,
 
   footcounter: {
@@ -129,7 +130,10 @@ export const HOME_DASHBOARD_FIXTURE = {
     lastEventAt: '2026-03-31T14:22:00+02:00',
     deviceLastSeen: '2026-03-31T14:22:00+02:00',
     liveStatus: 'live' as const,
-    openHours: DEFAULT_FOOTCOUNTER_OPEN_HOURS
+    openHours: DEFAULT_FOOTCOUNTER_OPEN_HOURS,
+    mood: 'busy',
+    moodLabel: 'Erős forgalom',
+    moodHint: '+18% a tipikus kedd átlagához'
   } satisfies FootcounterHomeSlim,
 
   backlog: {

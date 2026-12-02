@@ -51,4 +51,8 @@ export type FootcounterHomeSlim = {
   deviceLastSeen: string | null
   liveStatus: 'live' | 'idle' | 'offline' | 'none'
   openHours: FootcounterOpenHours
+  /** Tipikus hétköznaphoz képest (home motiváció). */
+  mood: 'busy' | 'typical' | 'quiet' | 'none'
+  moodLabel: string
+  moodHint: string | null
 }

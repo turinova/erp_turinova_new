@@ -1,8 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { AlertTriangle, ShoppingCart, Users } from 'lucide-react'
+import { AlertTriangle, ShoppingCart } from 'lucide-react'
 
+import { HomeBoltYesterday } from '@/components/home/home-bolt-yesterday'
 import {
   AgingBar,
   BulletBar,
@@ -28,7 +29,7 @@ function compactFt(n: number): string {
   return `${formatMoneyFt(n)} Ft`
 }
 
-function LapszabaszatGlance({ k }: { k: HomeLapszabaszatKpis }) {
+export function LapszabaszatGlance({ k }: { k: HomeLapszabaszatKpis }) {
   const oldShare = k.ready.total > 0 ? k.ready.old / k.ready.total : 0
   const monthPct =
     k.priorMonthGross > 0
@@ -134,7 +135,7 @@ function LapszabaszatGlance({ k }: { k: HomeLapszabaszatKpis }) {
   )
 }
 
-function SalesGlance({
+export function SalesGlance({
   sales,
   lapszabaszat
 }: {
@@ -286,13 +287,30 @@ function compactNameHint(names: string[], total: number): string | undefined {
   return extra > 0 ? `${shown.join(', ')} +${extra}` : shown.join(', ')
 }
 
-function JelenletGlance({ jelenlet }: { jelenlet: HomeJelenletKpis }) {
+function awayBreakdownHint(j: HomeJelenletKpis): string | undefined {
+  const parts: string[] = []
+  if (j.vacation > 0) {
+    parts.push(
+      j.vacation === 1 ? '1 szabadság' : `${j.vacation} szabadság`
+    )
+  }
+  if (j.sick > 0) {
+    parts.push(j.sick === 1 ? '1 beteg' : `${j.sick} beteg`)
+  }
+  if (j.otherAway > 0) {
+    parts.push(
+      j.otherAway === 1 ? '1 egyéb' : `${j.otherAway} egyéb`
+    )
+  }
+  if (parts.length === 0) return undefined
+  const names =
+    j.awayNames.length > 0 ? ` · ${j.awayNames.join(', ')}` : ''
+  return `${parts.join(' · ')}${names}`
+}
+
+export function JelenletGlance({ jelenlet }: { jelenlet: HomeJelenletKpis }) {
   const awayTotal =
     jelenlet.vacation + jelenlet.sick + jelenlet.otherAway
-  const awayHint =
-    jelenlet.awayNames.length > 0
-      ? jelenlet.awayNames.join(', ')
-      : undefined
   const lateHint = compactNameHint(jelenlet.lateNames, jelenlet.late)
   const lateTitle =
     jelenlet.lateNames.length > 0
@@ -302,71 +320,70 @@ function JelenletGlance({ jelenlet }: { jelenlet: HomeJelenletKpis }) {
           : '')
       : undefined
 
+  const fullTeam =
+    jelenlet.expectedToday > 0 &&
+    jelenlet.late === 0 &&
+    jelenlet.present >= jelenlet.expectedToday - awayTotal
+  const bentHint =
+    jelenlet.expectedToday <= 0
+      ? 'Ma nincs elvárt műszak'
+      : jelenlet.late === 0 && awayTotal === 0
+        ? 'Teljes csapat bent'
+        : jelenlet.late === 0
+          ? 'Majdnem teljes csapat'
+          : 'Bent van ma'
+
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center gap-1.5 px-0.5">
-        <Users className="size-3.5 text-ink-muted" aria-hidden />
-        <span className="text-hint text-ink-secondary">
-          Ma · {jelenlet.present}/{jelenlet.expectedToday || '—'} bent
-        </span>
-      </div>
-      <MetricRow title="Jelenlét" href="/jelenlet" hrefLabel="Naptár →" cols={5}>
-        <MetricCell
-          label="Bent"
-          value={
-            jelenlet.expectedToday > 0
-              ? `${jelenlet.present}/${jelenlet.expectedToday}`
-              : String(jelenlet.present)
-          }
-          href="/jelenlet"
-          hint="Bent van ma"
-          emphasize={jelenlet.present > 0 ? 'success' : null}
-        />
-        <MetricCell
-          label="Késik / nincs bent"
-          value={String(jelenlet.late)}
-          href="/jelenlet"
-          hint={lateHint}
-          hintTitle={lateTitle}
-          emphasize={jelenlet.late > 0 ? 'danger' : null}
-        />
-        <MetricCell
-          label="Szabadság"
-          value={String(jelenlet.vacation)}
-          href="/jelenlet"
-          hint={awayHint && jelenlet.vacation > 0 ? awayHint : undefined}
-        />
-        <MetricCell
-          label="Beteg"
-          value={String(jelenlet.sick)}
-          href="/jelenlet"
-          emphasize={jelenlet.sick > 0 ? 'danger' : null}
-        />
-        <MetricCell
-          label="Hiányzó nap"
-          value={String(jelenlet.missingDayCount)}
-          href="/dolgozok"
-          hint={
-            awayTotal > 0 && !jelenlet.vacation
-              ? `${awayTotal} távollét ma`
-              : undefined
-          }
-          emphasize={jelenlet.missingDayCount > 0 ? 'warning' : null}
-        />
-      </MetricRow>
-    </div>
+    <MetricRow title="Jelenlét" href="/jelenlet" hrefLabel="Naptár →" cols={3}>
+      <MetricCell
+        label="Bent"
+        value={
+          jelenlet.expectedToday > 0
+            ? `${jelenlet.present}/${jelenlet.expectedToday}`
+            : String(jelenlet.present)
+        }
+        href="/jelenlet"
+        hint={bentHint}
+        emphasize={fullTeam || jelenlet.present > 0 ? 'success' : null}
+      />
+      <MetricCell
+        label="Nincs bent"
+        value={String(jelenlet.late)}
+        href="/jelenlet"
+        hint={lateHint ?? (jelenlet.late === 0 ? 'Mindenki megvan' : undefined)}
+        hintTitle={lateTitle}
+        emphasize={jelenlet.late > 0 ? 'danger' : null}
+      />
+      <MetricCell
+        label="Ma nincs itt"
+        value={String(awayTotal)}
+        href="/jelenlet"
+        hint={
+          awayTotal === 0
+            ? 'Nincs távollét'
+            : awayBreakdownHint(jelenlet)
+        }
+      />
+    </MetricRow>
   )
 }
 
+/**
+ * @deprecated Prefer explicit order on `/home` (Jelenlét → Belépők → inbox → Tegnapi bolt → ops).
+ * Kept for marketing / fixtures that still pass a single strip.
+ */
 export function HomeKpiStrip({ data }: { data: HomeKpiBundle }) {
   return (
     <div className="mb-5 space-y-4">
+      {data.jelenlet ? <JelenletGlance jelenlet={data.jelenlet} /> : null}
+      {data.boltYesterday ? (
+        <HomeBoltYesterday data={data.boltYesterday} />
+      ) : null}
       {data.lapszabaszat ? (
         <LapszabaszatGlance k={data.lapszabaszat} />
       ) : (
         <SalesGlance sales={data.sales} lapszabaszat={null} />
       )}
-      {data.jelenlet ? <JelenletGlance jelenlet={data.jelenlet} /> : null}
     </div>
   )
 }

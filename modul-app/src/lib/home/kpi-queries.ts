@@ -1,6 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import {
+  getHomeBoltYesterdayKpis,
+  type HomeBoltYesterdayKpis
+} from '@/lib/home/bolt-yesterday'
+import {
   addDaysYmd,
   budapestDayRangeIso,
   budapestTodayYmd,
@@ -315,6 +319,8 @@ export type HomeKpiBundle = {
   jelenlet: HomeJelenletKpis | null
   /** null = lapszabászat entitlement OFF / nem kértük */
   lapszabaszat: HomeLapszabaszatKpis | null
+  /** null = nincs OPG tábla / lekérdezés */
+  boltYesterday: HomeBoltYesterdayKpis | null
 }
 
 const WEEKDAY_SHORT = ['V', 'H', 'K', 'Sze', 'Cs', 'P', 'Szo'] as const
@@ -576,10 +582,6 @@ export async function getHomeJelenletKpis(
 ): Promise<HomeJelenletKpis> {
   const today = budapestTodayYmd()
   const nowMin = budapestNowMinutes()
-  const { year, month } = budapestYearMonth()
-  const monthDates = daysInMonth(year, month)
-  const monthStart = monthDates[0]!
-  const monthEnd = monthDates[monthDates.length - 1]!
 
   const [{ data: empRows }, { data: att }, { data: abs }, { data: cal }] =
     await Promise.all([
@@ -594,24 +596,20 @@ export async function getHomeJelenletKpis(
         .order('name', { ascending: true }),
       supabase
         .from('hr_attendance_days')
-        .select(
-          'employee_id, work_date, arrival_time, departure_time'
-        )
+        .select('employee_id, work_date, arrival_time, departure_time')
         .eq('tenant_id', tenantId)
-        .gte('work_date', monthStart)
-        .lte('work_date', monthEnd),
+        .eq('work_date', today),
       supabase
         .from('hr_absences')
         .select('employee_id, start_date, end_date, absence_type')
         .eq('tenant_id', tenantId)
-        .lte('start_date', monthEnd)
-        .gte('end_date', monthStart),
+        .lte('start_date', today)
+        .gte('end_date', today),
       supabase
         .from('hr_work_calendar')
         .select('work_date, day_type')
         .eq('tenant_id', tenantId)
-        .gte('work_date', monthStart)
-        .lte('work_date', monthEnd)
+        .eq('work_date', today)
     ])
 
   const employees = empRows ?? []
@@ -626,29 +624,22 @@ export async function getHomeJelenletKpis(
     }
   }
 
-  const attByKey = new Map<
+  const attByEmp = new Map<
     string,
     { arrival: string | null; departure: string | null }
   >()
   for (const row of att ?? []) {
-    attByKey.set(`${row.employee_id}|${row.work_date}`, {
+    attByEmp.set(row.employee_id as string, {
       arrival: normalizeTime(row.arrival_time as string | null),
       departure: normalizeTime(row.departure_time as string | null)
     })
   }
 
-  const absByEmpDate = new Map<string, AbsenceType | string>()
+  const absByEmp = new Map<string, AbsenceType | string>()
   for (const row of abs ?? []) {
-    const eid = row.employee_id as string
-    const s = row.start_date as string
-    const e = row.end_date as string
-    const t = row.absence_type as string
-    for (const ymd of monthDates) {
-      if (ymd >= s && ymd <= e) absByEmpDate.set(`${eid}|${ymd}`, t)
-    }
+    absByEmp.set(row.employee_id as string, row.absence_type as string)
   }
 
-  let missingDayCount = 0
   let present = 0
   let late = 0
   let vacation = 0
@@ -664,24 +655,8 @@ export async function getHomeJelenletKpis(
     const worksSat = Boolean(emp.works_on_saturday)
     const shiftStart = normalizeTime(emp.shift_start as string | null)
 
-    for (const ymd of monthDates) {
-      const key = `${eid}|${ymd}`
-      const expected = isExpectedAttendanceDay({
-        ymd,
-        worksOnSaturday: worksSat,
-        isCalendarRest: calendarRest.has(ymd),
-        isRelocatedWork: relocatedWork.has(ymd),
-        onlyPast: true,
-        todayYmd: today
-      })
-      if (!expected) continue
-      if (absByEmpDate.has(key)) continue
-      if (!attByKey.has(key)) missingDayCount += 1
-    }
-
-    const todayKey = `${eid}|${today}`
-    const awayType = absByEmpDate.get(todayKey)
-    const dayAtt = attByKey.get(todayKey)
+    const awayType = absByEmp.get(eid)
+    const dayAtt = attByEmp.get(eid)
     const todayExpected = isExpectedAttendanceDay({
       ymd: today,
       worksOnSaturday: worksSat,
@@ -724,7 +699,7 @@ export async function getHomeJelenletKpis(
     vacation,
     sick,
     otherAway,
-    missingDayCount,
+    missingDayCount: 0,
     awayNames,
     lateNames
   }
@@ -822,14 +797,15 @@ export async function getHomeKpiBundle(
   tenantId: string,
   opts: { includeJelenlet: boolean; includeLapszabaszat: boolean }
 ): Promise<HomeKpiBundle> {
-  const [sales, jelenlet, lapszabaszat] = await Promise.all([
+  const [sales, jelenlet, lapszabaszat, boltYesterday] = await Promise.all([
     getHomeSalesKpis(supabase, tenantId),
     opts.includeJelenlet
       ? getHomeJelenletKpis(supabase, tenantId)
       : Promise.resolve(null),
     opts.includeLapszabaszat
       ? getHomeLapszabaszatKpis(supabase, tenantId)
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    getHomeBoltYesterdayKpis(supabase, tenantId)
   ])
-  return { sales, jelenlet, lapszabaszat }
+  return { sales, jelenlet, lapszabaszat, boltYesterday }
 }

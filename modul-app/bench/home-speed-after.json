@@ -1,0 +1,51 @@
+{
+  "at": "2026-12-02T08:02:19.273Z",
+  "tenantId": "45dd7c02-28e9-4f4a-b74c-704f63437927",
+  "mode": "both",
+  "flags": {
+    "hasFootcounter": true,
+    "hasLapszabaszat": true,
+    "hasJelenlet": true,
+    "hasPartnerOrders": true
+  },
+  "targets": {
+    "waterfallWarmMs": 2500,
+    "parallelWarmMs": 900,
+    "glanceWarmMs": 700
+  },
+  "results": [
+    {
+      "label": "home waterfall (legacy serial)",
+      "coldMs": 862,
+      "warmMedianMs": 849,
+      "warmP95Ms": 958,
+      "samples": [
+        849,
+        700,
+        958
+      ]
+    },
+    {
+      "label": "home parallel payload",
+      "coldMs": 480,
+      "warmMedianMs": 387,
+      "warmP95Ms": 462,
+      "samples": [
+        343,
+        462,
+        387
+      ]
+    },
+    {
+      "label": "home glance only (no charts)",
+      "coldMs": 249,
+      "warmMedianMs": 211,
+      "warmP95Ms": 224,
+      "samples": [
+        211,
+        224,
+        208
+      ]
+    }
+  ]
+}

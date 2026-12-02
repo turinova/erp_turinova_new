@@ -1,27 +1,19 @@
 import type { Metadata } from 'next'
+import { Suspense } from 'react'
 
 import { HomeChartsDashboard } from '@/components/home/home-charts-dashboard'
-import { HomeKpiStrip } from '@/components/home/home-kpi-strip'
-import { KioskInboxCard } from '@/components/home/kiosk-inbox-card'
-import { PartnerPortalInboxCard } from '@/components/home/partner-portal-inbox-card'
+import {
+  HomeGlanceSection,
+  HomeGlanceSkeleton
+} from '@/components/home/home-glance-section'
 import { HOME_QUICK_LINKS, HomeQuickLinks } from '@/components/home/home-quick-links'
-import { getSessionUser } from '@/lib/auth/session'
-import { tenantHasFootcounter } from '@/lib/footcounter/entitlement'
-import { getFootcounterHomeSlim } from '@/lib/footcounter/queries'
-import type { FootcounterHomeSlim } from '@/lib/footcounter/types'
+import { getSessionUser, type SessionUser } from '@/lib/auth/session'
 import { getHomePageData } from '@/lib/home/chart-queries'
-import { getHomeKpiBundle, type HomeKpiBundle } from '@/lib/home/kpi-queries'
 import {
-  getHomeKioskInbox,
-  type HomeKioskInboxRow
-} from '@/lib/home/kiosk-inbox'
-import {
-  getHomePartnerPortalInbox,
-  tenantHasPartnerOrders,
-  type HomePartnerPortalInboxRow
-} from '@/lib/home/partner-portal-inbox'
-import { tenantHasJelenlet } from '@/lib/jelenlet/entitlement'
-import { tenantHasLapszabaszat } from '@/lib/lapszabaszat/entitlement'
+  homeFlagsFromSessionPages,
+  loadHomePagePayload,
+  type HomeFeatureFlags
+} from '@/lib/home/home-page-load'
 import { pathIsAllowed } from '@/lib/permissions/pages'
 import { createClient } from '@/lib/supabase/server'
 
@@ -29,66 +21,76 @@ export const metadata: Metadata = {
   title: 'Kezdőlap'
 }
 
+async function HomeGlanceLoader({
+  tenantId,
+  flags
+}: {
+  tenantId: string
+  flags: HomeFeatureFlags
+}) {
+  const supabase = await createClient()
+  if (!supabase) return null
+  try {
+    const data = await loadHomePagePayload(supabase, tenantId, flags, {
+      includeCharts: false
+    })
+    return <HomeGlanceSection data={data} />
+  } catch (e) {
+    const msg =
+      e instanceof Error ? e.message : 'Nem sikerült betölteni az adatokat.'
+    return (
+      <p className="text-body text-danger-ink" role="alert">
+        {msg}
+      </p>
+    )
+  }
+}
+
+async function HomeChartsLoader({
+  tenantId
+}: {
+  tenantId: string
+}) {
+  const supabase = await createClient()
+  if (!supabase) return null
+  try {
+    const data = await getHomePageData(supabase, tenantId, 0)
+    return (
+      <HomeChartsDashboard
+        backlog={data.backlog}
+        initialCutting={data.weeklyCutting}
+        initialEdge={data.weeklyEdge}
+        yearlyAvg={data.yearlyAvg}
+        showLapszabaszatCharts
+      />
+    )
+  } catch (e) {
+    console.error('home charts', e)
+    return null
+  }
+}
+
+function flagsForUser(user: SessionUser): HomeFeatureFlags {
+  return homeFlagsFromSessionPages([
+    ...user.allowedPages,
+    ...user.entitledPages
+  ])
+}
+
 export default async function HomePage() {
   const user = await getSessionUser()
-
-  let data: Awaited<ReturnType<typeof getHomePageData>> | null = null
-  let kpis: HomeKpiBundle | null = null
-  let footcounter: FootcounterHomeSlim | null = null
-  let partnerInbox: HomePartnerPortalInboxRow[] = []
-  let kioskInbox: { rows: HomeKioskInboxRow[]; total: number } = {
-    rows: [],
-    total: 0
-  }
-  let showLapszabaszatCharts = false
-  let hasLapszab = false
-  let loadError: string | null = null
-
-  if (user?.tenantId && !user.isDevSession) {
-    const supabase = await createClient()
-    if (supabase) {
-      try {
-        const [hasFootcounter, hasLapszabaszat, hasJelenlet, hasPartnerOrders] =
-          await Promise.all([
-            tenantHasFootcounter(supabase, user.tenantId),
-            tenantHasLapszabaszat(supabase, user.tenantId),
-            tenantHasJelenlet(supabase, user.tenantId),
-            tenantHasPartnerOrders(supabase, user.tenantId)
-          ])
-        showLapszabaszatCharts = hasLapszabaszat
-        hasLapszab = hasLapszabaszat
-
-        kpis = await getHomeKpiBundle(supabase, user.tenantId, {
-          includeJelenlet: hasJelenlet,
-          includeLapszabaszat: hasLapszabaszat
-        })
-
-        try {
-          data = await getHomePageData(supabase, user.tenantId, 0)
-        } catch (chartErr) {
-          console.error('home charts', chartErr)
+  const flags =
+    user && !user.isDevSession
+      ? flagsForUser(user)
+      : {
+          hasFootcounter: false,
+          hasLapszabaszat: false,
+          hasJelenlet: false,
+          hasPartnerOrders: false
         }
 
-        if (hasFootcounter) {
-          footcounter = await getFootcounterHomeSlim(supabase, user.tenantId)
-        }
-
-        const [partnerRows, kioskRows] = await Promise.all([
-          hasPartnerOrders
-            ? getHomePartnerPortalInbox(supabase, user.tenantId, 10)
-            : Promise.resolve([] as HomePartnerPortalInboxRow[]),
-          hasLapszabaszat
-            ? getHomeKioskInbox(supabase, user.tenantId, 10)
-            : Promise.resolve(kioskInbox)
-        ])
-        partnerInbox = partnerRows
-        kioskInbox = kioskRows
-      } catch (e) {
-        loadError =
-          e instanceof Error ? e.message : 'Nem sikerült betölteni az adatokat.'
-      }
-    }
-  }
+  const canLoad =
+    Boolean(user?.tenantId) && !user?.isDevSession
 
   return (
     <div>
@@ -97,7 +99,9 @@ export default async function HomePage() {
         links={HOME_QUICK_LINKS.filter(
           (l) =>
             Boolean(user && pathIsAllowed(l.navPath, user.allowedPages)) &&
-            (l.navPath !== '/opti' || hasLapszab || Boolean(user?.isDevSession))
+            (l.navPath !== '/opti' ||
+              flags.hasLapszabaszat ||
+              Boolean(user?.isDevSession))
         )}
       />
 
@@ -107,30 +111,28 @@ export default async function HomePage() {
         </p>
       ) : null}
 
-      {loadError ? (
-        <p className="text-body text-danger-ink" role="alert">
-          {loadError}
-        </p>
-      ) : null}
-
-      {kpis ? <HomeKpiStrip data={kpis} /> : null}
-
-      <KioskInboxCard rows={kioskInbox.rows} total={kioskInbox.total} />
-
-      <PartnerPortalInboxCard rows={partnerInbox} />
-
-      {data ? (
-        <HomeChartsDashboard
-          backlog={data.backlog}
-          initialCutting={data.weeklyCutting}
-          initialEdge={data.weeklyEdge}
-          yearlyAvg={data.yearlyAvg}
-          footcounter={footcounter}
-          showLapszabaszatCharts={showLapszabaszatCharts}
-        />
-      ) : null}
-
-      {!data && !kpis && !loadError && !user?.isDevSession ? (
+      {/*
+        Sorrend: emberek → mai forgalom → teendő → tegnap → ops → gyártás.
+        Glance és chart külön Suspense — above-the-fold előbb streamel.
+      */}
+      {canLoad && user?.tenantId ? (
+        <>
+          <Suspense fallback={<HomeGlanceSkeleton />}>
+            <HomeGlanceLoader tenantId={user.tenantId} flags={flags} />
+          </Suspense>
+          {flags.hasLapszabaszat ? (
+            <Suspense
+              fallback={
+                <p className="py-8 text-center text-body text-ink-secondary">
+                  Gyártási chartok betöltése…
+                </p>
+              }
+            >
+              <HomeChartsLoader tenantId={user.tenantId} />
+            </Suspense>
+          ) : null}
+        </>
+      ) : !user?.isDevSession ? (
         <p className="text-body text-ink-secondary">Nincs betölthető adat.</p>
       ) : null}
     </div>

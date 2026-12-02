@@ -246,21 +246,24 @@ export function CapacityRing({
   )
 }
 
-/** 7 napos mini oszlopsor napbetűkkel; a mai (utolsó) kiemelve. */
+/** 7 napos mini oszlopsor napbetűkkel; az utolsó nap kiemelve. */
 export function WeekBars({
   data,
-  label
+  label,
+  /** Utolsó oszlop felirata (default: ma). Tegnapi bolt: „tegnap”. */
+  endCaption = 'ma'
 }: {
   data: { label: string; count: number }[]
   label: string
+  endCaption?: string
 }) {
   const max = Math.max(1, ...data.map((d) => d.count))
   return (
     <div role="img" aria-label={label}>
       <div className="flex h-6 items-end gap-1">
         {data.map((d, i) => {
-          const isToday = i === data.length - 1
-          if (isToday && d.count === 0) {
+          const isEnd = i === data.length - 1
+          if (isEnd && d.count === 0) {
             return (
               <div
                 key={d.label}
@@ -272,7 +275,7 @@ export function WeekBars({
             <div
               key={d.label}
               title={`${d.label}: ${d.count}`}
-              className={cn('flex-1 rounded-sm', isToday ? 'bg-ink' : 'bg-border-strong')}
+              className={cn('flex-1 rounded-sm', isEnd ? 'bg-ink' : 'bg-border-strong')}
               style={{ height: `${Math.max(8, (d.count / max) * 100)}%` }}
             />
           )
@@ -281,7 +284,7 @@ export function WeekBars({
       <div className="mt-0.5 flex gap-1 text-[10px] leading-none text-ink-muted" aria-hidden>
         {data.map((d, i) => (
           <span key={d.label} className="flex-1 text-center">
-            {i === data.length - 1 ? 'ma' : d.label.split(' ')[0]}
+            {i === data.length - 1 ? endCaption : d.label.split(' ')[0]}
           </span>
         ))}
       </div>

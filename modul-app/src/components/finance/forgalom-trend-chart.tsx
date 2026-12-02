@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Area,
   CartesianGrid,
@@ -14,37 +14,79 @@ import {
 } from 'recharts'
 
 import { FORGALOM_CHART } from '@/lib/nav/chart-tokens'
-import { shortDayLabel } from '@/lib/nav/forgalom-range'
+import { avgBasket, shortDayLabel } from '@/lib/nav/forgalom-range'
 import type { ForgalomDayRow } from '@/lib/nav/types'
 import { formatMoneyFt } from '@/lib/sales/parse'
+import { cn } from '@/lib/utils'
+
+type Mode = 'bolt' | 'kosar'
 
 type Props = {
   days: ForgalomDayRow[]
 }
 
 export function ForgalomTrendChart({ days }: Props) {
+  const [mode, setMode] = useState<Mode>('bolt')
+
   const chartData = useMemo(
     () =>
-      days.map((d) => ({
-        day: d.day,
-        label: shortDayLabel(d.day),
-        bolt: d.receiptGross,
-        szamla: d.invoiceNet
-      })),
+      days.map((d) => {
+        const basket = avgBasket(d.receiptGross, d.receiptCount)
+        return {
+          day: d.day,
+          label: shortDayLabel(d.day),
+          bolt: d.receiptGross,
+          kosar: basket != null ? Math.round(basket) : 0,
+          szamla: d.invoiceNet,
+          hasBasket: basket != null
+        }
+      }),
     [days]
   )
 
-  const empty = chartData.every((d) => d.bolt === 0 && d.szamla === 0)
+  const empty = chartData.every(
+    (d) => d.bolt === 0 && d.szamla === 0 && d.kosar === 0
+  )
 
   return (
     <section className="rounded-md border border-border bg-surface">
-      <div className="border-b border-border px-3 py-2">
-        <h2 className="text-body font-semibold text-ink">
-          Bizonylati forgalom naponta
-        </h2>
-        <p className="mt-0.5 text-hint text-ink-muted">
-          A két vonal nem összeadható — nyugta bruttó, számla nettó.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-3 py-2">
+        <div className="min-w-0">
+          <h2 className="text-body font-semibold text-ink">
+            Bizonylati forgalom naponta
+          </h2>
+          <p className="mt-0.5 text-hint text-ink-muted">
+            {mode === 'bolt'
+              ? 'A két vonal nem összeadható — nyugta bruttó, számla nettó.'
+              : 'Átlagos kosár csak bolti nyugta; a számla nettó külön vonal.'}
+          </p>
+        </div>
+        <div
+          className="inline-flex shrink-0 rounded-md border border-border bg-subtle p-0.5"
+          role="group"
+          aria-label="Napi trend metrika"
+        >
+          {(
+            [
+              { id: 'bolt' as const, label: 'Bolt bruttó' },
+              { id: 'kosar' as const, label: 'Átlagos kosár' }
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setMode(opt.id)}
+              className={cn(
+                'rounded-sm px-2.5 py-1 text-[12px] transition-colors',
+                mode === opt.id
+                  ? 'bg-surface font-semibold text-ink shadow-sm'
+                  : 'text-ink-secondary hover:text-ink'
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="px-2 pb-2 pt-3 sm:px-3">
         {empty ? (
@@ -121,7 +163,11 @@ export function ForgalomTrendChart({ days }: Props) {
                     const n =
                       typeof value === 'number' ? value : Number(value) || 0
                     const label =
-                      name === 'bolt' ? 'Bolt (bruttó)' : 'Számla (nettó)'
+                      name === 'bolt'
+                        ? 'Bolt (bruttó)'
+                        : name === 'kosar'
+                          ? 'Átlagos kosár'
+                          : 'Számla (nettó)'
                     return [`${formatMoneyFt(n)} Ft`, label]
                   }}
                 />
@@ -130,20 +176,37 @@ export function ForgalomTrendChart({ days }: Props) {
                   height={28}
                   iconType="plainline"
                   formatter={(value) =>
-                    value === 'bolt' ? 'Bolt bruttó' : 'Számla nettó'
+                    value === 'bolt'
+                      ? 'Bolt bruttó'
+                      : value === 'kosar'
+                        ? 'Átlagos kosár'
+                        : 'Számla nettó'
                   }
                   wrapperStyle={{ fontSize: 12 }}
                 />
-                <Area
-                  type="monotone"
-                  dataKey="bolt"
-                  name="bolt"
-                  stroke={FORGALOM_CHART.mid}
-                  strokeWidth={1.75}
-                  fill="url(#forgalomBoltFill)"
-                  dot={false}
-                  activeDot={{ r: 3 }}
-                />
+                {mode === 'bolt' ? (
+                  <Area
+                    type="monotone"
+                    dataKey="bolt"
+                    name="bolt"
+                    stroke={FORGALOM_CHART.mid}
+                    strokeWidth={1.75}
+                    fill="url(#forgalomBoltFill)"
+                    dot={false}
+                    activeDot={{ r: 3 }}
+                  />
+                ) : (
+                  <Area
+                    type="monotone"
+                    dataKey="kosar"
+                    name="kosar"
+                    stroke={FORGALOM_CHART.mid}
+                    strokeWidth={1.75}
+                    fill="url(#forgalomBoltFill)"
+                    dot={false}
+                    activeDot={{ r: 3 }}
+                  />
+                )}
                 <Line
                   type="monotone"
                   dataKey="szamla"

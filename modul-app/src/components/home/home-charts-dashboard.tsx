@@ -5,7 +5,6 @@ import { useCallback, useState, useTransition } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 import { BacklogMetersCard } from '@/components/home/backlog-meters-card'
-import { BelepokHomeCard } from '@/components/home/belepok-home-card'
 import { Button } from '@/components/ui/button'
 import type {
   BacklogMeters,
@@ -13,7 +12,6 @@ import type {
   WeeklyEdgeData,
   YearlyMachineAvgData
 } from '@/lib/home/chart-queries'
-import type { FootcounterHomeSlim } from '@/lib/footcounter/types'
 
 const WeeklyCuttingChart = dynamic(
   () =>
@@ -57,8 +55,6 @@ type Props = {
   initialCutting: WeeklyCuttingData
   initialEdge: WeeklyEdgeData
   yearlyAvg: YearlyMachineAvgData
-  /** null = Belépők add-on nincs bekapcsolva → widget rejtve */
-  footcounter: FootcounterHomeSlim | null
   /** Lapszabászat add-on — heti szabás / élzárás / backlog chartok */
   showLapszabaszatCharts: boolean
 }
@@ -68,7 +64,6 @@ export function HomeChartsDashboard({
   initialCutting,
   initialEdge,
   yearlyAvg,
-  footcounter,
   showLapszabaszatCharts
 }: Props) {
   const [weekOffset, setWeekOffset] = useState(0)
@@ -101,8 +96,6 @@ export function HomeChartsDashboard({
 
   return (
     <div className="space-y-5">
-      {footcounter ? <BelepokHomeCard data={footcounter} /> : null}
-
       {showLapszabaszatCharts ? (
         <BacklogMetersCard
           cuttingM={backlog.cuttingM}

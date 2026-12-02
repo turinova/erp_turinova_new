@@ -181,3 +181,38 @@ export function formatDeltaPct(current: number, prior: number): {
   const sign = pct > 0 ? '+' : ''
   return { pct, label: `${sign}${pct}% vs előző időszak` }
 }
+
+/** Átlagos kosár: bruttó ÷ érvényes nyugta db. */
+export function avgBasket(
+  receiptGross: number,
+  receiptCount: number
+): number | null {
+  if (receiptCount <= 0) return null
+  return receiptGross / receiptCount
+}
+
+/** KP arány 0–100, vagy null ha nincs fizetés adat. */
+export function cashPct(
+  payCash: number,
+  payCard: number
+): number | null {
+  const total = Math.max(0, payCash) + Math.max(0, payCard)
+  if (total <= 0) return null
+  return Math.round((Math.max(0, payCash) / total) * 100)
+}
+
+/** Százalékpont delta (arányokhoz — nem relatív %). */
+export function formatDeltaPp(
+  currentPct: number | null,
+  priorPct: number | null
+): {
+  pp: number | null
+  label: string
+} {
+  if (currentPct == null || priorPct == null) {
+    return { pp: null, label: 'nincs összevetés' }
+  }
+  const pp = currentPct - priorPct
+  const sign = pp > 0 ? '+' : ''
+  return { pp, label: `${sign}${pp} pp vs előző időszak` }
+}

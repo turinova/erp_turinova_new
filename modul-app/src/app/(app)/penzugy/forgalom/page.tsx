@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { AlertTriangle } from 'lucide-react'
 
+import { ForgalomBoltDrivers } from '@/components/finance/forgalom-bolt-drivers'
 import { ForgalomHourHeatmap } from '@/components/finance/forgalom-hour-heatmap'
 import { ForgalomMetricStrip } from '@/components/finance/forgalom-metric-strip'
 import { ForgalomMonthStepper } from '@/components/finance/forgalom-month-stepper'
@@ -21,6 +22,7 @@ import {
 import { PageHeaderWithNav as PageHeader } from '@/components/patterns/page-header-with-nav'
 import { getSessionUser } from '@/lib/auth/session'
 import {
+  buildBoltDrivers,
   buildHourHeatmap,
   buildSeasonMonths,
   buildWeekdayProfile,
@@ -28,9 +30,11 @@ import {
 } from '@/lib/nav/forgalom-aggregates'
 import {
   MONTH_NAMES_HU,
+  avgBasket,
   monthBounds,
   parseMonthParams,
   priorWindow,
+  todayBpYmd,
   yearBounds
 } from '@/lib/nav/forgalom-range'
 import {
@@ -156,6 +160,19 @@ export default async function ForgalomPage({
     ? findStrongestDay(monthSummary.allDays)
     : null
   const heatmap = buildHourHeatmap(heatReceipts)
+  const boltDrivers =
+    monthSummary != null
+      ? buildBoltDrivers(
+          monthSummary,
+          priorSummary
+            ? {
+                receiptGross: priorSummary.receiptGross,
+                receiptCount: priorSummary.receiptCount
+              }
+            : null
+        )
+      : null
+  const todayYmd = todayBpYmd()
 
   const totalPages = monthSummary
     ? Math.max(1, Math.ceil(monthSummary.totalDays / FORGALOM_PAGE_SIZE))
@@ -236,13 +253,19 @@ export default async function ForgalomPage({
                   priorSummary
                     ? {
                         receiptGross: priorSummary.receiptGross,
+                        receiptCount: priorSummary.receiptCount,
+                        payCash: priorSummary.payCash,
+                        payCard: priorSummary.payCard,
                         invoiceNet: priorSummary.invoiceNet
                       }
                     : null
                 }
-                strongestDay={strongest}
                 title={`${monthLabel} részletek`}
               />
+
+              {boltDrivers ? (
+                <ForgalomBoltDrivers drivers={boltDrivers} />
+              ) : null}
 
               <ForgalomTrendChart days={monthSummary.allDays} />
 
@@ -250,6 +273,9 @@ export default async function ForgalomPage({
                 <h2 className="text-body font-semibold text-ink">Hét napja</h2>
                 <p className="text-hint text-ink-secondary">
                   Átlagos bolti forgalom naponta · {monthLabel}
+                  {strongest
+                    ? ` · legerősebb: ${strongest.day}`
+                    : ''}
                 </p>
                 <ForgalomWeekdayChart rows={weekday} />
               </section>
@@ -294,6 +320,12 @@ export default async function ForgalomPage({
                             Bolt bruttó
                           </DataTableHeaderCell>
                           <DataTableHeaderCell align="right">
+                            Nyugta db
+                          </DataTableHeaderCell>
+                          <DataTableHeaderCell align="right">
+                            Átlagos kosár
+                          </DataTableHeaderCell>
+                          <DataTableHeaderCell align="right">
                             KP %
                           </DataTableHeaderCell>
                           <DataTableHeaderCell align="right">
@@ -314,18 +346,46 @@ export default async function ForgalomPage({
                             payTotal > 0
                               ? `${Math.round((d.payCash / payTotal) * 100)}%`
                               : '—'
+                          const dayBasket = avgBasket(
+                            d.receiptGross,
+                            d.receiptCount
+                          )
                           const storno =
                             d.receiptStorno > 0 || d.invoiceStornoNet > 0
+                          const dayOpen = d.day === todayYmd
                           return (
                             <DataTableRow key={d.day}>
                               <DataTableCell className="tabular-nums">
-                                {d.day}
+                                <span className="whitespace-nowrap">
+                                  {d.day}
+                                  {dayOpen ? (
+                                    <span className="ml-1.5 text-hint text-ink-muted">
+                                      · nap még nyitva
+                                    </span>
+                                  ) : null}
+                                </span>
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
-                                className="tabular-nums font-medium"
+                                className="whitespace-nowrap tabular-nums font-medium"
                               >
                                 {formatMoneyFt(d.receiptGross)}
+                              </DataTableCell>
+                              <DataTableCell
+                                align="right"
+                                className="tabular-nums"
+                              >
+                                {d.receiptCount > 0
+                                  ? d.receiptCount.toLocaleString('hu-HU')
+                                  : '—'}
+                              </DataTableCell>
+                              <DataTableCell
+                                align="right"
+                                className="whitespace-nowrap tabular-nums"
+                              >
+                                {dayBasket != null
+                                  ? formatMoneyFt(Math.round(dayBasket))
+                                  : '—'}
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
@@ -335,7 +395,7 @@ export default async function ForgalomPage({
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
-                                className="tabular-nums"
+                                className="whitespace-nowrap tabular-nums"
                               >
                                 {formatMoneyFt(d.invoiceNet)}
                               </DataTableCell>
@@ -349,7 +409,7 @@ export default async function ForgalomPage({
                                 align="right"
                                 className={
                                   storno
-                                    ? 'tabular-nums text-warning-ink'
+                                    ? 'whitespace-nowrap tabular-nums text-warning-ink'
                                     : 'tabular-nums text-ink-muted'
                                 }
                               >

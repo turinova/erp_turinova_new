@@ -330,7 +330,10 @@ export async function getFootcounterHomeSlim(
     lastEventAt: null,
     deviceLastSeen: null,
     liveStatus: 'none',
-    openHours: { ...DEFAULT_FOOTCOUNTER_OPEN_HOURS }
+    openHours: { ...DEFAULT_FOOTCOUNTER_OPEN_HOURS },
+    mood: 'none',
+    moodLabel: 'Nincs mai adat',
+    moodHint: null
   }
 
   const [live, openHours, slim] = await Promise.all([
@@ -370,6 +373,9 @@ export async function getFootcounterHomeSlim(
     ? 0
     : sumHourSlice(hourlyOut, range.open, range.close)
 
+  // Factual only — no month dashboard RPC / coach mood.
+  const moodLabel = todayIn > 0 ? 'Ma' : 'Nincs mai adat'
+
   return {
     todayIn,
     todayOut,
@@ -378,7 +384,10 @@ export async function getFootcounterHomeSlim(
     lastEventAt: row.last_event_at ?? null,
     deviceLastSeen: live.lastSeenAt,
     liveStatus: live.status,
-    openHours
+    openHours,
+    mood: 'none',
+    moodLabel,
+    moodHint: null
   }
 }
 

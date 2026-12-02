@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { useMemo } from 'react'
 
 import { BelepokLiveIndicator } from '@/components/footcounter/belepok-live-indicator'
-import { MetricCell, MetricRow } from '@/components/home/home-metric-row'
 import {
   formatHoursLabel,
   todayDisplayRange
@@ -61,45 +60,63 @@ export function BelepokHomeCard({ data }: { data: FootcounterHomeSlim }) {
     return { hour: hourStart + bestIdx, count: bestVal }
   }, [slice, hourStart])
 
-  const netInside = Math.max(0, data.todayIn - data.todayOut)
   const hoursLabel = formatHoursLabel(hourStart, hourEnd)
+  const moodEmphasize =
+    data.mood === 'busy'
+      ? 'success'
+      : data.mood === 'quiet'
+        ? null
+        : data.todayIn > 0
+          ? 'success'
+          : null
 
   return (
-    <div className="space-y-2">
-      <MetricRow title="Belépők" href="/belepok" hrefLabel="Részletek →" cols={4}>
-        <MetricCell
-          label="Mai belépő"
-          value={data.todayIn.toLocaleString('hu-HU')}
+    <section
+      className="rounded-md border border-border bg-surface"
+      aria-label="Belépők mai forgalom"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <h2 className="text-body font-semibold text-ink">Belépők</h2>
+        <Link
           href="/belepok"
-          emphasize={data.todayIn > 0 ? 'success' : null}
-        />
-        <MetricCell
-          label="Mai kilépő"
-          value={data.todayOut.toLocaleString('hu-HU')}
-          href="/belepok"
-        />
-        <MetricCell
-          label="Csúcs óra"
-          value={hasData ? `${String(peak.hour).padStart(2, '0')}:00` : '—'}
-          href="/belepok"
-          hint={hasData ? `${peak.count} belépő` : undefined}
-        />
-        <MetricCell
-          label="Nettó bent"
-          value={String(netInside)}
-          href="/belepok"
-          hint={
-            data.liveStatus === 'live'
-              ? 'Élő eszköz'
-              : data.liveStatus === 'offline'
-                ? 'Eszköz offline'
-                : undefined
-          }
-          emphasize={netInside > 0 ? 'success' : null}
-        />
-      </MetricRow>
+          className="text-hint text-ink-secondary no-underline hover:underline"
+        >
+          Részletek →
+        </Link>
+      </div>
 
-      <div className="rounded-md border border-border bg-surface px-3 py-2.5">
+      <div className="grid grid-cols-2 divide-x divide-border">
+        <div className="min-w-0 px-3 py-3">
+          <p className="truncate text-hint text-ink-secondary">Mai belépő</p>
+          <p
+            className={cn(
+              'mt-1 whitespace-nowrap text-[1.5rem] font-semibold tabular-nums leading-none tracking-tight',
+              moodEmphasize === 'success' ? 'text-success-ink' : 'text-ink'
+            )}
+          >
+            {data.todayIn.toLocaleString('hu-HU')}
+          </p>
+          <p className="mt-1 truncate text-hint text-ink-muted">
+            {data.moodLabel}
+          </p>
+          {data.moodHint ? (
+            <p className="truncate text-hint text-ink-muted">{data.moodHint}</p>
+          ) : null}
+        </div>
+        <div className="min-w-0 px-3 py-3">
+          <p className="truncate text-hint text-ink-secondary">Csúcs</p>
+          <p className="mt-1 whitespace-nowrap text-[1.5rem] font-semibold tabular-nums leading-none tracking-tight text-ink">
+            {hasData ? `${String(peak.hour).padStart(2, '0')}:00` : '—'}
+          </p>
+          <p className="mt-1 truncate text-hint text-ink-muted">
+            {hasData
+              ? `${peak.count.toLocaleString('hu-HU')} belépő`
+              : 'Még nincs csúcs'}
+          </p>
+        </div>
+      </div>
+
+      <div className="border-t border-border px-3 py-2.5">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-hint text-ink-secondary">
             Napi eloszlás ({hoursLabel})
@@ -114,7 +131,9 @@ export function BelepokHomeCard({ data }: { data: FootcounterHomeSlim }) {
             Ma zárva van a beállított nyitvatartás szerint.
           </p>
         ) : !hasData && data.todayIn === 0 ? (
-          <p className="py-2 text-body text-ink-secondary">Ma még nincs belépő.</p>
+          <p className="py-2 text-body text-ink-secondary">
+            Ma még nincs belépő.
+          </p>
         ) : (
           <>
             <div className="flex gap-0.5 overflow-hidden rounded-sm">
@@ -157,15 +176,7 @@ export function BelepokHomeCard({ data }: { data: FootcounterHomeSlim }) {
             </div>
           </>
         )}
-        <p className="mt-2 text-right">
-          <Link
-            href="/belepok"
-            className="text-hint text-ink-secondary no-underline hover:underline"
-          >
-            Teljes napló →
-          </Link>
-        </p>
       </div>
-    </div>
+    </section>
   )
 }

@@ -1,0 +1,29 @@
+{
+  "at": "2026-12-02T07:59:51.261Z",
+  "tenantId": "45dd7c02-28e9-4f4a-b74c-704f63437927",
+  "mode": "waterfall",
+  "flags": {
+    "hasFootcounter": true,
+    "hasLapszabaszat": true,
+    "hasJelenlet": true,
+    "hasPartnerOrders": true
+  },
+  "targets": {
+    "waterfallWarmMs": 2500,
+    "parallelWarmMs": 900,
+    "glanceWarmMs": 700
+  },
+  "results": [
+    {
+      "label": "home waterfall (legacy serial)",
+      "coldMs": 9141,
+      "warmMedianMs": 8724,
+      "warmP95Ms": 8761,
+      "samples": [
+        8698,
+        8724,
+        8761
+      ]
+    }
+  ]
+}

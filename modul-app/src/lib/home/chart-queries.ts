@@ -15,6 +15,7 @@ import {
   mondayOfWeek,
   toBudapestYmdFromIso
 } from '@/lib/home/date'
+import { fetchByIds } from '@/lib/supabase/fetch-all'
 
 export { BACKLOG_MAX_AGE_DAYS }
 
@@ -98,17 +99,25 @@ async function sumMetersForQuotes(
   const map = new Map<string, { cutting: number; edge: number }>()
   if (quoteIds.length === 0) return map
 
-  const { data, error } = await supabase
-    .from('quote_material_lines')
-    .select('quote_id, cutting_length_m, edge_length_m')
-    .in('quote_id', quoteIds)
+  const { data, error } = await fetchByIds<{
+    quote_id: string
+    cutting_length_m: number | null
+    edge_length_m: number | null
+  }>(quoteIds, (chunk, from, to) =>
+    supabase
+      .from('quote_material_lines')
+      .select('quote_id, cutting_length_m, edge_length_m')
+      .in('quote_id', chunk)
+      .order('quote_id', { ascending: true })
+      .range(from, to)
+  )
 
   if (error) {
     console.error('sumMetersForQuotes', error.message)
     return map
   }
 
-  for (const row of data ?? []) {
+  for (const row of data) {
     const prev = map.get(row.quote_id) ?? { cutting: 0, edge: 0 }
     prev.cutting += Number(row.cutting_length_m) || 0
     prev.edge += Number(row.edge_length_m) || 0
@@ -375,21 +384,37 @@ export async function getWeeklyEdge(
   const dailyTotals = emptyWorkweek()
 
   if (quoteIds.length > 0) {
-    const { data: materialLines } = await supabase
-      .from('quote_material_lines')
-      .select('id, quote_id')
-      .in('quote_id', quoteIds)
+    const materialRes = await fetchByIds<{ id: string; quote_id: string }>(
+      quoteIds,
+      (chunk, from, to) =>
+        supabase
+          .from('quote_material_lines')
+          .select('id, quote_id')
+          .in('quote_id', chunk)
+          .order('id', { ascending: true })
+          .range(from, to)
+    )
+    const materialLines = materialRes.data
 
     const lineToQuote = new Map(
-      (materialLines ?? []).map((l) => [l.id, l.quote_id as string])
+      materialLines.map((l) => [l.id, l.quote_id as string])
     )
-    const lineIds = (materialLines ?? []).map((l) => l.id)
+    const lineIds = materialLines.map((l) => l.id)
 
     if (lineIds.length > 0) {
-      const { data: edgeLines } = await supabase
-        .from('quote_edge_lines')
-        .select('quote_material_line_id, edge_name, length_m')
-        .in('quote_material_line_id', lineIds)
+      const edgeRes = await fetchByIds<{
+        quote_material_line_id: string
+        edge_name: string | null
+        length_m: number | null
+      }>(lineIds, (chunk, from, to) =>
+        supabase
+          .from('quote_edge_lines')
+          .select('quote_material_line_id, edge_name, length_m')
+          .in('quote_material_line_id', chunk)
+          .order('quote_material_line_id', { ascending: true })
+          .range(from, to)
+      )
+      const edgeLines = edgeRes.data
 
       const quoteDate = new Map(
         quotes.map((q) => [q.id, q.production_date as string])
