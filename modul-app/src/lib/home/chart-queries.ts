@@ -113,7 +113,7 @@ async function sumMetersForQuotes(
   )
 
   if (error) {
-    console.error('sumMetersForQuotes', error.message)
+    console.error('sumMetersForQuotes', error)
     return map
   }
 

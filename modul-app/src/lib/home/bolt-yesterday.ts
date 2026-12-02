@@ -177,15 +177,11 @@ async function loadBoltDayAggViaRows(
 
   const receiptsMissing = Boolean(
     receiptsRes.error &&
-      /nav_opg_receipts|schema cache|does not exist/i.test(
-        receiptsRes.error.message || ''
-      )
+      /nav_opg_receipts|schema cache|does not exist/i.test(receiptsRes.error)
   )
   const digestsMissing = Boolean(
     digestsRes.error &&
-      /nav_outbound_digests|schema cache|does not exist/i.test(
-        digestsRes.error.message || ''
-      )
+      /nav_outbound_digests|schema cache|does not exist/i.test(digestsRes.error)
   )
 
   const byDay = new Map<
@@ -201,10 +197,10 @@ async function loadBoltDayAggViaRows(
     return { byDay, bothMissing: true, fatal: false }
   }
   if (receiptsRes.error && !receiptsMissing) {
-    console.error('getHomeBoltYesterdayKpis receipts', receiptsRes.error.message)
+    console.error('getHomeBoltYesterdayKpis receipts', receiptsRes.error)
   }
   if (digestsRes.error && !digestsMissing) {
-    console.error('getHomeBoltYesterdayKpis digests', digestsRes.error.message)
+    console.error('getHomeBoltYesterdayKpis digests', digestsRes.error)
   }
   if (
     receiptsRes.error &&
