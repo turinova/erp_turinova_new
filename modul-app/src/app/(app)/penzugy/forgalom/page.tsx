@@ -30,7 +30,6 @@ import {
 } from '@/lib/nav/forgalom-aggregates'
 import {
   MONTH_NAMES_HU,
-  avgBasket,
   monthBounds,
   parseMonthParams,
   priorWindow,
@@ -159,7 +158,7 @@ export default async function ForgalomPage({
   const strongest = monthSummary
     ? findStrongestDay(monthSummary.allDays)
     : null
-  const heatmap = buildHourHeatmap(heatReceipts)
+  const heatmap = buildHourHeatmap(heatReceipts, 8, 17)
   const boltDrivers =
     monthSummary != null
       ? buildBoltDrivers(
@@ -274,7 +273,7 @@ export default async function ForgalomPage({
               <section className="rounded-md border border-border bg-surface p-3.5 space-y-2">
                 <h2 className="text-body font-semibold text-ink">Hét napja</h2>
                 <p className="text-hint text-ink-secondary">
-                  Átlagos bolti forgalom naponta · {monthLabel}
+                  Átlagos napi árbevétel (készpénz + kártya) · {monthLabel}
                   {strongest
                     ? ` · legerősebb: ${strongest.day}`
                     : ''}
@@ -287,10 +286,9 @@ export default async function ForgalomPage({
                   Hét napja × óra (bolt)
                 </h2>
                 <p className="text-hint text-ink-secondary">
-                  Átlagos nyugta-bruttó óránként · csak pénztárgép · helyi idő
-                  7–19
+                  Átlagos nyugta-bruttó óránként · csak pénztárgép · 8–17
                 </p>
-                <ForgalomHourHeatmap rows={heatmap} />
+                <ForgalomHourHeatmap rows={heatmap} hourStart={8} hourEnd={17} />
               </section>
 
               <section className="space-y-2">
@@ -320,42 +318,30 @@ export default async function ForgalomPage({
                         <DataTableRow>
                           <DataTableHeaderCell>Nap</DataTableHeaderCell>
                           <DataTableHeaderCell align="right">
-                            Bolt bruttó
-                          </DataTableHeaderCell>
-                          <DataTableHeaderCell align="right">
                             Nyugta db
-                          </DataTableHeaderCell>
-                          <DataTableHeaderCell align="right">
-                            Átlagos kosár
-                          </DataTableHeaderCell>
-                          <DataTableHeaderCell align="right">
-                            KP %
-                          </DataTableHeaderCell>
-                          <DataTableHeaderCell align="right">
-                            Számla nettó
                           </DataTableHeaderCell>
                           <DataTableHeaderCell align="right">
                             Számla db
                           </DataTableHeaderCell>
                           <DataTableHeaderCell align="right">
-                            Sztornó
+                            Készpénz
+                          </DataTableHeaderCell>
+                          <DataTableHeaderCell align="right">
+                            Kártya
+                          </DataTableHeaderCell>
+                          <DataTableHeaderCell align="right">
+                            Medián kosár
+                          </DataTableHeaderCell>
+                          <DataTableHeaderCell align="right">
+                            Napi árbevétel
                           </DataTableHeaderCell>
                         </DataTableRow>
                       </DataTableHead>
                       <DataTableBody>
                         {monthSummary.days.map((d) => {
-                          const payTotal = d.payCash + d.payCard
-                          const kp =
-                            payTotal > 0
-                              ? `${Math.round((d.payCash / payTotal) * 100)}%`
-                              : '—'
-                          const dayBasket = avgBasket(
-                            d.receiptGross,
-                            d.receiptCount
-                          )
-                          const storno =
-                            d.receiptStorno > 0 || d.invoiceStornoNet > 0
                           const dayOpen = d.day === todayYmd
+                          const hasActivity =
+                            d.receiptCount > 0 || d.invoiceCount > 0
                           return (
                             <DataTableRow key={d.day}>
                               <DataTableCell className="tabular-nums">
@@ -370,12 +356,6 @@ export default async function ForgalomPage({
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
-                                className="whitespace-nowrap tabular-nums font-medium"
-                              >
-                                {formatMoneyFt(d.receiptGross)}
-                              </DataTableCell>
-                              <DataTableCell
-                                align="right"
                                 className="tabular-nums"
                               >
                                 {d.receiptCount > 0
@@ -384,40 +364,42 @@ export default async function ForgalomPage({
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
-                                className="whitespace-nowrap tabular-nums"
+                                className="tabular-nums"
                               >
-                                {dayBasket != null
-                                  ? formatMoneyFt(Math.round(dayBasket))
+                                {d.invoiceCount > 0
+                                  ? d.invoiceCount.toLocaleString('hu-HU')
                                   : '—'}
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
-                                className="tabular-nums"
+                                className="whitespace-nowrap tabular-nums"
                               >
-                                {kp}
+                                {hasActivity
+                                  ? formatMoneyFt(d.payCash)
+                                  : '—'}
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
                                 className="whitespace-nowrap tabular-nums"
                               >
-                                {formatMoneyFt(d.invoiceNet)}
+                                {hasActivity
+                                  ? formatMoneyFt(d.payCard)
+                                  : '—'}
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
-                                className="tabular-nums"
+                                className="whitespace-nowrap tabular-nums"
                               >
-                                {d.invoiceCount}
+                                {d.medianBasket != null
+                                  ? formatMoneyFt(Math.round(d.medianBasket))
+                                  : '—'}
                               </DataTableCell>
                               <DataTableCell
                                 align="right"
-                                className={
-                                  storno
-                                    ? 'whitespace-nowrap tabular-nums text-warning-ink'
-                                    : 'tabular-nums text-ink-muted'
-                                }
+                                className="whitespace-nowrap tabular-nums font-medium"
                               >
-                                {storno
-                                  ? `${d.receiptStorno} ny. / ${formatMoneyFt(d.invoiceStornoNet)}`
+                                {hasActivity
+                                  ? formatMoneyFt(d.dayRevenueGross)
                                   : '—'}
                               </DataTableCell>
                             </DataTableRow>

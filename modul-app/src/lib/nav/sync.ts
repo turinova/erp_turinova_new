@@ -5,7 +5,8 @@ import { PRICE_WATCH_MAX_INVOICES } from '@/lib/price-watch/types'
 import {
   chunkDateRanges,
   queryInboundDigests,
-  queryOutboundDigests
+  queryOutboundDigests,
+  queryOutboundPaymentMethod
 } from '@/lib/nav/osa-client'
 import {
   downloadCashRegisterFiles,
@@ -96,6 +97,77 @@ async function upsertOutboundDigests(
     await new Promise((r) => setTimeout(r, 250))
   }
   return { upserted, chunks }
+}
+
+/** Hiányzó payment_method pótlása queryInvoiceData-ból (throttle). */
+export async function enrichOutboundPaymentMethods(
+  supabase: SupabaseClient,
+  tenantId: string,
+  creds: NavCredentials,
+  opts?: { from?: string; to?: string; limit?: number }
+): Promise<{ updated: number; failed: number }> {
+  const limit = Math.min(120, Math.max(1, opts?.limit ?? 60))
+  let q = supabase
+    .from('nav_outbound_digests')
+    .select('id, invoice_number, batch_index')
+    .eq('tenant_id', tenantId)
+    .is('payment_method', null)
+    .order('invoice_issue_date', { ascending: false })
+    .limit(limit)
+
+  if (opts?.from) q = q.gte('invoice_issue_date', opts.from)
+  if (opts?.to) q = q.lte('invoice_issue_date', opts.to)
+
+  const { data, error } = await q
+  if (error) {
+    console.warn('[nav-osa] payment_method select', error.message)
+    return { updated: 0, failed: 0 }
+  }
+
+  let updated = 0
+  let failed = 0
+  const now = new Date().toISOString()
+
+  for (const row of data ?? []) {
+    try {
+      const method = await queryOutboundPaymentMethod(creds, {
+        invoiceNumber: String(row.invoice_number),
+        batchIndex: row.batch_index ? String(row.batch_index) : undefined
+      })
+      if (!method) {
+        failed += 1
+        await new Promise((r) => setTimeout(r, 200))
+        continue
+      }
+      const { error: upErr } = await supabase
+        .from('nav_outbound_digests')
+        .update({
+          payment_method: method,
+          payment_method_synced_at: now
+        })
+        .eq('id', row.id)
+      if (upErr) {
+        failed += 1
+      } else {
+        updated += 1
+      }
+    } catch (err) {
+      failed += 1
+      console.warn(
+        '[nav-osa] payment_method',
+        row.invoice_number,
+        err instanceof Error ? err.message : err
+      )
+    }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+
+  if (updated || failed) {
+    console.info(
+      `[nav-osa] payment_method enrich updated=${updated} failed=${failed}`
+    )
+  }
+  return { updated, failed }
 }
 
 async function upsertInboundDigests(
@@ -301,6 +373,17 @@ export async function syncTenantNav(
         to
       )
       outboundUpserted = out.upserted
+      const pay = await enrichOutboundPaymentMethods(
+        supabase,
+        tenantId,
+        creds,
+        { from, to, limit: 80 }
+      )
+      if (pay.failed > 0 && pay.updated === 0) {
+        errors.push(
+          `Számla fizetési mód szinkron: ${pay.failed} sikertelen.`
+        )
+      }
       const inn = await upsertInboundDigests(
         supabase,
         tenantId,

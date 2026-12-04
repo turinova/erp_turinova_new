@@ -325,6 +325,56 @@ export function parseInvoiceDataLines(invoiceXml: string): NavInvoiceDataLine[] 
   return out
 }
 
+/** NAV InvoiceData `<paymentMethod>` → CASH|CARD|TRANSFER|OTHER|VOUCHER. */
+export function normalizeNavPaymentMethod(
+  raw: string | null | undefined
+): string | null {
+  const v = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+  if (!v) return null
+  if (
+    v === 'CASH' ||
+    v === 'CARD' ||
+    v === 'TRANSFER' ||
+    v === 'OTHER' ||
+    v === 'VOUCHER'
+  ) {
+    return v
+  }
+  return 'OTHER'
+}
+
+export function parseInvoicePaymentMethod(
+  invoiceXml: string
+): string | null {
+  return normalizeNavPaymentMethod(findFirstText(invoiceXml, 'paymentMethod'))
+}
+
+async function fetchOutboundInvoiceXml(
+  creds: NavCredentials,
+  opts: { invoiceNumber: string; batchIndex?: string }
+): Promise<string | null> {
+  const batch =
+    opts.batchIndex && opts.batchIndex !== ''
+      ? `<batchIndex>${escapeXml(opts.batchIndex)}</batchIndex>`
+      : ''
+  const inner = `
+  <invoiceNumberQuery>
+    <invoiceNumber>${escapeXml(opts.invoiceNumber)}</invoiceNumber>
+    <invoiceDirection>OUTBOUND</invoiceDirection>
+    ${batch}
+  </invoiceNumberQuery>`
+
+  const xml = await postOsa('queryInvoiceData', creds, inner)
+  const b64 = findFirstText(xml, 'invoiceData')
+  if (!b64) return null
+  const compressed =
+    (findFirstText(xml, 'compressedContentIndicator') || '').toLowerCase() ===
+    'true'
+  return decodeInvoiceDataPayload(b64, compressed)
+}
+
 /** Teljes számla XML tételek (bejövő / kimenő). */
 export async function queryInvoiceDataLines(
   creds: NavCredentials,
@@ -361,6 +411,16 @@ export async function queryInvoiceDataLines(
     'true'
   const invoiceXml = decodeInvoiceDataPayload(b64, compressed)
   return parseInvoiceDataLines(invoiceXml)
+}
+
+/** Kimenő számla fizetési mód (forgálom KP/kártya egyeztetés). */
+export async function queryOutboundPaymentMethod(
+  creds: NavCredentials,
+  opts: { invoiceNumber: string; batchIndex?: string }
+): Promise<string | null> {
+  const invoiceXml = await fetchOutboundInvoiceXml(creds, opts)
+  if (!invoiceXml) return null
+  return parseInvoicePaymentMethod(invoiceXml)
 }
 
 /** Auth smoke test: 1 napos digest (ma). */

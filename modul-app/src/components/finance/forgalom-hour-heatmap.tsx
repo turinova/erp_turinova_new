@@ -19,8 +19,8 @@ function heatStyle(value: number, max: number): CSSProperties {
 
 export function ForgalomHourHeatmap({
   rows,
-  hourStart = 7,
-  hourEnd = 19
+  hourStart = 8,
+  hourEnd = 17
 }: {
   rows: ForgalomHeatRow[]
   hourStart?: number

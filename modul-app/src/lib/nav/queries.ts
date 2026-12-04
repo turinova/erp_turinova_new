@@ -15,6 +15,7 @@ type DigestRow = {
   invoice_operation: string | null
   invoice_net_amount_huf: number | string | null
   invoice_vat_amount_huf: number | string | null
+  payment_method?: string | null
   invoice_issue_date?: string | null
   invoice_delivery_date?: string | null
 }
@@ -38,14 +39,26 @@ function emptyDay(day: string): ForgalomDayRow {
     day,
     receiptGross: 0,
     receiptCount: 0,
+    medianBasket: null,
     payCash: 0,
     payCard: 0,
+    payTransfer: 0,
     receiptStorno: 0,
     invoiceNet: 0,
     invoiceVat: 0,
     invoiceCount: 0,
-    invoiceStornoNet: 0
+    invoiceStornoNet: 0,
+    dayRevenueGross: 0
   }
+}
+
+function normalizePayMethod(raw: string | null | undefined): string {
+  const v = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+  if (v === 'CASH' || v === 'CARD' || v === 'TRANSFER') return v
+  if (v === 'VOUCHER' || v === 'OTHER') return v
+  return ''
 }
 
 function eachDay(from: string, to: string): string[] {
@@ -85,7 +98,7 @@ export async function getForgalomSummary(
   const toTs = budapestDayEndInclusiveIso(opts.to)
   const max = rowCap(opts.from, opts.to)
 
-  const [receiptsRes, digestsRes] = await Promise.all([
+  const [receiptsRes, digestsPrimary] = await Promise.all([
     fetchAllPages<ReceiptRow>(
       (from, to) =>
         supabase
@@ -104,7 +117,7 @@ export async function getForgalomSummary(
         supabase
           .from('nav_outbound_digests')
           .select(
-            `invoice_operation, invoice_net_amount_huf, invoice_vat_amount_huf, ${dateCol}`
+            `invoice_operation, invoice_net_amount_huf, invoice_vat_amount_huf, payment_method, ${dateCol}`
           )
           .eq('tenant_id', tenantId)
           .gte(dateCol, opts.from)
@@ -116,6 +129,25 @@ export async function getForgalomSummary(
     )
   ])
 
+  let digestsRes = digestsPrimary
+  if (digestsRes.error && /payment_method/i.test(digestsRes.error)) {
+    digestsRes = await fetchAllPages<DigestRow>(
+      (from, to) =>
+        supabase
+          .from('nav_outbound_digests')
+          .select(
+            `invoice_operation, invoice_net_amount_huf, invoice_vat_amount_huf, ${dateCol}`
+          )
+          .eq('tenant_id', tenantId)
+          .gte(dateCol, opts.from)
+          .lte(dateCol, opts.to)
+          .order(dateCol, { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      max
+    )
+  }
+
   if (receiptsRes.error) {
     console.error('getForgalomSummary receipts', receiptsRes.error)
   }
@@ -124,8 +156,10 @@ export async function getForgalomSummary(
   }
 
   const byDay = new Map<string, ForgalomDayRow>()
+  const dayAmounts = new Map<string, number[]>()
   for (const day of eachDay(opts.from, opts.to)) {
     byDay.set(day, emptyDay(day))
+    dayAmounts.set(day, [])
   }
 
   const periodAmounts: number[] = []
@@ -144,6 +178,12 @@ export async function getForgalomSummary(
     slot.payCash += Number(r.pay_cash) || 0
     slot.payCard += Number(r.pay_card) || 0
     periodAmounts.push(gross)
+    dayAmounts.get(day)!.push(gross)
+  }
+
+  for (const [day, amounts] of dayAmounts) {
+    const slot = byDay.get(day)
+    if (slot) slot.medianBasket = medianBasket(amounts)
   }
 
   for (const d of digestsRes.data) {
@@ -153,6 +193,7 @@ export async function getForgalomSummary(
     const slot = byDay.get(day)!
     const net = Number(d.invoice_net_amount_huf) || 0
     const vat = Number(d.invoice_vat_amount_huf) || 0
+    const gross = net + vat
     const op = String(d.invoice_operation ?? 'CREATE').toUpperCase()
     slot.invoiceCount += 1
     slot.invoiceNet += net
@@ -160,6 +201,15 @@ export async function getForgalomSummary(
     if (op === 'STORNO' || net < 0) {
       slot.invoiceStornoNet += Math.abs(net)
     }
+    const method = normalizePayMethod(d.payment_method)
+    if (method === 'CASH') slot.payCash += gross
+    else if (method === 'CARD') slot.payCard += gross
+    else slot.payTransfer += gross
+  }
+
+  for (const slot of byDay.values()) {
+    // Azonnali bevételek: KP + kártya (átutalásos számla szándékosan kimarad).
+    slot.dayRevenueGross = slot.payCash + slot.payCard
   }
 
   const descending = [...byDay.values()].sort((a, b) =>
@@ -176,17 +226,21 @@ export async function getForgalomSummary(
   let receiptCount = 0
   let payCash = 0
   let payCard = 0
+  let payTransfer = 0
   let invoiceNet = 0
   let invoiceCount = 0
   let invoiceStornoNet = 0
+  let dayRevenueGross = 0
   for (const d of descending) {
     receiptGross += d.receiptGross
     receiptCount += d.receiptCount
     payCash += d.payCash
     payCard += d.payCard
+    payTransfer += d.payTransfer
     invoiceNet += d.invoiceNet
     invoiceCount += d.invoiceCount
     invoiceStornoNet += d.invoiceStornoNet
+    dayRevenueGross += d.dayRevenueGross
   }
 
   return {
@@ -198,9 +252,11 @@ export async function getForgalomSummary(
     medianBasket: medianBasket(periodAmounts),
     payCash,
     payCard,
+    payTransfer,
     invoiceNet,
     invoiceCount,
     invoiceStornoNet,
+    dayRevenueGross,
     allDays: ascending,
     days,
     totalDays

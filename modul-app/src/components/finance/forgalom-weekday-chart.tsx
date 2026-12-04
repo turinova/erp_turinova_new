@@ -31,8 +31,8 @@ export function ForgalomWeekdayChart({
       role="img"
       aria-label={
         top
-          ? `Hét napja szerinti átlagos bolti forgalom. Legerősebb: ${top.label}.`
-          : 'Hét napja szerinti átlagos bolti forgalom.'
+          ? `Hét napja szerinti átlagos napi árbevétel. Legerősebb: ${top.label}.`
+          : 'Hét napja szerinti átlagos napi árbevétel.'
       }
     >
       {rows.map((row) => {

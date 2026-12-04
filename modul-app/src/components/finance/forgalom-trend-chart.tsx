@@ -19,14 +19,14 @@ import type { ForgalomDayRow } from '@/lib/nav/types'
 import { formatMoneyFt } from '@/lib/sales/parse'
 import { cn } from '@/lib/utils'
 
-type Mode = 'bolt' | 'kosar'
+type Mode = 'arbevetel' | 'bizonylat' | 'kosar'
 
 type Props = {
   days: ForgalomDayRow[]
 }
 
 export function ForgalomTrendChart({ days }: Props) {
-  const [mode, setMode] = useState<Mode>('bolt')
+  const [mode, setMode] = useState<Mode>('arbevetel')
 
   const chartData = useMemo(
     () =>
@@ -35,6 +35,7 @@ export function ForgalomTrendChart({ days }: Props) {
         return {
           day: d.day,
           label: shortDayLabel(d.day),
+          arbevetel: Math.round(d.dayRevenueGross),
           bolt: d.receiptGross,
           kosar: basket != null ? Math.round(basket) : 0,
           szamla: d.invoiceNet,
@@ -45,8 +46,16 @@ export function ForgalomTrendChart({ days }: Props) {
   )
 
   const empty = chartData.every(
-    (d) => d.bolt === 0 && d.szamla === 0 && d.kosar === 0
+    (d) =>
+      d.arbevetel === 0 && d.bolt === 0 && d.szamla === 0 && d.kosar === 0
   )
+
+  const hint =
+    mode === 'arbevetel'
+      ? 'Készpénz + kártya (átutalás nélkül) — egyezik a napi táblával.'
+      : mode === 'bizonylat'
+        ? 'A két vonal nem összeadható — nyugta bruttó, számla nettó.'
+        : 'Átlagos kosár csak bolti nyugta.'
 
   return (
     <section className="rounded-md border border-border bg-surface">
@@ -55,11 +64,7 @@ export function ForgalomTrendChart({ days }: Props) {
           <h2 className="text-body font-semibold text-ink">
             Bizonylati forgalom naponta
           </h2>
-          <p className="mt-0.5 text-hint text-ink-muted">
-            {mode === 'bolt'
-              ? 'A két vonal nem összeadható — nyugta bruttó, számla nettó.'
-              : 'Átlagos kosár csak bolti nyugta; a számla nettó külön vonal.'}
-          </p>
+          <p className="mt-0.5 text-hint text-ink-muted">{hint}</p>
         </div>
         <div
           className="inline-flex shrink-0 rounded-md border border-border bg-subtle p-0.5"
@@ -68,7 +73,8 @@ export function ForgalomTrendChart({ days }: Props) {
         >
           {(
             [
-              { id: 'bolt' as const, label: 'Bolt bruttó' },
+              { id: 'arbevetel' as const, label: 'Napi árbevétel' },
+              { id: 'bizonylat' as const, label: 'Bolt / számla' },
               { id: 'kosar' as const, label: 'Átlagos kosár' }
             ] as const
           ).map((opt) => (
@@ -163,11 +169,13 @@ export function ForgalomTrendChart({ days }: Props) {
                     const n =
                       typeof value === 'number' ? value : Number(value) || 0
                     const label =
-                      name === 'bolt'
-                        ? 'Bolt (bruttó)'
-                        : name === 'kosar'
-                          ? 'Átlagos kosár'
-                          : 'Számla (nettó)'
+                      name === 'arbevetel'
+                        ? 'Napi árbevétel'
+                        : name === 'bolt'
+                          ? 'Bolt (bruttó)'
+                          : name === 'kosar'
+                            ? 'Átlagos kosár'
+                            : 'Számla (nettó)'
                     return [`${formatMoneyFt(n)} Ft`, label]
                   }}
                 />
@@ -176,26 +184,52 @@ export function ForgalomTrendChart({ days }: Props) {
                   height={28}
                   iconType="plainline"
                   formatter={(value) =>
-                    value === 'bolt'
-                      ? 'Bolt bruttó'
-                      : value === 'kosar'
-                        ? 'Átlagos kosár'
-                        : 'Számla nettó'
+                    value === 'arbevetel'
+                      ? 'Napi árbevétel'
+                      : value === 'bolt'
+                        ? 'Bolt bruttó'
+                        : value === 'kosar'
+                          ? 'Átlagos kosár'
+                          : 'Számla nettó'
                   }
                   wrapperStyle={{ fontSize: 12 }}
                 />
-                {mode === 'bolt' ? (
+                {mode === 'arbevetel' ? (
                   <Area
                     type="monotone"
-                    dataKey="bolt"
-                    name="bolt"
+                    dataKey="arbevetel"
+                    name="arbevetel"
                     stroke={FORGALOM_CHART.mid}
                     strokeWidth={1.75}
                     fill="url(#forgalomBoltFill)"
                     dot={false}
                     activeDot={{ r: 3 }}
                   />
-                ) : (
+                ) : null}
+                {mode === 'bizonylat' ? (
+                  <>
+                    <Area
+                      type="monotone"
+                      dataKey="bolt"
+                      name="bolt"
+                      stroke={FORGALOM_CHART.mid}
+                      strokeWidth={1.75}
+                      fill="url(#forgalomBoltFill)"
+                      dot={false}
+                      activeDot={{ r: 3 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="szamla"
+                      name="szamla"
+                      stroke={FORGALOM_CHART.strong}
+                      strokeWidth={1.75}
+                      dot={false}
+                      activeDot={{ r: 3 }}
+                    />
+                  </>
+                ) : null}
+                {mode === 'kosar' ? (
                   <Area
                     type="monotone"
                     dataKey="kosar"
@@ -206,16 +240,7 @@ export function ForgalomTrendChart({ days }: Props) {
                     dot={false}
                     activeDot={{ r: 3 }}
                   />
-                )}
-                <Line
-                  type="monotone"
-                  dataKey="szamla"
-                  name="szamla"
-                  stroke={FORGALOM_CHART.strong}
-                  strokeWidth={1.75}
-                  dot={false}
-                  activeDot={{ r: 3 }}
-                />
+                ) : null}
               </ComposedChart>
             </ResponsiveContainer>
           </div>

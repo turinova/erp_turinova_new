@@ -117,13 +117,28 @@ export type ForgalomDayRow = {
   day: string
   receiptGross: number
   receiptCount: number
+  /** Érvényes nyugták medián bruttója aznap. */
+  medianBasket: number | null
+  /**
+   * Összesített készpénz bruttó: OPG FE1 + számla CASH (net+ÁFA).
+   */
   payCash: number
+  /**
+   * Összesített kártya bruttó: OPG FE2 + számla CARD (net+ÁFA).
+   */
   payCard: number
+  /** Számla TRANSFER / OTHER / VOUCHER bruttó (net+ÁFA). */
+  payTransfer: number
   receiptStorno: number
   invoiceNet: number
   invoiceVat: number
   invoiceCount: number
   invoiceStornoNet: number
+  /**
+   * Napi árbevétel (aznapi befolyó): payCash + payCard.
+   * Átutalásos számla szándékosan kimarad.
+   */
+  dayRevenueGross: number
 }
 
 export type ForgalomSummary = {
@@ -136,9 +151,11 @@ export type ForgalomSummary = {
   medianBasket: number | null
   payCash: number
   payCard: number
+  payTransfer: number
   invoiceNet: number
   invoiceCount: number
   invoiceStornoNet: number
+  dayRevenueGross: number
   /** Chart: ascending by day */
   allDays: ForgalomDayRow[]
   /** Table page: descending */

@@ -188,8 +188,9 @@ export function buildWeekdayProfile(
     const i = weekdayIndexMon0(d.day)
     const b = buckets[i]!
     b.calendarDays += 1
-    if (d.receiptGross > 0 || d.receiptCount > 0) {
-      b.boltSum += d.receiptGross
+    const revenue = d.dayRevenueGross
+    if (revenue > 0 || d.receiptCount > 0) {
+      b.boltSum += revenue
       b.boltDays += 1
     }
     if (d.invoiceNet !== 0 || d.invoiceCount > 0) {
@@ -203,6 +204,7 @@ export function buildWeekdayProfile(
     return {
       weekday: b.weekday,
       label: b.label,
+      /** Átlagos napi árbevétel (KP + kártya). */
       avgBolt: b.boltDays > 0 ? b.boltSum / b.boltDays : 0,
       avgInvoice: b.invoiceDays > 0 ? b.invoiceSum / b.invoiceDays : 0,
       daysWithBolt: b.boltDays,
@@ -216,13 +218,13 @@ export function findStrongestDay(
 ): { day: string; bolt: number; label: string } | null {
   let best: ForgalomDayRow | null = null
   for (const d of days) {
-    if (!best || d.receiptGross > best.receiptGross) best = d
+    if (!best || d.dayRevenueGross > best.dayRevenueGross) best = d
   }
-  if (!best || best.receiptGross <= 0) return null
+  if (!best || best.dayRevenueGross <= 0) return null
   return {
     day: best.day,
-    bolt: best.receiptGross,
-    label: `${best.day} · ${compactFt(best.receiptGross)}`
+    bolt: best.dayRevenueGross,
+    label: `${best.day} · ${compactFt(best.dayRevenueGross)}`
   }
 }
 
@@ -252,11 +254,11 @@ export function buildSeasonMonths(
   }))
 }
 
-/** Óra 7–19 default (BP helyi; tipikus bolt + zárás). */
+/** Óra 8–17 default (BP helyi; bolt nyitvatartás). */
 export function buildHourHeatmap(
   receipts: Array<{ dts: string; sum_gross: number; cnc: string }>,
-  hourStart = 7,
-  hourEnd = 19
+  hourStart = 8,
+  hourEnd = 17
 ): ForgalomHeatRow[] {
   const hours = Array.from(
     { length: hourEnd - hourStart + 1 },

@@ -174,6 +174,9 @@ Kimenő számla nettó + pénztárgép nyugta bruttó **nem** adható össze nye
 - Ugyanaz az eladás nem lehet egyszer nyugta és egyszer számla. A pénztárgépen kiállított számla bizonylat ugyanaz, mint az Online Számlás tétel.
 - Előleg és végszámla, illetve a kiállítás és a teljesítés hónapja a könyvelői árbevételtől eltérhet.
 - A banki jóváírás önmagában nem árbevétel.
+- **Napi fizetés (összeadva):** Készpénz = OPG FE1 + számla `paymentMethod=CASH` bruttó; Kártya = OPG FE2 + számla `CARD` bruttó. A Teya/bank ≈ **Kártya** oszlop.
+- **Napi árbevétel (aznapi befolyó):** Készpénz + Kártya (= OPG FE1/FE2 + számla CASH/CARD bruttó). Átutalásos számla **nem** számít bele (nem aznapi pénzmozgás).
+- A digest önmagában nem ad fizetési módot; a `<paymentMethod>` a `queryInvoiceData` XML-ből jön → `nav_outbound_digests.payment_method` (sync enrichment + offline backfill: `scripts/backfill-nav-payment-method.mjs`).
 
 Operatív kép: napi számla-digest + a zárás utáni nyugta. Könyvelői zárás ettől még külön.
 
@@ -184,11 +187,11 @@ Operatív kép: napi számla-digest + a zárás utáni nyugta. Könyvelői zár�
 | Route / darab | Szerep |
 |---|---|
 | `/beallitasok/nav` | Technikai user + kimenő/bejövő éves feltöltés + Frissítés most (14 nap) |
-| `/penzugy/forgalom` | Éves havi sáv → hónap; charcoal; OSA outbound + OPG; **medián kosár**/db/KP + db×kosár diagnózis; heatmap **Europe/Budapest** óra (7–19), ne UTC string-slice |
+| `/penzugy/forgalom` | Éves havi sáv → hónap; charcoal; OSA outbound + OPG; napi tábla: **nyugta db · számla db · készpénz (OPG+CASH) · kártya (OPG+CARD) · medián kosár · napi árbevétel**; trend default = napi árbevétel; hét napja = átlag napi árbevétel; heatmap OPG óra **8–17** BP; `payment_method` XML enrichment |
 | `/penzugy/bejovo` | Bejövő digest riport (év/hó, top beszállító) — **nincs** AP művelet |
 | `lib/nav/*` | OSA/OPG kliens, sync, queries |
 | Cron | `GET /api/cron/nav-sync` · Bearer `CRON_SECRET` · vercel ~05:00 UTC · outbound+inbound 14 nap |
-| Táblák | `tenant_nav_settings`, `nav_outbound_digests`, `nav_inbound_digests`, `nav_opg_files`, `nav_opg_receipts` |
+| Táblák | `tenant_nav_settings`, `nav_outbound_digests` (+ `payment_method`), `nav_inbound_digests`, `nav_opg_files`, `nav_opg_receipts` |
 
 **Nem P0:** bejövő AP inbox / match, teljes XML napi bulk, egy összeadott „árbevétel” hero.
 
