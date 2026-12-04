@@ -3,7 +3,13 @@
 import { ArrowDown, ArrowUp, Eye } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useState,
+  useTransition
+} from 'react'
 import { toast } from 'sonner'
 
 import { MapSheetDialog } from '@/components/price-watch/map-sheet-dialog'
@@ -393,6 +399,42 @@ function changeRowTint(row: ChangeRow, selected: boolean): string {
   return 'border-l-transparent'
 }
 
+type ChangeGroup = {
+  materialId: string
+  materialName: string
+  rows: ChangeRow[]
+}
+
+/** Anyagonként csoport; csoporton belül és csoportok közt is +Δ% szerint. */
+function groupChangesByMaterial(rows: ChangeRow[]): ChangeGroup[] {
+  const byId = new Map<string, ChangeRow[]>()
+  for (const r of rows) {
+    const list = byId.get(r.materialId)
+    if (list) list.push(r)
+    else byId.set(r.materialId, [r])
+  }
+
+  const deltaDesc = (a: ChangeRow, b: ChangeRow) => {
+    if (a.deltaPct == null && b.deltaPct == null) return 0
+    if (a.deltaPct == null) return 1
+    if (b.deltaPct == null) return -1
+    return b.deltaPct - a.deltaPct
+  }
+
+  const groups: ChangeGroup[] = []
+  for (const [materialId, list] of byId) {
+    list.sort(deltaDesc)
+    groups.push({
+      materialId,
+      materialName: list[0]!.materialName,
+      rows: list
+    })
+  }
+
+  groups.sort((ga, gb) => deltaDesc(ga.rows[0]!, gb.rows[0]!))
+  return groups
+}
+
 function ChangesTable({
   rows,
   pending,
@@ -417,6 +459,9 @@ function ChangesTable({
   if (rows.length === 0) {
     return <Empty>Nincs árváltozás.</Empty>
   }
+
+  const groups = groupChangesByMaterial(rows)
+
   return (
     <div className="overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
@@ -434,8 +479,7 @@ function ChangesTable({
                 onChange={onToggleAll}
               />
             </th>
-            <th className="px-3 py-1.5 font-medium">Termék</th>
-            <th className="px-3 py-1.5 font-medium">Számla</th>
+            <th className="px-3 py-1.5 font-medium">Beszállító / számla</th>
             <th className="whitespace-nowrap px-3 py-1.5 text-right font-medium">
               Jelenlegi&nbsp;Ft/m²
             </th>
@@ -451,78 +495,92 @@ function ChangesTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
-            const base = row.currentPurchase ?? row.basePrice
-            return (
-              <tr
-                key={row.id}
-                className={cn(
-                  'border-b border-border border-l-[3px] last:border-b-0',
-                  changeRowTint(row, selected.has(row.id))
-                )}
-              >
-                <td className="px-2 py-1.5 align-middle">
-                  <input
-                    type="checkbox"
-                    className="size-3.5"
-                    checked={selected.has(row.id)}
-                    aria-label="Sor kijelölése"
-                    onChange={() => onToggle(row.id)}
-                  />
-                </td>
-                <td className="px-3 py-1.5 align-middle">
-                  <div className="flex flex-wrap items-center gap-1.5">
+          {groups.map((group) => (
+            <Fragment key={group.materialId}>
+              <tr className="border-b border-border bg-subtle/50">
+                <td colSpan={6} className="px-3 py-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
-                      href={`/torzsadatok/alapanyagok/tablas-anyagok/${row.materialId}`}
+                      href={`/torzsadatok/alapanyagok/tablas-anyagok/${group.materialId}`}
                       className="font-medium text-ink hover:underline"
                     >
-                      {row.materialName}
+                      {group.materialName}
                     </Link>
-                    {row.status === 'suspect' ? (
-                      <StatusBadge tone="danger" variant="solid">
-                        Ellenőrizd
-                      </StatusBadge>
+                    {group.rows.length > 1 ? (
+                      <span className="text-hint text-ink-muted">
+                        {group.rows.length} ajánlat
+                      </span>
                     ) : null}
                   </div>
                 </td>
-                <td className="whitespace-nowrap px-3 py-1.5 align-middle text-ink-secondary">
-                  <span className="text-ink">{row.supplierName}</span>
-                  <span className="tabular-nums">
-                    {' '}
-                    · {fmtDate(row.invoiceDate)} · {row.invoiceNumber}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums text-ink">
-                  {fmtPrice(base, 'ft_m2')}
-                </td>
-                <td className="whitespace-nowrap px-3 py-1.5 align-middle">
-                  <DeltaChip deltaPct={row.deltaPct} />
-                </td>
-                <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
-                  {fmtPrice(row.pricePerUnit, row.priceUnit)}
-                </td>
-                <td className="px-3 py-1.5 align-middle">
-                  <div className="flex justify-end gap-1 whitespace-nowrap">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={pending}
-                      onClick={() => onDismiss(row.id)}
-                    >
-                      Marad a törzsár
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={pending}
-                      onClick={() => onAccept(row)}
-                    >
-                      Új ár beállítása
-                    </Button>
-                  </div>
-                </td>
               </tr>
-            )
-          })}
+              {group.rows.map((row) => {
+                const base = row.currentPurchase ?? row.basePrice
+                return (
+                  <tr
+                    key={row.id}
+                    className={cn(
+                      'border-b border-border border-l-[3px] last:border-b-0',
+                      changeRowTint(row, selected.has(row.id))
+                    )}
+                  >
+                    <td className="px-2 py-1.5 align-middle">
+                      <input
+                        type="checkbox"
+                        className="size-3.5"
+                        checked={selected.has(row.id)}
+                        aria-label={`${row.supplierName} kijelölése`}
+                        onChange={() => onToggle(row.id)}
+                      />
+                    </td>
+                    <td className="px-3 py-1.5 align-middle">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-ink">
+                          {row.supplierName}
+                        </span>
+                        {row.status === 'suspect' ? (
+                          <StatusBadge tone="danger" variant="solid">
+                            Ellenőrizd
+                          </StatusBadge>
+                        ) : null}
+                      </div>
+                      <div className="mt-0.5 whitespace-nowrap tabular-nums text-hint text-ink-muted">
+                        {fmtDate(row.invoiceDate)} · {row.invoiceNumber}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums text-ink">
+                      {fmtPrice(base, 'ft_m2')}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-1.5 align-middle">
+                      <DeltaChip deltaPct={row.deltaPct} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
+                      {fmtPrice(row.pricePerUnit, row.priceUnit)}
+                    </td>
+                    <td className="px-3 py-1.5 align-middle">
+                      <div className="flex justify-end gap-1 whitespace-nowrap">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={pending}
+                          onClick={() => onDismiss(row.id)}
+                        >
+                          Marad a törzsár
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => onAccept(row)}
+                        >
+                          Új ár beállítása
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </Fragment>
+          ))}
         </tbody>
       </table>
     </div>

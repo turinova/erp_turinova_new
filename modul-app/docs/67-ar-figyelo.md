@@ -14,7 +14,7 @@ Három nézet-chip (mint beszerzői listák):
 
 | Nézet | Feladat |
 |---|---|
-| **Árváltozás** | Sűrű sor + enyhe piros/zöld sorháttér + bal sáv; Δ = `↑ +%` / `↓ −%`. Gombok: `Marad a törzsár` / `Új ár beállítása` (confirm ugyanígy). Árak `whitespace-nowrap`. |
+| **Árváltozás** | Anyag szerint csoportosítva (több beszállító = több sor). Enyhe piros/zöld sorháttér; Δ = `↑ +%` / `↓ −%`. Gombok: `Marad a törzsár` / `Új ár beállítása`. |
 | **Párosítandó** | Kompakt: számlán (név+méret) · ár · nálunk tipp + `Biztos`/`Lehet` chip · gombok. AI nincs. |
 | **Napló** | Frissítések + `Visszavonom`. |
 
