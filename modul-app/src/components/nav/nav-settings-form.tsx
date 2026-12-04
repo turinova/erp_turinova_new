@@ -45,6 +45,9 @@ export function NavSettingsForm({ initial, canWrite }: Props) {
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
+  const [busy, setBusy] = useState<null | 'save' | 'sync' | 'backfill'>(null)
+  const [backfillOut, setBackfillOut] = useState(true)
+  const [backfillIn, setBackfillIn] = useState(true)
 
   const hasPassword = Boolean(initial.password?.trim())
   const hasSignKey = Boolean(initial.sign_key?.trim())
@@ -67,22 +70,6 @@ export function NavSettingsForm({ initial, canWrite }: Props) {
             Online Számla → Felhasználók → technikai user. A jelszó és az
             aláírókulcs csak mentéskor kerül be; a felület nem mutatja vissza.
           </p>
-        </div>
-
-        <div className="rounded-md border border-border bg-subtle/40 px-3 py-2 text-hint text-ink-secondary space-y-0.5">
-          <p>
-            Online számla sync:{' '}
-            <span className="text-ink">{formatTs(initial.last_osa_sync_at)}</span>
-          </p>
-          <p>
-            Pénztárgép sync:{' '}
-            <span className="text-ink">{formatTs(initial.last_opg_sync_at)}</span>
-          </p>
-          {initial.last_error ? (
-            <p className="text-danger-ink" role="status">
-              Utolsó hiba: {initial.last_error}
-            </p>
-          ) : null}
         </div>
 
         <FormField label="Adószám" htmlFor="nav-tax" required>
@@ -194,14 +181,15 @@ export function NavSettingsForm({ initial, canWrite }: Props) {
           </p>
         ) : null}
 
-        <div className="flex flex-wrap justify-end gap-2 pt-1">
+        <div className="flex justify-end pt-1">
           <Button
             type="button"
-            variant="secondary"
             disabled={!canWrite || pending}
+            loading={busy === 'save'}
             onClick={() => {
               setError(null)
               setMessage(null)
+              setBusy('save')
               startTransition(async () => {
                 const save = await saveNavSettingsAction({
                   login,
@@ -212,116 +200,151 @@ export function NavSettingsForm({ initial, canWrite }: Props) {
                   opgEnabled
                 })
                 if (!save.ok) {
+                  setBusy(null)
                   setError(save.message)
                   return
                 }
                 const test = await testNavConnectionAction()
+                setBusy(null)
                 if (!test.ok) {
-                  setError(test.message)
-                  setMessage('Mentve, de a kapcsolat teszt sikertelen.')
+                  setError(`Mentettük, de a NAV nem fogadta el: ${test.message}`)
+                  router.refresh()
                   return
                 }
-                setMessage(test.message ?? 'OK')
+                setMessage(`Mentve, a kapcsolat működik. ${test.message ?? ''}`.trim())
                 router.refresh()
               })
             }}
           >
-            Mentés és teszt
-          </Button>
-          <Button
-            type="button"
-            disabled={!canWrite || pending}
-            onClick={() => {
-              setError(null)
-              setMessage(null)
-              startTransition(async () => {
-                const result = await saveNavSettingsAction({
-                  login,
-                  password,
-                  signKey,
-                  taxNumber,
-                  osaEnabled,
-                  opgEnabled
-                })
-                if (!result.ok) {
-                  setError(result.message)
-                  return
-                }
-                setMessage(result.message ?? 'Mentve.')
-                router.refresh()
-              })
-            }}
-          >
-            Mentés
+            Mentés és ellenőrzés
           </Button>
         </div>
       </div>
 
-      {canWrite && hasPassword && hasSignKey ? (
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending}
-            onClick={() => {
-              setError(null)
-              setMessage(null)
-              startTransition(async () => {
-                const y = budapestNowParts().year
-                const result = await backfillNavOutboundYearAction(y)
-                if (!result.ok) {
-                  setError(result.message)
-                  return
-                }
-                setMessage(result.message ?? 'Éves feltöltés kész.')
-                router.refresh()
-              })
-            }}
-          >
-            Kimenő számlák feltöltése ({budapestNowParts().year})
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending}
-            onClick={() => {
-              setError(null)
-              setMessage(null)
-              startTransition(async () => {
-                const y = budapestNowParts().year
-                const result = await backfillNavInboundYearAction(y)
-                if (!result.ok) {
-                  setError(result.message)
-                  return
-                }
-                setMessage(result.message ?? 'Bejövő feltöltés kész.')
-                router.refresh()
-              })
-            }}
-          >
-            Bejövő számlák feltöltése ({budapestNowParts().year})
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending}
-            onClick={() => {
-              setError(null)
-              setMessage(null)
-              startTransition(async () => {
-                const result = await syncNavNowAction()
-                if (!result.ok) {
-                  setError(result.message)
-                  return
-                }
-                setMessage(result.message ?? 'Szinkron kész.')
-                router.refresh()
-              })
-            }}
-          >
-            Frissítés most (14 nap + OPG)
-          </Button>
+      {hasPassword && hasSignKey ? (
+        <div className="rounded-md border border-border bg-surface p-3.5 space-y-3">
+          <div>
+            <h2 className="text-h3 text-ink">Automatikus letöltés</h2>
+            <p className="mt-0.5 text-hint text-ink-secondary">
+              Minden reggel magától letöltjük az elmúlt 2 hét számláit és a
+              pénztárgép adatait, és lefut az Ár figyelő is. Nincs teendőd vele.
+            </p>
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
+            <dt className="text-ink-secondary">Számlák (kimenő + bejövő)</dt>
+            <dd className="text-ink">{formatTs(initial.last_osa_sync_at)}</dd>
+            <dt className="text-ink-secondary">Pénztárgép</dt>
+            <dd className="text-ink">{formatTs(initial.last_opg_sync_at)}</dd>
+          </dl>
+          {initial.last_error ? (
+            <p className="text-hint text-danger-ink break-words" role="status">
+              Legutóbbi hiba ({formatTs(initial.last_error_at)}): {initial.last_error}
+            </p>
+          ) : null}
+          {canWrite ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending}
+                loading={busy === 'sync'}
+                onClick={() => {
+                  setError(null)
+                  setMessage(null)
+                  setBusy('sync')
+                  startTransition(async () => {
+                    const result = await syncNavNowAction()
+                    setBusy(null)
+                    if (!result.ok) {
+                      setError(result.message)
+                      return
+                    }
+                    setMessage(result.message ?? 'Letöltve.')
+                    router.refresh()
+                  })
+                }}
+              >
+                Frissítés most
+              </Button>
+            </div>
+          ) : null}
         </div>
+      ) : null}
+
+      {canWrite && hasPassword && hasSignKey ? (
+        <details className="rounded-md border border-border bg-surface p-3.5">
+          <summary className="cursor-pointer text-h3 text-ink">
+            Régi számlák letöltése
+          </summary>
+          <div className="mt-3 space-y-3">
+            <p className="text-hint text-ink-secondary">
+              Csak egyszer kell, az elején — hogy a Forgalom és a bejövő számla
+              riportok az év elejétől teljesek legyenek. Néhány percig tarthat.
+              (Az Ár figyelő régi számláit az Ár figyelő → Beállítások oldalon
+              töltheted be.)
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 text-body text-ink">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={backfillOut}
+                  onChange={(e) => setBackfillOut(e.target.checked)}
+                />
+                Kimenő számlák
+              </label>
+              <label className="flex items-center gap-2 text-body text-ink">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={backfillIn}
+                  onChange={(e) => setBackfillIn(e.target.checked)}
+                />
+                Bejövő számlák
+              </label>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending || (!backfillOut && !backfillIn)}
+                loading={busy === 'backfill'}
+                onClick={() => {
+                  setError(null)
+                  setMessage(null)
+                  setBusy('backfill')
+                  startTransition(async () => {
+                    const y = budapestNowParts().year
+                    const parts: string[] = []
+                    if (backfillOut) {
+                      const r = await backfillNavOutboundYearAction(y)
+                      if (!r.ok) {
+                        setBusy(null)
+                        setError(`Kimenő: ${r.message}`)
+                        return
+                      }
+                      parts.push(r.message ?? 'Kimenő kész.')
+                    }
+                    if (backfillIn) {
+                      const r = await backfillNavInboundYearAction(y)
+                      if (!r.ok) {
+                        setBusy(null)
+                        setError(`Bejövő: ${r.message}`)
+                        return
+                      }
+                      parts.push(r.message ?? 'Bejövő kész.')
+                    }
+                    setBusy(null)
+                    setMessage(parts.join(' '))
+                    router.refresh()
+                  })
+                }}
+              >
+                {budapestNowParts().year} letöltése
+              </Button>
+            </div>
+          </div>
+        </details>
       ) : null}
     </div>
   )

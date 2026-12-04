@@ -5,6 +5,7 @@ import {
   formatDeltaPct,
   weekdayIndexMon0
 } from '@/lib/nav/forgalom-range'
+import { budapestHour, budapestYmd } from '@/lib/nav/opg-time'
 import type {
   ForgalomDayRow,
   ForgalomHeatRow,
@@ -111,14 +112,25 @@ function driverVerdict(
   }
 }
 
-/** Havi bolt: db × kosár diagnózis az előző időszakhoz képest. */
+/** Havi bolt: db × medián kosár diagnózis az előző időszakhoz képest. */
 export function buildBoltDrivers(
-  current: Pick<ForgalomSummary, 'receiptGross' | 'receiptCount'>,
-  prior: Pick<ForgalomSummary, 'receiptGross' | 'receiptCount'> | null
+  current: Pick<
+    ForgalomSummary,
+    'receiptGross' | 'receiptCount' | 'medianBasket'
+  >,
+  prior: Pick<
+    ForgalomSummary,
+    'receiptGross' | 'receiptCount' | 'medianBasket'
+  > | null
 ): BoltDrivers {
-  const currentBasket = avgBasket(current.receiptGross, current.receiptCount)
+  const currentBasket =
+    current.medianBasket ??
+    avgBasket(current.receiptGross, current.receiptCount)
   const priorBasket =
-    prior != null ? avgBasket(prior.receiptGross, prior.receiptCount) : null
+    prior == null
+      ? null
+      : (prior.medianBasket ??
+        avgBasket(prior.receiptGross, prior.receiptCount))
   const countDelta = prior
     ? formatDeltaPct(current.receiptCount, prior.receiptCount)
     : { pct: null, label: 'nincs összevetés' }
@@ -240,11 +252,11 @@ export function buildSeasonMonths(
   }))
 }
 
-/** Óra 8–17 default (bolti nyitvatartás tipikus). */
+/** Óra 7–19 default (BP helyi; tipikus bolt + zárás). */
 export function buildHourHeatmap(
   receipts: Array<{ dts: string; sum_gross: number; cnc: string }>,
-  hourStart = 8,
-  hourEnd = 17
+  hourStart = 7,
+  hourEnd = 19
 ): ForgalomHeatRow[] {
   const hours = Array.from(
     { length: hourEnd - hourStart + 1 },
@@ -259,10 +271,10 @@ export function buildHourHeatmap(
   for (const r of receipts) {
     if (String(r.cnc ?? '0') !== '0') continue
     const dts = String(r.dts ?? '')
-    if (dts.length < 13) continue
-    const day = dts.slice(0, 10)
-    const hour = Number(dts.slice(11, 13))
-    if (!Number.isFinite(hour) || hour < hourStart || hour > hourEnd) continue
+    const day = budapestYmd(dts)
+    const hour = budapestHour(dts)
+    if (day == null || hour == null) continue
+    if (hour < hourStart || hour > hourEnd) continue
     const wi = weekdayIndexMon0(day)
     matrix[wi]![hour] += Number(r.sum_gross) || 0
     seenDays[wi]!.add(day)

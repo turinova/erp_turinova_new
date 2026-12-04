@@ -167,7 +167,8 @@ export default async function ForgalomPage({
           priorSummary
             ? {
                 receiptGross: priorSummary.receiptGross,
-                receiptCount: priorSummary.receiptCount
+                receiptCount: priorSummary.receiptCount,
+                medianBasket: priorSummary.medianBasket
               }
             : null
         )
@@ -254,6 +255,7 @@ export default async function ForgalomPage({
                     ? {
                         receiptGross: priorSummary.receiptGross,
                         receiptCount: priorSummary.receiptCount,
+                        medianBasket: priorSummary.medianBasket,
                         payCash: priorSummary.payCash,
                         payCard: priorSummary.payCard,
                         invoiceNet: priorSummary.invoiceNet
@@ -285,7 +287,8 @@ export default async function ForgalomPage({
                   Hét napja × óra (bolt)
                 </h2>
                 <p className="text-hint text-ink-secondary">
-                  Átlagos nyugta-bruttó óránként · csak pénztárgép · 8–17
+                  Átlagos nyugta-bruttó óránként · csak pénztárgép · helyi idő
+                  7–19
                 </p>
                 <ForgalomHourHeatmap rows={heatmap} />
               </section>

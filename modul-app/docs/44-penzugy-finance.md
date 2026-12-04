@@ -23,7 +23,7 @@ Bejövő (NAV INBOUND) **riport** shipped: `/penzugy/bejovo` — lásd [48](48-n
 | Bizonylatok | `/szamlak` lista + forrás filter + **Új számla** (`manual` / `consolidated` + `invoice_source_links`) |
 | Kintlévőség | Aging + **Fizetés** (ERP + `action-szamla_agent_kifiz`) |
 | **Forgalom** | `/penzugy/forgalom` — NAV nyugta bruttó + kimenő számla nettó; havi **átlagos kosár**, nyugta db, KP arány (pp), „Mi változott?” db×kosár diagnózis; beállítás: `/beallitasok/nav` · [66](66-nav-osa-opg-lekerdezes.md) |
-| **Home · Tegnapi bolt** | `/home` widget — Vásárlók · Átlag kosár · Számlák (tegnap, múlt hét a cellában); hétköznapi verdict; **nincs** Forgalom-link · [66](66-nav-osa-opg-lekerdezes.md) |
+| **Home · Tegnapi bolt** | `/home` widget — Vásárlók · **Medián kosár** · Számlák (tegnap, múlt hét a cellában); hétköznapi verdict; **nincs** Forgalom-link · [66](66-nav-osa-opg-lekerdezes.md) |
 | **Bejövő (riport)** | `/penzugy/bejovo` — NAV INBOUND digest, év/hó + top beszállító; **nincs** AP művelet · [48](48-nav-inbound-ap.md) |
 | ÁFA összesítő | Teljesítés hónap × ÁFA kulcs (díjbekérő nélkül) |
 | Exportok | XLSX / CSV / ZIP + soft-lock + Számlázz adóhatósági deep-link |

@@ -1,5 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { medianBasket } from '@/lib/nav/forgalom-range'
+import {
+  budapestDayEndInclusiveIso,
+  budapestDayRangeIso,
+  budapestYmd
+} from '@/lib/nav/opg-time'
 import { fetchAllPages } from '@/lib/supabase/fetch-all'
 import type { ForgalomDayRow, ForgalomSummary } from '@/lib/nav/types'
 
@@ -75,8 +81,8 @@ export async function getForgalomSummary(
   const dateCol =
     opts.dateAxis === 'delivery' ? 'invoice_delivery_date' : 'invoice_issue_date'
 
-  const fromTs = `${opts.from}T00:00:00+01:00`
-  const toTs = `${opts.to}T23:59:59.999+01:00`
+  const { fromIso } = budapestDayRangeIso(opts.from, opts.to)
+  const toTs = budapestDayEndInclusiveIso(opts.to)
   const max = rowCap(opts.from, opts.to)
 
   const [receiptsRes, digestsRes] = await Promise.all([
@@ -86,7 +92,7 @@ export async function getForgalomSummary(
           .from('nav_opg_receipts')
           .select('dts, sum_gross, pay_cash, pay_card, cnc')
           .eq('tenant_id', tenantId)
-          .gte('dts', fromTs)
+          .gte('dts', fromIso)
           .lte('dts', toTs)
           .order('dts', { ascending: true })
           .order('id', { ascending: true })
@@ -122,20 +128,22 @@ export async function getForgalomSummary(
     byDay.set(day, emptyDay(day))
   }
 
+  const periodAmounts: number[] = []
   for (const r of receiptsRes.data) {
-    const dts = String(r.dts ?? '')
-    const day = dts.slice(0, 10)
-    if (!byDay.has(day)) continue
+    const day = budapestYmd(String(r.dts ?? ''))
+    if (!day || !byDay.has(day)) continue
     const slot = byDay.get(day)!
     const cnc = String(r.cnc ?? '0')
     if (cnc !== '0') {
       slot.receiptStorno += 1
       continue
     }
+    const gross = Number(r.sum_gross) || 0
     slot.receiptCount += 1
-    slot.receiptGross += Number(r.sum_gross) || 0
+    slot.receiptGross += gross
     slot.payCash += Number(r.pay_cash) || 0
     slot.payCard += Number(r.pay_card) || 0
+    periodAmounts.push(gross)
   }
 
   for (const d of digestsRes.data) {
@@ -187,6 +195,7 @@ export async function getForgalomSummary(
     dateAxis: opts.dateAxis,
     receiptGross,
     receiptCount,
+    medianBasket: medianBasket(periodAmounts),
     payCash,
     payCard,
     invoiceNet,
@@ -204,15 +213,15 @@ export async function listOpgReceiptsForHeatmap(
   from: string,
   to: string
 ): Promise<Array<{ dts: string; sum_gross: number; cnc: string }>> {
-  const fromTs = `${from}T00:00:00+01:00`
-  const toTs = `${to}T23:59:59.999+01:00`
+  const { fromIso } = budapestDayRangeIso(from, to)
+  const toTs = budapestDayEndInclusiveIso(to)
   const { data, error } = await fetchAllPages<HeatReceiptRow>(
     (a, b) =>
       supabase
         .from('nav_opg_receipts')
         .select('dts, sum_gross, cnc')
         .eq('tenant_id', tenantId)
-        .gte('dts', fromTs)
+        .gte('dts', fromIso)
         .lte('dts', toTs)
         .order('dts', { ascending: true })
         .order('id', { ascending: true })

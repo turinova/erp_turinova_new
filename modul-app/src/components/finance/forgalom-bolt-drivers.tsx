@@ -132,7 +132,7 @@ export function ForgalomBoltDrivers({ drivers }: Props) {
           pct={drivers.countDelta.pct}
         />
         <DriverBar
-          label="Átlagos kosár"
+          label="Medián kosár"
           deltaLabel={drivers.basketDelta.label}
           pct={drivers.basketDelta.pct}
         />

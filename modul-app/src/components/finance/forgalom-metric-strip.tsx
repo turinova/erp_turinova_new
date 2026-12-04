@@ -17,7 +17,12 @@ import { cn } from '@/lib/utils'
 
 type PriorSlice = Pick<
   ForgalomSummary,
-  'receiptGross' | 'receiptCount' | 'payCash' | 'payCard' | 'invoiceNet'
+  | 'receiptGross'
+  | 'receiptCount'
+  | 'medianBasket'
+  | 'payCash'
+  | 'payCard'
+  | 'invoiceNet'
 >
 
 type Props = {
@@ -104,9 +109,14 @@ export function ForgalomMetricStrip({
   prior,
   title = 'Időszak glance'
 }: Props) {
-  const basket = avgBasket(summary.receiptGross, summary.receiptCount)
+  const basket =
+    summary.medianBasket ??
+    avgBasket(summary.receiptGross, summary.receiptCount)
   const priorBasket =
-    prior != null ? avgBasket(prior.receiptGross, prior.receiptCount) : null
+    prior == null
+      ? null
+      : (prior.medianBasket ??
+        avgBasket(prior.receiptGross, prior.receiptCount))
   const kp = cashPct(summary.payCash, summary.payCard)
   const priorKp =
     prior != null ? cashPct(prior.payCash, prior.payCard) : null
@@ -143,12 +153,12 @@ export function ForgalomMetricStrip({
       </div>
       <div className="grid grid-cols-2 divide-x divide-y divide-border lg:grid-cols-4 lg:divide-y-0">
         <Cell
-          label="Átlagos kosár (bolt)"
+          label="Medián kosár (bolt)"
           value={basket == null ? '—' : compactFt(Math.round(basket))}
           hint={
             basket == null
               ? 'Nincs nyugta'
-              : 'Nyugta bruttó ÷ db'
+              : 'Tipikus nyugta (medián bruttó)'
           }
           hint2={basketDelta?.label}
           emphasize={deltaTone(basketDelta?.pct)}

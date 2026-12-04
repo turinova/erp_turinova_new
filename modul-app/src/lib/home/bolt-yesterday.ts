@@ -6,8 +6,14 @@ import {
   WEEKDAY_LABELS_HU,
   avgBasket,
   formatDeltaPct,
+  medianBasket,
   weekdayIndexMon0
 } from '@/lib/nav/forgalom-range'
+import {
+  budapestDayEndInclusiveIso,
+  budapestDayRangeIso,
+  budapestYmd
+} from '@/lib/nav/opg-time'
 
 export type HomeBoltDayPoint = {
   ymd: string
@@ -136,8 +142,8 @@ async function loadBoltDayAggViaRows(
   bothMissing: boolean
   fatal: boolean
 }> {
-  const fromTs = `${rangeFrom}T00:00:00+01:00`
-  const toTs = `${yesterday}T23:59:59.999+01:00`
+  const { fromIso } = budapestDayRangeIso(rangeFrom, yesterday)
+  const toTs = budapestDayEndInclusiveIso(yesterday)
 
   const [receiptsRes, digestsRes] = await Promise.all([
     fetchAllPages<{
@@ -150,7 +156,7 @@ async function loadBoltDayAggViaRows(
           .from('nav_opg_receipts')
           .select('dts, sum_gross, cnc')
           .eq('tenant_id', tenantId)
-          .gte('dts', fromTs)
+          .gte('dts', fromIso)
           .lte('dts', toTs)
           .order('dts', { ascending: true })
           .order('id', { ascending: true })
@@ -186,11 +192,21 @@ async function loadBoltDayAggViaRows(
 
   const byDay = new Map<
     string,
-    { gross: number; count: number; invoiceCount: number }
+    {
+      gross: number
+      count: number
+      invoiceCount: number
+      amounts: number[]
+    }
   >()
-  for (let i = 0; i < 7; i++) {
-    const ymd = addDaysYmd(rangeFrom, i)
-    byDay.set(ymd, { gross: 0, count: 0, invoiceCount: 0 })
+  // rangeFrom…yesterday inclusive (8 nap, ha prior week is benne)
+  {
+    let cur = rangeFrom
+    for (;;) {
+      byDay.set(cur, { gross: 0, count: 0, invoiceCount: 0, amounts: [] })
+      if (cur >= yesterday) break
+      cur = addDaysYmd(cur, 1)
+    }
   }
 
   if (receiptsMissing && digestsMissing) {
@@ -214,11 +230,14 @@ async function loadBoltDayAggViaRows(
   if (!receiptsRes.error) {
     for (const r of receiptsRes.data) {
       if (String(r.cnc ?? '0') !== '0') continue
-      const day = String(r.dts ?? '').slice(0, 10)
+      const day = budapestYmd(String(r.dts ?? ''))
+      if (!day) continue
       const slot = byDay.get(day)
       if (!slot) continue
+      const gross = Number(r.sum_gross) || 0
       slot.count += 1
-      slot.gross += Number(r.sum_gross) || 0
+      slot.gross += gross
+      slot.amounts.push(gross)
     }
   }
 
@@ -236,10 +255,56 @@ async function loadBoltDayAggViaRows(
   return { byDay, bothMissing: false, fatal: false }
 }
 
+async function loadDayMedianBaskets(
+  supabase: SupabaseClient,
+  tenantId: string,
+  fromYmd: string,
+  toYmd: string
+): Promise<Map<string, number | null>> {
+  const out = new Map<string, number | null>()
+  const { fromIso } = budapestDayRangeIso(fromYmd, toYmd)
+  const toTs = budapestDayEndInclusiveIso(toYmd)
+  const { data, error } = await fetchAllPages<{
+    dts: string
+    sum_gross: number | string | null
+    cnc: string | null
+  }>(
+    (from, to) =>
+      supabase
+        .from('nav_opg_receipts')
+        .select('dts, sum_gross, cnc')
+        .eq('tenant_id', tenantId)
+        .gte('dts', fromIso)
+        .lte('dts', toTs)
+        .order('dts', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
+    5000
+  )
+  if (error) {
+    console.error('loadDayMedianBaskets', error)
+    return out
+  }
+  const byDay = new Map<string, number[]>()
+  for (const r of data) {
+    if (String(r.cnc ?? '0') !== '0') continue
+    const day = budapestYmd(String(r.dts ?? ''))
+    if (!day) continue
+    const list = byDay.get(day) ?? []
+    list.push(Number(r.sum_gross) || 0)
+    byDay.set(day, list)
+  }
+  for (const [day, amounts] of byDay) {
+    out.set(day, medianBasket(amounts))
+  }
+  return out
+}
+
 /**
  * Home „Tegnapi bolt” — tegnapi OPG + kimenő számla db.
  * null = egyik tábla sem elérhető.
  * Prefer: `home_bolt_day_agg` RPC (migráció 20261037); fallback: raw rows.
+ * Kosár KPI: medián (nyugta-szint).
  */
 export async function getHomeBoltYesterdayKpis(
   supabase: SupabaseClient,
@@ -247,15 +312,26 @@ export async function getHomeBoltYesterdayKpis(
 ): Promise<HomeBoltYesterdayKpis | null> {
   const yesterday = budapestYesterdayYmd()
   const priorWeek = addDaysYmd(yesterday, -7)
-  const rangeFrom = addDaysYmd(yesterday, -6)
+  // Aggregátum: múlt heti azonos nap + elmúlt 7 nap (chart).
+  const rangeFrom = priorWeek
+  const chartFrom = addDaysYmd(yesterday, -6)
 
   const byDay = new Map<
     string,
-    { gross: number; count: number; invoiceCount: number }
+    {
+      gross: number
+      count: number
+      invoiceCount: number
+      amounts?: number[]
+    }
   >()
-  for (let i = 0; i < 7; i++) {
-    const ymd = addDaysYmd(rangeFrom, i)
-    byDay.set(ymd, { gross: 0, count: 0, invoiceCount: 0 })
+  {
+    let cur = rangeFrom
+    for (;;) {
+      byDay.set(cur, { gross: 0, count: 0, invoiceCount: 0 })
+      if (cur >= yesterday) break
+      cur = addDaysYmd(cur, 1)
+    }
   }
 
   const rpc = await loadBoltDayAggViaRpc(
@@ -264,6 +340,7 @@ export async function getHomeBoltYesterdayKpis(
     rangeFrom,
     yesterday
   )
+  let usedFallbackAmounts = false
   if (!rpc.missing && !rpc.error) {
     for (const row of rpc.rows) {
       const day = String(row.day ?? '').slice(0, 10)
@@ -288,18 +365,31 @@ export async function getHomeBoltYesterdayKpis(
     for (const [ymd, slot] of fallback.byDay) {
       byDay.set(ymd, slot)
     }
+    usedFallbackAmounts = true
   }
+
+  const medians = usedFallbackAmounts
+    ? new Map<string, number | null>()
+    : await loadDayMedianBaskets(supabase, tenantId, rangeFrom, yesterday)
+  if (usedFallbackAmounts) {
+    for (const [ymd, slot] of byDay) {
+      if (slot.amounts) medians.set(ymd, medianBasket(slot.amounts))
+    }
+  }
+
+  const dayBasket = (ymd: string, gross: number, count: number) =>
+    medians.get(ymd) ?? avgBasket(gross, count)
 
   const last7Days: HomeBoltDayPoint[] = []
   for (let i = 0; i < 7; i++) {
-    const ymd = addDaysYmd(rangeFrom, i)
+    const ymd = addDaysYmd(chartFrom, i)
     const slot = byDay.get(ymd) ?? { gross: 0, count: 0, invoiceCount: 0 }
     last7Days.push({
       ymd,
       label: dayLabelShort(ymd),
       gross: slot.gross,
       count: slot.count,
-      basket: avgBasket(slot.gross, slot.count),
+      basket: dayBasket(ymd, slot.gross, slot.count),
       invoiceCount: slot.invoiceCount
     })
   }
@@ -314,8 +404,8 @@ export async function getHomeBoltYesterdayKpis(
     count: 0,
     invoiceCount: 0
   }
-  const basket = avgBasket(ySlot.gross, ySlot.count)
-  const priorBasket = avgBasket(pSlot.gross, pSlot.count)
+  const basket = dayBasket(yesterday, ySlot.gross, ySlot.count)
+  const priorBasket = dayBasket(priorWeek, pSlot.gross, pSlot.count)
   const countDeltaPct = formatDeltaPct(ySlot.count, pSlot.count)
   const basketDelta =
     basket != null && priorBasket != null

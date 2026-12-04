@@ -152,7 +152,7 @@ export function HomeBoltYesterday({ data }: { data: HomeBoltYesterdayKpis }) {
             }
           />
           <Cell
-            label="Átlag kosár"
+            label="Medián kosár"
             value={
               data.basket != null
                 ? `${formatMoneyFt(Math.round(data.basket))} Ft`

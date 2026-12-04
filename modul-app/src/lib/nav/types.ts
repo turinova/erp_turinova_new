@@ -132,6 +132,8 @@ export type ForgalomSummary = {
   dateAxis: 'issue' | 'delivery'
   receiptGross: number
   receiptCount: number
+  /** Érvényes nyugták medián bruttója (tipikus kosár). */
+  medianBasket: number | null
   payCash: number
   payCard: number
   invoiceNet: number

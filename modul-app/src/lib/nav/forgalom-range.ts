@@ -191,6 +191,16 @@ export function avgBasket(
   return receiptGross / receiptCount
 }
 
+/** Medián kosár: tipikus nyugta (outlier-álló). */
+export function medianBasket(amounts: number[]): number | null {
+  const xs = amounts.filter((n) => Number.isFinite(n) && n >= 0)
+  if (xs.length === 0) return null
+  xs.sort((a, b) => a - b)
+  const mid = Math.floor(xs.length / 2)
+  if (xs.length % 2 === 1) return xs[mid]!
+  return (xs[mid - 1]! + xs[mid]!) / 2
+}
+
 /** KP arány 0–100, vagy null ha nincs fizetés adat. */
 export function cashPct(
   payCash: number,
