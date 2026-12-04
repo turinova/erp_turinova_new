@@ -23,7 +23,9 @@ export function fmtFt(n: number | null | undefined): string {
 export function fmtPrice(n: number | null | undefined, unit: PriceUnit): string {
   if (n == null) return '—'
   const u = unit === 'ft_m2' ? 'Ft/m²' : 'Ft/m'
-  return `${Math.round(n).toLocaleString('hu-HU')} ${u}`
+  // NBSP: szám + egység ne törjön külön sorba
+  const amount = Math.round(n).toLocaleString('hu-HU').replace(/ /g, '\u00a0')
+  return `${amount}\u00a0${u}`
 }
 
 export function fmtPct(n: number): string {

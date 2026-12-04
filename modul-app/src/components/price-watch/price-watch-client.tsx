@@ -1,6 +1,6 @@
 'use client'
 
-import { Eye } from 'lucide-react'
+import { ArrowDown, ArrowUp, Eye } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState, useTransition } from 'react'
@@ -324,14 +324,14 @@ export function PriceWatchClient(props: Props) {
                   )
                 }
               >
-                Marad a régi ({selectedRows.length})
+                Marad a törzsár ({selectedRows.length})
               </Button>
               <Button
                 size="sm"
                 disabled={pending}
                 onClick={() => setConfirmIds(selectedRows.map((r) => r.id))}
               >
-                Árak frissítése ({selectedRows.length})
+                Új ár beállítása ({selectedRows.length})
               </Button>
             </div>
           </div>
@@ -341,33 +341,56 @@ export function PriceWatchClient(props: Props) {
   )
 }
 
+/** Nyíl + előjeles % — szó nélkül; a11y labelben Drágább/Olcsóbb. */
 function DeltaChip({ deltaPct }: { deltaPct: number | null }) {
   if (deltaPct == null) {
     return (
-      <StatusBadge tone="info" variant="solid">
-        Új ár
-      </StatusBadge>
+      <span
+        className="inline-flex items-center rounded bg-info-soft px-1.5 py-0.5 text-[12.5px] font-semibold text-info-ink"
+        aria-label="Új ár"
+      >
+        Új
+      </span>
     )
   }
-  if (deltaPct > 0) {
+  if (deltaPct === 0) {
     return (
-      <StatusBadge tone="danger" variant="solid">
-        Drágább {fmtPct(deltaPct)}
-      </StatusBadge>
+      <span
+        className="tabular-nums text-[12.5px] font-semibold text-ink-muted"
+        aria-label="Változatlan"
+      >
+        0%
+      </span>
     )
   }
-  if (deltaPct < 0) {
-    return (
-      <StatusBadge tone="success" variant="solid">
-        Olcsóbb {fmtPct(deltaPct)}
-      </StatusBadge>
-    )
-  }
+  const up = deltaPct > 0
+  const Icon = up ? ArrowUp : ArrowDown
   return (
-    <StatusBadge tone="neutral" variant="outline">
-      Változatlan
-    </StatusBadge>
+    <span
+      className={cn(
+        'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12.5px] font-semibold tabular-nums',
+        up
+          ? 'bg-danger-soft text-danger-ink'
+          : 'bg-success-soft text-success-ink'
+      )}
+      aria-label={up ? `Drágább ${fmtPct(deltaPct)}` : `Olcsóbb ${fmtPct(deltaPct)}`}
+    >
+      <Icon className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
+      {fmtPct(deltaPct)}
+    </span>
   )
+}
+
+function changeRowTint(row: ChangeRow, selected: boolean): string {
+  if (selected) return 'border-l-ink/25 bg-subtle/50'
+  if (row.status === 'suspect') return 'border-l-danger bg-danger-soft/30'
+  if (row.deltaPct != null && row.deltaPct > 0) {
+    return 'border-l-danger bg-danger-soft/20'
+  }
+  if (row.deltaPct != null && row.deltaPct < 0) {
+    return 'border-l-success bg-success-soft/20'
+  }
+  return 'border-l-transparent'
 }
 
 function ChangesTable({
@@ -396,7 +419,7 @@ function ChangesTable({
   }
   return (
     <div className="overflow-x-auto rounded-md border border-border bg-surface">
-      <table className="w-full min-w-[780px] border-collapse text-left text-[13px]">
+      <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
         <thead>
           <tr className="border-b border-border bg-subtle/40 text-ink-secondary">
             <th className="w-9 px-2 py-1.5">
@@ -413,11 +436,15 @@ function ChangesTable({
             </th>
             <th className="px-3 py-1.5 font-medium">Termék</th>
             <th className="px-3 py-1.5 font-medium">Számla</th>
-            <th className="px-3 py-1.5 text-right font-medium">
-              Jelenlegi beszerzési
+            <th className="whitespace-nowrap px-3 py-1.5 text-right font-medium">
+              Jelenlegi&nbsp;Ft/m²
             </th>
-            <th className="px-3 py-1.5 font-medium">Változás</th>
-            <th className="px-3 py-1.5 text-right font-medium">Új beszerzési</th>
+            <th className="whitespace-nowrap px-3 py-1.5 font-medium">
+              Változás
+            </th>
+            <th className="whitespace-nowrap px-3 py-1.5 text-right font-medium">
+              Új&nbsp;Ft/m²
+            </th>
             <th className="px-3 py-1.5">
               <span className="sr-only">Műveletek</span>
             </th>
@@ -430,9 +457,8 @@ function ChangesTable({
               <tr
                 key={row.id}
                 className={cn(
-                  'border-b border-border last:border-0',
-                  selected.has(row.id) && 'bg-subtle/40',
-                  row.status === 'suspect' && 'bg-danger-soft/25'
+                  'border-b border-border border-l-[3px] last:border-b-0',
+                  changeRowTint(row, selected.has(row.id))
                 )}
               >
                 <td className="px-2 py-1.5 align-middle">
@@ -466,13 +492,13 @@ function ChangesTable({
                     · {fmtDate(row.invoiceDate)} · {row.invoiceNumber}
                   </span>
                 </td>
-                <td className="px-3 py-1.5 text-right align-middle tabular-nums text-ink">
+                <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums text-ink">
                   {fmtPrice(base, 'ft_m2')}
                 </td>
-                <td className="px-3 py-1.5 align-middle">
+                <td className="whitespace-nowrap px-3 py-1.5 align-middle">
                   <DeltaChip deltaPct={row.deltaPct} />
                 </td>
-                <td className="px-3 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
+                <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
                   {fmtPrice(row.pricePerUnit, row.priceUnit)}
                 </td>
                 <td className="px-3 py-1.5 align-middle">
@@ -483,14 +509,14 @@ function ChangesTable({
                       disabled={pending}
                       onClick={() => onDismiss(row.id)}
                     >
-                      Marad a régi
+                      Marad a törzsár
                     </Button>
                     <Button
                       size="sm"
                       disabled={pending}
                       onClick={() => onAccept(row)}
                     >
-                      Árat frissítem
+                      Új ár beállítása
                     </Button>
                   </div>
                 </td>
@@ -762,15 +788,15 @@ function PriceCompareBlock({
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <div className="text-hint text-ink-muted">{currentLabel}</div>
-              <div className="mt-0.5 tabular-nums text-[15px] text-ink-secondary">
+              <div className="mt-0.5 whitespace-nowrap tabular-nums text-[15px] text-ink-secondary">
                 {currentValue}
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-hint text-ink-muted">{nextLabel}</div>
-              <div className="mt-0.5 tabular-nums text-[15px] font-semibold text-ink">
+              <div className="mt-0.5 whitespace-nowrap tabular-nums text-[15px] font-semibold text-ink">
                 {nextValue}
               </div>
             </div>
@@ -878,8 +904,8 @@ function ConfirmDialog({
               <tr className="sticky top-0 border-b border-border bg-subtle text-ink-secondary">
                 <th className="px-2.5 py-1.5 font-medium">Termék</th>
                 <th className="px-2.5 py-1.5 font-medium">Változás</th>
-                <th className="px-2.5 py-1.5 text-right font-medium">
-                  Új beszerzési
+                <th className="whitespace-nowrap px-2.5 py-1.5 text-right font-medium">
+                  Új&nbsp;Ft/m²
                 </th>
               </tr>
             </thead>
@@ -902,10 +928,10 @@ function ConfirmDialog({
                         </span>
                       ) : null}
                     </td>
-                    <td className="px-2.5 py-1.5 align-middle">
+                    <td className="whitespace-nowrap px-2.5 py-1.5 align-middle">
                       <DeltaChip deltaPct={r.deltaPct} />
                     </td>
-                    <td className="px-2.5 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
+                    <td className="whitespace-nowrap px-2.5 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
                       {fmtPrice(r.pricePerUnit, r.priceUnit)}
                     </td>
                   </tr>
@@ -955,8 +981,8 @@ function ConfirmDialog({
             onClick={onConfirm}
           >
             {count === 1 || missingMargin === 0
-              ? 'Igen, frissítem'
-              : `Igen, frissítem (${applyable})`}
+              ? 'Új ár beállítása'
+              : `Új ár beállítása (${applyable})`}
           </Button>
         </div>
       </div>

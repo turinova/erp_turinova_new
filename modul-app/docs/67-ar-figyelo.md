@@ -14,7 +14,7 @@ Három nézet-chip (mint beszerzői listák):
 
 | Nézet | Feladat |
 |---|---|
-| **Árváltozás** | Sűrű sor + **mindig** confirm: Jelenlegi|Új beszerzés + eladási bruttó (2 oszlop), Δ chip, beszállító. Bulk: mini lista. `Árat frissítem` = beszerzés + eladás. |
+| **Árváltozás** | Sűrű sor + enyhe piros/zöld sorháttér + bal sáv; Δ = `↑ +%` / `↓ −%`. Gombok: `Marad a törzsár` / `Új ár beállítása` (confirm ugyanígy). Árak `whitespace-nowrap`. |
 | **Párosítandó** | Kompakt: számlán (név+méret) · ár · nálunk tipp + `Biztos`/`Lehet` chip · gombok. AI nincs. |
 | **Napló** | Frissítések + `Visszavonom`. |
 
