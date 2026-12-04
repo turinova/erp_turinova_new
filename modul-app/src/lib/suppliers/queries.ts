@@ -64,6 +64,7 @@ export type SupplierDetail = {
   color: string | null
   email_po_intro_html: string | null
   status: SupplierStatus
+  price_watch: boolean
   default_currency: SupplierCurrency
   default_tax_rate_id: string | null
   default_payment_method_id: string | null
@@ -206,6 +207,7 @@ export async function getSupplier(
       notes,
       color,
       status,
+      price_watch,
       default_currency,
       default_tax_rate_id,
       default_payment_method_id,
@@ -245,14 +247,24 @@ export async function getSupplier(
   const run = (cols: string) =>
     supabase.from('suppliers').select(cols).eq('tenant_id', tenantId).eq('id', id).is('deleted_at', null).maybeSingle()
   let res = await run(SELECT)
-  // `color` a 20261023 migrációval jön — előtte is töltsön be.
-  if (res.error?.message.includes('color')) res = await run(SELECT.replace(/\n\s*color,/, ''))
+  // `color` / `price_watch` migráció előtt is töltsön be.
+  if (res.error?.message.includes('color')) {
+    res = await run(SELECT.replace(/\n\s*color,/, ''))
+  }
+  if (res.error?.message.includes('price_watch')) {
+    res = await run(
+      SELECT.replace(/\n\s*price_watch,/, '').replace(/\n\s*color,/, (m) =>
+        res.error?.message.includes('color') ? '' : m
+      )
+    )
+  }
   const { error } = res
   const data = res.data as unknown as
     | (Omit<SupplierDetail, 'addresses' | 'contacts' | 'order_channels'> & {
         supplier_addresses: unknown[] | null
         supplier_contacts: unknown[] | null
         supplier_order_channels: unknown[] | null
+        price_watch?: boolean
       })
     | null
 
@@ -303,6 +315,7 @@ export async function getSupplier(
     color: (data.color as string | null) ?? null,
     email_po_intro_html: data.email_po_intro_html ?? null,
     status: data.status as SupplierStatus,
+    price_watch: Boolean(data.price_watch),
     default_currency: data.default_currency as SupplierCurrency,
     default_tax_rate_id: data.default_tax_rate_id,
     default_payment_method_id: data.default_payment_method_id,

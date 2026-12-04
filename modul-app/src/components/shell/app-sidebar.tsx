@@ -37,6 +37,7 @@ type AppSidebarProps = {
   onCollapsedChange: (collapsed: boolean) => void
   mobileOpen: boolean
   onMobileOpenChange: (open: boolean) => void
+  navBadges?: Partial<Record<'ar-figyelo', number>>
 }
 
 export function AppSidebar({
@@ -45,7 +46,8 @@ export function AppSidebar({
   collapsed,
   onCollapsedChange,
   mobileOpen,
-  onMobileOpenChange
+  onMobileOpenChange,
+  navBadges
 }: AppSidebarProps) {
   const pathname = usePathname()
   const navSections = filterNavSectionsByAccess(mainNavSections, allowedPages)
@@ -92,6 +94,7 @@ export function AppSidebar({
           pathname={pathname}
           navSections={navSections}
           onExpandSidebar={() => onCollapsedChange(false)}
+          navBadges={navBadges}
         />
       </aside>
 
@@ -149,6 +152,7 @@ export function AppSidebar({
               navSections={navSections}
               onExpandSidebar={() => undefined}
               onNavigate={() => onMobileOpenChange(false)}
+              navBadges={navBadges}
             />
           </aside>
         </div>
@@ -165,7 +169,8 @@ function SidebarChrome({
   pathname,
   navSections,
   onExpandSidebar,
-  onNavigate
+  onNavigate,
+  navBadges
 }: {
   collapsed: boolean
   showCollapse: boolean
@@ -175,6 +180,7 @@ function SidebarChrome({
   navSections: NavSection[]
   onExpandSidebar: () => void
   onNavigate?: () => void
+  navBadges?: Partial<Record<'ar-figyelo', number>>
 }) {
   const subscriptionActive = pathIsActive(pathname, '/beallitasok/elofizetes')
   const subscriptionAccent = getNavAccentClasses('slate')
@@ -250,6 +256,7 @@ function SidebarChrome({
                   collapsed={collapsed}
                   onExpandSidebar={onExpandSidebar}
                   onNavigate={onNavigate}
+                  navBadges={navBadges}
                 />
               ))}
             </div>
@@ -376,7 +383,8 @@ function NavNodeItem({
   depth,
   collapsed,
   onExpandSidebar,
-  onNavigate
+  onNavigate,
+  navBadges
 }: {
   node: NavNode
   pathname: string
@@ -384,6 +392,7 @@ function NavNodeItem({
   collapsed: boolean
   onExpandSidebar: () => void
   onNavigate?: () => void
+  navBadges?: Partial<Record<'ar-figyelo', number>>
 }) {
   if (isNavLink(node)) {
     return (
@@ -393,6 +402,8 @@ function NavNodeItem({
         depth={depth}
         collapsed={collapsed}
         onNavigate={onNavigate}
+        badgeCount={itemBadgeCount(node, navBadges)}
+        badgeDanger={node.badgeKey === 'ar-figyelo'}
       />
     )
   }
@@ -404,8 +415,17 @@ function NavNodeItem({
       collapsed={collapsed}
       onExpandSidebar={onExpandSidebar}
       onNavigate={onNavigate}
+      navBadges={navBadges}
     />
   )
+}
+
+function itemBadgeCount(
+  item: NavLink,
+  navBadges?: Partial<Record<'ar-figyelo', number>>
+): number {
+  if (!item.badgeKey || !navBadges) return 0
+  return navBadges[item.badgeKey] ?? 0
 }
 
 function NavLinkItem({
@@ -413,13 +433,18 @@ function NavLinkItem({
   pathname,
   depth,
   collapsed,
-  onNavigate
+  onNavigate,
+  badgeCount = 0,
+  badgeDanger = false
 }: {
   item: NavLink
   pathname: string
   depth: number
   collapsed: boolean
   onNavigate?: () => void
+  badgeCount?: number
+  /** Ár figyelő: piros kitöltés, fehér szám. */
+  badgeDanger?: boolean
 }) {
   const active = pathIsActive(pathname, item.href)
   const Icon = item.icon
@@ -467,16 +492,31 @@ function NavLinkItem({
         aria-hidden
       />
       {!collapsed ? (
-        <span
-          className={cn(
-            'truncate text-[13px]',
-            active ? 'font-semibold' : 'font-medium'
-          )}
-        >
-          {item.label}
-        </span>
+        <>
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-[13px]',
+              active ? 'font-semibold' : 'font-medium'
+            )}
+          >
+            {item.label}
+          </span>
+          {badgeCount > 0 ? (
+            <span
+              className={cn(
+                'ml-auto shrink-0 rounded-md px-1.5 text-[11px] font-semibold tabular-nums text-white',
+                badgeDanger ? 'bg-danger' : 'bg-ink font-medium'
+              )}
+            >
+              {badgeCount > 99 ? '99+' : badgeCount}
+            </span>
+          ) : null}
+        </>
       ) : (
-        <span className="sr-only">{item.label}</span>
+        <span className="sr-only">
+          {item.label}
+          {badgeCount > 0 ? ` (${badgeCount})` : ''}
+        </span>
       )}
     </Link>
   )
@@ -488,7 +528,8 @@ function NavGroupItem({
   depth,
   collapsed,
   onExpandSidebar,
-  onNavigate
+  onNavigate,
+  navBadges
 }: {
   group: NavGroup
   pathname: string
@@ -496,6 +537,7 @@ function NavGroupItem({
   collapsed: boolean
   onExpandSidebar: () => void
   onNavigate?: () => void
+  navBadges?: Partial<Record<'ar-figyelo', number>>
 }) {
   const inSection = navGroupIsActive(group, pathname)
   const [open, setOpen] = useState(inSection)
@@ -589,6 +631,7 @@ function NavGroupItem({
               collapsed={false}
               onExpandSidebar={onExpandSidebar}
               onNavigate={onNavigate}
+              navBadges={navBadges}
             />
           ))}
         </div>

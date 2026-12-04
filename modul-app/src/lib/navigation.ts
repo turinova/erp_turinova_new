@@ -8,6 +8,7 @@ import {
   CircleDollarSign,
   ClipboardList,
   Cog,
+  Eye,
   Factory,
   FileText,
   FolderTree,
@@ -65,6 +66,8 @@ export type NavLink = {
   href: string
   icon: LucideIcon
   accent: NavAccent
+  /** Sidebar badge key — count a shell-ből jön. */
+  badgeKey?: 'ar-figyelo'
 }
 
 export type NavGroup = {
@@ -126,6 +129,14 @@ const allNavSections: NavSection[] = [
           href: '/scanner',
           icon: ScanBarcode,
           accent: 'slate'
+        },
+      {
+          type: 'link',
+          label: 'Ár figyelő',
+          href: '/ar-figyelo',
+          icon: Eye,
+          accent: 'slate',
+          badgeKey: 'ar-figyelo'
         },
       {
           type: 'link',
@@ -725,6 +736,8 @@ function topLevelAccent(node: NavNode): NavAccent {
       return 'violet'
     case '/scanner':
       return 'amber'
+    case '/ar-figyelo':
+      return 'slate'
     case '/pos':
       return 'emerald'
     case '/ugyfelek':

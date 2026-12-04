@@ -6,6 +6,8 @@ import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 
 import { AccessoryProcurementStockSection } from '@/components/accessories/accessory-procurement-stock-section'
+import { SheetPriceWatchMaps } from '@/components/price-watch/sheet-price-watch-maps'
+import type { SheetMapRow } from '@/lib/price-watch/queries'
 import { FormField } from '@/components/patterns/form-field'
 import { FormSection } from '@/components/patterns/form-section'
 import { PageHeaderWithNav as PageHeader } from '@/components/patterns/page-header-with-nav'
@@ -63,6 +65,8 @@ type SheetMaterialFormProps = {
   taxRates: OptionTaxRate[]
   canWrite: boolean
   procurementStock?: ProcurementStockPanel | null
+  supplierMaps?: SheetMapRow[]
+  supplierOptions?: Array<{ id: string; name: string }>
 }
 
 export function SheetMaterialForm({
@@ -73,7 +77,9 @@ export function SheetMaterialForm({
   equipment,
   taxRates,
   canWrite,
-  procurementStock = null
+  procurementStock = null,
+  supplierMaps = [],
+  supplierOptions = []
 }: SheetMaterialFormProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -942,6 +948,15 @@ export function SheetMaterialForm({
               'display'
             )}
             emptyHint="Még nincs belőle raktáron. Anyag-beszerzés bevételezése után itt jelenik meg."
+          />
+        ) : null}
+
+        {mode === 'edit' && initial?.id ? (
+          <SheetPriceWatchMaps
+            materialId={initial.id}
+            canWrite={canWrite}
+            initialMaps={supplierMaps}
+            suppliers={supplierOptions}
           />
         ) : null}
 

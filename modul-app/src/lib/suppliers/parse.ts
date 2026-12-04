@@ -165,6 +165,8 @@ export const supplierFormSchema = z
       .transform(emptyToNull)
       .refine((v) => v === null || isSupplierColorKey(v), 'Érvénytelen szín.'),
     status: z.enum(SUPPLIER_STATUSES),
+    /** Ár figyelő: NAV bejövő számlák figyelése. */
+    priceWatch: z.boolean().default(false),
     defaultCurrency: z.enum(SUPPLIER_CURRENCIES),
     defaultTaxRateId: z
       .string()
@@ -247,6 +249,7 @@ export type SupplierFormInput = {
   notes: string
   color: string
   status: SupplierStatus
+  priceWatch: boolean
   defaultCurrency: SupplierCurrency
   defaultTaxRateId: string
   defaultPaymentMethodId: string

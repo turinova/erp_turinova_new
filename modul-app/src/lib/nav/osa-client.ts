@@ -1,3 +1,5 @@
+import { gunzipSync, inflateSync } from 'node:zlib'
+
 import {
   navPasswordHash,
   navRequestId,
@@ -10,6 +12,7 @@ import type {
   NavInboundDigest,
   NavOutboundDigest
 } from '@/lib/nav/types'
+import { resolveNavUnitOfMeasure } from '@/lib/nav/unit-of-measure'
 import {
   escapeXml,
   findAllBlocks,
@@ -223,6 +226,141 @@ export async function queryInboundDigests(
     parseInboundDigestBlock,
     (row) => `${row.invoiceNumber}::${row.batchIndex}`
   )
+}
+
+export type NavInvoiceDataLine = {
+  lineIndex: number
+  description: string | null
+  quantity: number | null
+  unitOfMeasure: string | null
+  unitPriceNet: number | null
+  lineNetHuf: number | null
+  /** Cikkszámok (OWN / EAN / OTHER) — VTSZ és más vámtarifa kódok nélkül. */
+  productCodes: string[]
+  /** VTSZ / KN / TESZOR besorolás — nem azonosít terméket. */
+  vtsz: string | null
+}
+
+/** Besorolási kódok: sok különböző termék osztozik rajtuk. */
+const CLASSIFICATION_CODE_CATEGORIES = new Set([
+  'VTSZ',
+  'SZJ',
+  'KN',
+  'TESZOR',
+  'AHK',
+  'CSK',
+  'KT',
+  'EJ'
+])
+
+function parseLineProductCodes(block: string): {
+  codes: string[]
+  vtsz: string[]
+} {
+  const codes: string[] = []
+  const vtsz: string[] = []
+  const re =
+    /<((?:[\w.-]+:)?productCode)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(block)) !== null) {
+    const inner = m[2] ?? ''
+    const cat = (
+      /<(?:[\w.-]+:)?productCodeCategory[^>]*>([^<]+)</i.exec(inner)?.[1] ?? ''
+    )
+      .trim()
+      .toUpperCase()
+    const value = (
+      /<(?:[\w.-]+:)?productCodeOwnValue[^>]*>([^<]+)</i.exec(inner)?.[1] ??
+      /<(?:[\w.-]+:)?productCodeValue[^>]*>([^<]+)</i.exec(inner)?.[1] ??
+      ''
+    ).trim()
+    if (!value) continue
+    if (CLASSIFICATION_CODE_CATEGORIES.has(cat)) vtsz.push(value)
+    else codes.push(value)
+  }
+  return { codes: [...new Set(codes)], vtsz: [...new Set(vtsz)] }
+}
+
+function decodeInvoiceDataPayload(
+  b64: string,
+  compressed: boolean
+): string {
+  const buf = Buffer.from(b64.replace(/\s/g, ''), 'base64')
+  if (!compressed) return buf.toString('utf8')
+  try {
+    return gunzipSync(buf).toString('utf8')
+  } catch {
+    return inflateSync(buf).toString('utf8')
+  }
+}
+
+/**
+ * NAV tétel cikkszámok: VTSZ/EAN → productCodeValue; Forest OWN → productCodeOwnValue.
+ * Exportált teszteléshez / Ár figyelő SKU maphez.
+ */
+export function parseInvoiceDataLines(invoiceXml: string): NavInvoiceDataLine[] {
+  const lineBlocks = findAllBlocks(invoiceXml, 'line')
+  const out: NavInvoiceDataLine[] = []
+  for (const block of lineBlocks) {
+    const lineNumber = Number(textInBlock(block, 'lineNumber') || 0)
+    if (!Number.isFinite(lineNumber) || lineNumber <= 0) continue
+    const { codes, vtsz } = parseLineProductCodes(block)
+    out.push({
+      lineIndex: lineNumber,
+      description: textInBlock(block, 'lineDescription'),
+      quantity: parseAmount(textInBlock(block, 'quantity')),
+      unitOfMeasure: resolveNavUnitOfMeasure(
+        textInBlock(block, 'unitOfMeasure'),
+        textInBlock(block, 'unitOfMeasureOwn')
+      ),
+      unitPriceNet: parseAmount(textInBlock(block, 'unitPrice')),
+      lineNetHuf: parseAmount(
+        textInBlock(block, 'lineNetAmountHUF') ||
+          textInBlock(block, 'lineNetAmount')
+      ),
+      productCodes: codes,
+      vtsz: vtsz.length ? vtsz.join(',') : null
+    })
+  }
+  return out
+}
+
+/** Teljes számla XML tételek (bejövő / kimenő). */
+export async function queryInvoiceDataLines(
+  creds: NavCredentials,
+  opts: {
+    invoiceNumber: string
+    direction: 'INBOUND' | 'OUTBOUND'
+    batchIndex?: string
+    supplierTaxNumber?: string | null
+  }
+): Promise<NavInvoiceDataLine[]> {
+  const batch =
+    opts.batchIndex && opts.batchIndex !== ''
+      ? `<batchIndex>${escapeXml(opts.batchIndex)}</batchIndex>`
+      : ''
+  const supplier =
+    opts.direction === 'INBOUND' && opts.supplierTaxNumber
+      ? `<supplierTaxNumber>${escapeXml(
+          normalizeNavTaxNumber(opts.supplierTaxNumber)
+        )}</supplierTaxNumber>`
+      : ''
+  const inner = `
+  <invoiceNumberQuery>
+    <invoiceNumber>${escapeXml(opts.invoiceNumber)}</invoiceNumber>
+    <invoiceDirection>${opts.direction}</invoiceDirection>
+    ${batch}
+    ${supplier}
+  </invoiceNumberQuery>`
+
+  const xml = await postOsa('queryInvoiceData', creds, inner)
+  const b64 = findFirstText(xml, 'invoiceData')
+  if (!b64) return []
+  const compressed =
+    (findFirstText(xml, 'compressedContentIndicator') || '').toLowerCase() ===
+    'true'
+  const invoiceXml = decodeInvoiceDataPayload(b64, compressed)
+  return parseInvoiceDataLines(invoiceXml)
 }
 
 /** Auth smoke test: 1 napos digest (ma). */

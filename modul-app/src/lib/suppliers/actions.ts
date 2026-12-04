@@ -71,6 +71,7 @@ function headerFromParsed(data: SupplierFormValues) {
     color: data.color,
     email_po_intro_html: data.emailPoIntroHtml,
     status: data.status,
+    price_watch: data.priceWatch,
     default_currency: data.defaultCurrency,
     default_tax_rate_id: data.defaultTaxRateId,
     default_payment_method_id: data.defaultPaymentMethodId,

@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 
 import { SheetMaterialForm } from '@/components/sheet-materials/sheet-material-form'
 import { getSessionUser } from '@/lib/auth/session'
+import { listMapsForSheetMaterial } from '@/lib/price-watch/queries'
 import { tenantHasBeszerzes } from '@/lib/beszerzes/entitlement'
 import {
   getSheetMaterial,
@@ -13,6 +14,7 @@ import {
 } from '@/lib/sheet-materials/queries'
 import { namedEntityTabTitle } from '@/lib/seo/tab-titles'
 import { getSheetProcurementStock } from '@/lib/stock/material-panel'
+import { listActiveSuppliersForSelect } from '@/lib/suppliers/queries'
 import { createClient } from '@/lib/supabase/server'
 
 type Params = Promise<{ id: string }>
@@ -51,14 +53,34 @@ export default async function EditTablasAnyagPage({
   const supabase = await createClient()
   if (!supabase) notFound()
 
-  const [sheet, manufacturers, taxRates, equipment, hasBeszerzes] =
-    await Promise.all([
-      getSheetMaterial(supabase, user.tenantId, id),
-      listManufacturerOptions(supabase, user.tenantId),
-      listTaxRateOptions(supabase, user.tenantId),
-      listEquipmentOptions(supabase, user.tenantId),
-      tenantHasBeszerzes(supabase, user.tenantId)
-    ])
+  const [
+    sheet,
+    manufacturers,
+    taxRates,
+    equipment,
+    hasBeszerzes,
+    supplierMaps,
+    supplierOptions,
+    watchedSuppliers
+  ] = await Promise.all([
+    getSheetMaterial(supabase, user.tenantId, id),
+    listManufacturerOptions(supabase, user.tenantId),
+    listTaxRateOptions(supabase, user.tenantId),
+    listEquipmentOptions(supabase, user.tenantId),
+    tenantHasBeszerzes(supabase, user.tenantId),
+    listMapsForSheetMaterial(supabase, user.tenantId, id).catch(() => []),
+    listActiveSuppliersForSelect(supabase, user.tenantId).catch(() => []),
+    (async () => {
+      const { data } = await supabase
+        .from('suppliers')
+        .select('id, name')
+        .eq('tenant_id', user.tenantId)
+        .eq('price_watch', true)
+        .is('deleted_at', null)
+        .order('name')
+      return data ?? []
+    })().catch(() => [] as Array<{ id: string; name: string }>)
+  ])
 
   if (!sheet) notFound()
 
@@ -75,6 +97,14 @@ export default async function EditTablasAnyagPage({
     }
   }
 
+  const mapSuppliers =
+    watchedSuppliers.length > 0
+      ? watchedSuppliers.map((s) => ({
+          id: s.id as string,
+          name: String(s.name)
+        }))
+      : supplierOptions.map((s) => ({ id: s.id, name: s.name }))
+
   return (
     <Suspense fallback={null}>
       <SheetMaterialForm
@@ -86,6 +116,8 @@ export default async function EditTablasAnyagPage({
         equipment={equipment}
         canWrite={canWrite}
         procurementStock={procurementStock}
+        supplierMaps={supplierMaps}
+        supplierOptions={mapSuppliers}
       />
     </Suspense>
   )

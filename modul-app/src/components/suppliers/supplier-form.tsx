@@ -63,6 +63,7 @@ function detailToForm(initial?: SupplierDetail | null): SupplierFormInput {
       notes: '',
       color: '',
       status: 'active',
+      priceWatch: false,
       defaultCurrency: 'HUF',
       defaultTaxRateId: '',
       defaultPaymentMethodId: '',
@@ -88,6 +89,7 @@ function detailToForm(initial?: SupplierDetail | null): SupplierFormInput {
     notes: initial.notes ?? '',
     color: initial.color ?? '',
     status: initial.status,
+    priceWatch: Boolean(initial.price_watch),
     defaultCurrency: initial.default_currency,
     defaultTaxRateId: initial.default_tax_rate_id ?? '',
     defaultPaymentMethodId: initial.default_payment_method_id ?? '',
@@ -262,6 +264,25 @@ export function SupplierForm({
               onChange={(v) => patch({ status: v as SupplierStatus })}
             />
           </FormField>
+
+          <div className="sm:col-span-2">
+            <label className="flex items-start gap-2 text-[13px] text-ink">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={form.priceWatch}
+                disabled={!canWrite}
+                onChange={(e) => patch({ priceWatch: e.target.checked })}
+              />
+              <span>
+                <span className="font-medium">Árfigyelés a számlákból</span>
+                <span className="mt-0.5 block text-hint text-ink-muted">
+                  Bejövő NAV számlák alapján javaslat a törzs beszerzési árakra
+                  (Ár figyelő).
+                </span>
+              </span>
+            </label>
+          </div>
 
           <FormField
             label="E-mail"

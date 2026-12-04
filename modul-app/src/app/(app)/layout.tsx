@@ -2,6 +2,8 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import { AppShell } from '@/components/shell/app-shell'
+import { countPriceWatchBadge } from '@/lib/price-watch/queries'
+import { AR_FIGYELO_PAGE } from '@/lib/ar-figyelo/types'
 import { getSessionUser } from '@/lib/auth/session'
 import {
   normalizeHostname,
@@ -43,8 +45,21 @@ export default async function AppLayout({
       ? await getTopbarGoogleRating(supabase, user.tenantId).catch(() => null)
       : null
 
+  const arFigyeloBadge =
+    supabase &&
+    user.tenantId &&
+    user.allowedPages.includes(AR_FIGYELO_PAGE)
+      ? await countPriceWatchBadge(supabase, user.tenantId).catch(() => 0)
+      : 0
+
   return (
-    <AppShell user={user} googleRating={googleRating}>
+    <AppShell
+      user={user}
+      googleRating={googleRating}
+      navBadges={
+        arFigyeloBadge > 0 ? { 'ar-figyelo': arFigyeloBadge } : undefined
+      }
+    >
       {children}
     </AppShell>
   )

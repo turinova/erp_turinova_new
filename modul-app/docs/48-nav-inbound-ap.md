@@ -1,7 +1,7 @@
 # 48 — NAV bejövő számla (AP inbox) — backlog ötlet
 
-**Státusz:** **P0 riport shipped** (`/penzugy/bejovo`, `nav_inbound_digests`, éves feltöltő gomb). AP inbox / match / könyvelés: **később**.  
-**Kapcsolat:** [44](44-penzugy-finance.md) Pénzügy · [24](24-beszerzes-workflow.md) Beszerzés · [26](26-beerkezesek.md) Beérkezés · [36](36-szamlazas-workflow.md) kimenő · [66](66-nav-osa-opg-lekerdezes.md)  
+**Státusz:** **P0 riport shipped** (`/penzugy/bejovo`, `nav_inbound_digests`, éves feltöltő gomb). AP inbox / match / könyvelés: **később**. Ár figyelő (sheet/linear törzsár): [67](67-ar-figyelo.md).  
+**Kapcsolat:** [44](44-penzugy-finance.md) Pénzügy · [24](24-beszerzes-workflow.md) Beszerzés · [26](26-beerkezesek.md) Beérkezés · [36](36-szamlazas-workflow.md) kimenő · [66](66-nav-osa-opg-lekerdezes.md) · [67](67-ar-figyelo.md)  
 **Offline minta:** `nav-exports/` (gitignored) — 2024–2026 INBOUND XML + `_work` audit scriptek  
 
 ---

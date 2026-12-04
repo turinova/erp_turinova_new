@@ -1,0 +1,51 @@
+# 67 — Ár figyelő (v3 / price-watch)
+
+**Státusz:** Fa-Feri + ER-FA + Forest **táblás** v1 él. Árat soha nem írunk át magunktól. AI párosítás **nincs**.  
+**Migráció:** `20261044_price_watch.sql` + `20261045_price_watch_multi_supplier.sql` (manuális).  
+**Kapcsolat:** [48](48-nav-inbound-ap.md) · [66](66-nav-osa-opg-lekerdezes.md)
+
+## Egy mondat
+
+> Figyelt beszállítók (`suppliers.price_watch`) bejövő számláiból javaslat a táblás beszerzési árra. Te döntesz.
+
+## UI (`/ar-figyelo`)
+
+Három nézet-chip (mint beszerzői listák):
+
+| Nézet | Feladat |
+|---|---|
+| **Árváltozás** | Sűrű sor + **mindig** confirm: Jelenlegi|Új beszerzés + eladási bruttó (2 oszlop), Δ chip, beszállító. Bulk: mini lista. `Árat frissítem` = beszerzés + eladás. |
+| **Párosítandó** | Kompakt: számlán (név+méret) · ár · nálunk tipp + `Biztos`/`Lehet` chip · gombok. AI nincs. |
+| **Napló** | Frissítések + `Visszavonom`. |
+
+Kézi frissítés: utolsó **~90 nap**, max 250 figyelt számla. Cron: 14 nap.
+
+## Anyaglap
+
+`/torzsadatok/.../tablas-anyagok/[id]` → **Ár figyelő párosítások** (kompakt): beszállító + kulcs + számlaszöveg; hozzáadás / csere / törlés.
+
+## Motor
+
+`lib/price-watch/`: `rules` · `read` · `convert` · `safety` · `match-tip` · `sync`  
+Cron: `nav-sync` → `runPriceWatch`.
+
+| Beszállító | Kulcs | Mit figyel |
+|---|---|---|
+| Fa-Feri | `decor_dims` | Táblás (`sheetOnly`) |
+| ER-FA | `product_code` (OWN, pl. FEGÖ/KASN) | Táblás (`sheetOnly`); FM/munkalap skip |
+| Forest | `product_code` (OWN, pl. `200…`) | Táblás (`sheetOnly`); `[T]`, munkalap, fali panel, laminát skip |
+
+## Több beszállító
+
+Egy anyagon **beszállítónként** egy `pending` élhet egyszerre.  
+Új számla ugyanattól → régi pending `superseded`. Másik beszállító pendingje **megmarad**, amíg elfogadod / elutasítod.  
+Elfogadás = „ezt a beszállítói árat teszem törzsnek” (egy `purchase_price_net`).
+
+## Adat
+
+`price_watch_rules` · `price_watch_maps` · `price_watch_lines` · `price_watch_changes` · `price_watch_log` · `price_watch_runs`  
+Megmarad: `suppliers.price_watch`, `nav_inbound_digests`.
+
+## Skálázás (később)
+
+Szálas / munkalap; szabály-varázsló UI; elfogadás után többi pending delta újraszámolás.

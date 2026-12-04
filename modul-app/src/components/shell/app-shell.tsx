@@ -14,10 +14,17 @@ import { cn } from '@/lib/utils'
 type AppShellProps = {
   user: SessionUser
   googleRating?: TopbarGoogleRating | null
+  /** Sidebar badge counts (pl. Ár figyelő). */
+  navBadges?: Partial<Record<'ar-figyelo', number>>
   children: React.ReactNode
 }
 
-export function AppShell({ user, googleRating = null, children }: AppShellProps) {
+export function AppShell({
+  user,
+  googleRating = null,
+  navBadges,
+  children
+}: AppShellProps) {
   const pathname = usePathname()
   const { collapsed, setCollapsed } = useSidebarCollapsed()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -45,6 +52,7 @@ export function AppShell({ user, googleRating = null, children }: AppShellProps)
         onCollapsedChange={setCollapsed}
         mobileOpen={mobileNavOpen}
         onMobileOpenChange={setMobileNavOpen}
+        navBadges={navBadges}
       />
       <div
         className={cn(

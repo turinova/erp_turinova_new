@@ -43,6 +43,7 @@ export const APP_PAGES: AppPageDef[] = [
   { key: '/kereso', label: 'Kereső', category: 'Pult' },
   { key: '/opti', label: 'Opti', category: 'Pult' },
   { key: '/scanner', label: 'Scanner', category: 'Pult' },
+  { key: '/ar-figyelo', label: 'Ár figyelő', category: 'Pult' },
   { key: '/pos', label: 'POS', category: 'Pult' },
   {
     key: '/pos/beallitasok',
@@ -366,6 +367,7 @@ export const PAGE_ACCESS_TEMPLATES: Record<
       '/dolgozok/tipusok',
       '/beszallitok',
       '/beszallitoi-rendelesek',
+      '/ar-figyelo',
       '/beerkezesek',
       '/keszlet/nyito',
       '/keszlet/atadasok',

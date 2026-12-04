@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { runPriceWatch } from '@/lib/price-watch/sync'
+import { PRICE_WATCH_MAX_INVOICES } from '@/lib/price-watch/types'
 import {
   chunkDateRanges,
   queryInboundDigests,
@@ -249,7 +251,12 @@ async function syncOpg(
 export async function syncTenantNav(
   supabase: SupabaseClient,
   tenantId: string,
-  opts?: { daysBack?: number; settings?: TenantNavSettings | null }
+  opts?: {
+    daysBack?: number
+    settings?: TenantNavSettings | null
+    /** Ár figyelő futásnapló: reggeli időzített vagy kézi. */
+    source?: 'cron' | 'manual'
+  }
 ): Promise<SyncResult> {
   const settings = opts?.settings ?? (await getNavSettings(supabase, tenantId))
   if (!settings) {
@@ -302,10 +309,24 @@ export async function syncTenantNav(
         to
       )
       inboundUpserted = inn.upserted
+      const pw = await runPriceWatch(supabase, tenantId, creds, {
+        source: opts?.source ?? 'manual',
+        daysBack,
+        maxInvoices: PRICE_WATCH_MAX_INVOICES
+      })
+      if (pw.lines > 0) {
+        console.info(
+          `[price-watch] invoices=${pw.invoices} lines=${pw.lines} pending=${pw.newPending} unknown=${pw.newUnknown} suspect=${pw.newSuspect}`
+        )
+      }
+      if (!pw.ok && pw.error) {
+        console.warn('[price-watch]', pw.error)
+        errors.push(pw.error)
+      }
       await setNavSyncMeta(supabase, tenantId, {
         last_osa_sync_at: new Date().toISOString(),
-        last_error: null,
-        last_error_at: null
+        last_error: errors.length ? errors.join(' · ') : null,
+        last_error_at: errors.length ? new Date().toISOString() : null
       })
     } catch (err) {
       const message =
@@ -595,7 +616,8 @@ export async function syncAllTenantsNav(
     if (!credentialsFromSettings(settings)) continue
     const result = await syncTenantNav(admin, settings.tenant_id, {
       settings,
-      daysBack: 14
+      daysBack: 14,
+      source: 'cron'
     })
     if (result.ok) ok += 1
     else fail += 1
