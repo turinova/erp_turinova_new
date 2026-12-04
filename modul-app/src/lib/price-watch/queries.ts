@@ -23,6 +23,11 @@ export type ChangeRow = {
   lineDescription: string | null
   /** Ft/tábla a számlán (ha ismert). */
   invoiceUnitPrice: number | null
+  lineQty: number | null
+  lineKey: string | null
+  lengthMm: number | null
+  widthMm: number | null
+  thicknessMm: number | null
   pricePerUnit: number
   priceUnit: PriceUnit
   basePrice: number | null
@@ -165,7 +170,9 @@ export async function listPriceChanges(
     lineIds.length
       ? supabase
           .from('price_watch_lines')
-          .select('id, description, unit_price_huf')
+          .select(
+            'id, description, unit_price_huf, qty, key, length_mm, width_mm, thickness_mm'
+          )
           .eq('tenant_id', tenantId)
           .in('id', lineIds)
       : Promise.resolve({ data: [] as Array<Record<string, unknown>> })
@@ -200,7 +207,12 @@ export async function listPriceChanges(
       l.id as string,
       {
         description: (l.description as string) ?? null,
-        unitPrice: l.unit_price_huf == null ? null : Number(l.unit_price_huf)
+        unitPrice: l.unit_price_huf == null ? null : Number(l.unit_price_huf),
+        qty: l.qty == null ? null : Number(l.qty),
+        key: (l.key as string) ?? null,
+        lengthMm: l.length_mm == null ? null : Number(l.length_mm),
+        widthMm: l.width_mm == null ? null : Number(l.width_mm),
+        thicknessMm: l.thickness_mm == null ? null : Number(l.thickness_mm)
       }
     ])
   )
@@ -221,6 +233,11 @@ export async function listPriceChanges(
         invoiceDate: (r.invoice_date as string) ?? null,
         lineDescription: l?.description ?? null,
         invoiceUnitPrice: l?.unitPrice ?? null,
+        lineQty: l?.qty ?? null,
+        lineKey: l?.key ?? null,
+        lengthMm: l?.lengthMm ?? null,
+        widthMm: l?.widthMm ?? null,
+        thicknessMm: l?.thicknessMm ?? null,
         pricePerUnit: Number(r.price_per_unit),
         priceUnit: (r.price_unit as PriceUnit) || 'ft_m2',
         basePrice: r.base_price == null ? null : Number(r.base_price),

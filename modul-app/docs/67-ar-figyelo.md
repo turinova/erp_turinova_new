@@ -14,7 +14,7 @@ Három nézet-chip (mint beszerzői listák):
 
 | Nézet | Feladat |
 |---|---|
-| **Árváltozás** | Anyag szerint csoportosítva (több beszállító = több sor). Enyhe piros/zöld sorháttér; Δ = `↑ +%` / `↓ −%`. Gombok: `Marad a törzsár` / `Új ár beállítása`. |
+| **Árváltozás** | Soron: `3 050 Ft/m² nettó`. Fejléc: beállított árrés × + eladás bruttó. Confirm: két blokk (Beszerzés · Ft/m² nettó, Eladás · Ft/m² bruttó + ×), alatta egy sor: `×1,47 ha az eladás marad`. Legolcsóbb + számla dialóg. Gombok: `Marad` / `Új ár`. |
 | **Párosítandó** | Kompakt: számlán (név+méret) · ár · nálunk tipp + `Biztos`/`Lehet` chip · gombok. AI nincs. |
 | **Napló** | Frissítések + `Visszavonom`. |
 

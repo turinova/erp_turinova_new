@@ -16,6 +16,8 @@ export type SheetMaterialListItem = {
   manufacturer_name: string
   tax_rate_percent: number
   updated_at: string
+  /** Van aktív (nem ignored) price_watch párosítás. */
+  priceWatched: boolean
 }
 
 export type SheetMaterialDetail = {
@@ -122,7 +124,8 @@ function mapListRow(row: {
     tax_rate_id: row.tax_rate_id,
     manufacturer_name: manufacturer?.name ?? '—',
     tax_rate_percent: Number(tax?.rate_percent ?? 0),
-    updated_at: row.updated_at
+    updated_at: row.updated_at,
+    priceWatched: false
   }
 }
 
@@ -166,10 +169,36 @@ export async function listSheetMaterials(
     throw new Error('Nem sikerült betölteni a táblás anyagokat.')
   }
 
+  const rows = (data ?? []).map((row) =>
+    mapListRow(row as Parameters<typeof mapListRow>[0])
+  )
+
+  if (rows.length > 0) {
+    const ids = rows.map((r) => r.id)
+    const { data: maps, error: mapErr } = await supabase
+      .from('price_watch_maps')
+      .select('material_id')
+      .eq('tenant_id', params.tenantId)
+      .eq('kind', 'sheet')
+      .eq('ignored', false)
+      .in('material_id', ids)
+
+    if (mapErr) {
+      console.error('listSheetMaterials price_watch_maps', mapErr.message)
+    } else {
+      const watched = new Set(
+        (maps ?? [])
+          .map((m) => m.material_id as string | null)
+          .filter((id): id is string => Boolean(id))
+      )
+      for (const row of rows) {
+        row.priceWatched = watched.has(row.id)
+      }
+    }
+  }
+
   return {
-    rows: (data ?? []).map((row) =>
-      mapListRow(row as Parameters<typeof mapListRow>[0])
-    ),
+    rows,
     total: count ?? 0,
     page,
     limit

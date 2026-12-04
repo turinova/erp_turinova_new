@@ -14,13 +14,18 @@ import { toast } from 'sonner'
 
 import { MapSheetDialog } from '@/components/price-watch/map-sheet-dialog'
 import {
+  fmtAmount,
   fmtDate,
+  fmtNetM2,
   fmtDateTime,
   fmtFt,
   fmtGrossFromNet,
+  fmtMargin,
   fmtMatchKey,
   fmtPct,
   fmtPrice,
+  impliedMarginFactor,
+  marginChipTone,
   projectedSellGross
 } from '@/components/price-watch/format'
 import { PageHeader } from '@/components/patterns/page-header'
@@ -44,6 +49,7 @@ import type {
   PriceWatchTab,
   UnmappedRow
 } from '@/lib/price-watch/queries'
+import { grossFromNet } from '@/lib/sheet-materials/parse'
 import { cn } from '@/lib/utils'
 
 type WatchedSupplier = { id: string; name: string }
@@ -79,10 +85,12 @@ export function PriceWatchClient(props: Props) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [mapLineId, setMapLineId] = useState<string | null>(null)
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null)
+  const [invoiceRow, setInvoiceRow] = useState<ChangeRow | null>(null)
 
   useEffect(() => {
     setSelected(new Set())
     setConfirmIds(null)
+    setInvoiceRow(null)
   }, [tab, page])
 
   function push(next: { tab?: PriceWatchTab; page?: number }) {
@@ -224,6 +232,7 @@ export function PriceWatchClient(props: Props) {
           }
           onAccept={(row) => setConfirmIds([row.id])}
           onDismiss={(id) => run(() => dismissPriceChangeAction(id))}
+          onOpenInvoice={(row) => setInvoiceRow(row)}
         />
       ) : null}
 
@@ -300,6 +309,13 @@ export function PriceWatchClient(props: Props) {
         />
       ) : null}
 
+      {invoiceRow ? (
+        <InvoiceEvidenceDialog
+          row={invoiceRow}
+          onClose={() => setInvoiceRow(null)}
+        />
+      ) : null}
+
       {hasSelection && tab === 'changes' ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border-strong bg-canvas/95 px-4 py-2.5 backdrop-blur md:left-[var(--sidebar-width)]">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
@@ -330,14 +346,14 @@ export function PriceWatchClient(props: Props) {
                   )
                 }
               >
-                Marad a törzsár ({selectedRows.length})
+                Marad ({selectedRows.length})
               </Button>
               <Button
                 size="sm"
                 disabled={pending}
                 onClick={() => setConfirmIds(selectedRows.map((r) => r.id))}
               >
-                Új ár beállítása ({selectedRows.length})
+                Új ár ({selectedRows.length})
               </Button>
             </div>
           </div>
@@ -435,6 +451,15 @@ function groupChangesByMaterial(rows: ChangeRow[]): ChangeGroup[] {
   return groups
 }
 
+function cheapestIdInGroup(rows: ChangeRow[]): string | null {
+  if (rows.length < 2) return null
+  let best = rows[0]!
+  for (const r of rows) {
+    if (r.pricePerUnit < best.pricePerUnit) best = r
+  }
+  return best.id
+}
+
 function ChangesTable({
   rows,
   pending,
@@ -444,7 +469,8 @@ function ChangesTable({
   onToggleAll,
   onToggle,
   onAccept,
-  onDismiss
+  onDismiss,
+  onOpenInvoice
 }: {
   rows: ChangeRow[]
   pending: boolean
@@ -455,6 +481,7 @@ function ChangesTable({
   onToggle: (id: string) => void
   onAccept: (row: ChangeRow) => void
   onDismiss: (id: string) => void
+  onOpenInvoice: (row: ChangeRow) => void
 }) {
   if (rows.length === 0) {
     return <Empty>Nincs árváltozás.</Empty>
@@ -464,7 +491,7 @@ function ChangesTable({
 
   return (
     <div className="overflow-x-auto rounded-md border border-border bg-surface">
-      <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
+      <table className="w-full min-w-[1080px] border-collapse text-left text-[13px]">
         <thead>
           <tr className="border-b border-border bg-subtle/40 text-ink-secondary">
             <th className="w-9 px-2 py-1.5">
@@ -481,13 +508,11 @@ function ChangesTable({
             </th>
             <th className="px-3 py-1.5 font-medium">Beszállító / számla</th>
             <th className="whitespace-nowrap px-3 py-1.5 text-right font-medium">
-              Jelenlegi&nbsp;Ft/m²
+              Beszerzés most
             </th>
-            <th className="whitespace-nowrap px-3 py-1.5 font-medium">
-              Változás
-            </th>
+            <th className="whitespace-nowrap px-3 py-1.5 font-medium">Δ</th>
             <th className="whitespace-nowrap px-3 py-1.5 text-right font-medium">
-              Új&nbsp;Ft/m²
+              Számlán
             </th>
             <th className="px-3 py-1.5">
               <span className="sr-only">Műveletek</span>
@@ -495,92 +520,117 @@ function ChangesTable({
           </tr>
         </thead>
         <tbody>
-          {groups.map((group) => (
-            <Fragment key={group.materialId}>
-              <tr className="border-b border-border bg-subtle/50">
-                <td colSpan={6} className="px-3 py-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/torzsadatok/alapanyagok/tablas-anyagok/${group.materialId}`}
-                      className="font-medium text-ink hover:underline"
-                    >
-                      {group.materialName}
-                    </Link>
-                    {group.rows.length > 1 ? (
-                      <span className="text-hint text-ink-muted">
-                        {group.rows.length} ajánlat
+          {groups.map((group) => {
+            const head = group.rows[0]!
+            const cheapestId = cheapestIdInGroup(group.rows)
+            return (
+              <Fragment key={group.materialId}>
+                <tr className="border-b border-border bg-subtle/50">
+                  <td colSpan={6} className="px-3 py-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/torzsadatok/alapanyagok/tablas-anyagok/${group.materialId}`}
+                        className="font-medium text-ink hover:underline"
+                      >
+                        {group.materialName}
+                      </Link>
+                      <span className="tabular-nums text-hint text-ink-muted">
+                        beállított árrés {fmtMargin(head.marginFactor)}
                       </span>
-                    ) : null}
-                  </div>
-                </td>
-              </tr>
-              {group.rows.map((row) => {
-                const base = row.currentPurchase ?? row.basePrice
-                return (
-                  <tr
-                    key={row.id}
-                    className={cn(
-                      'border-b border-border border-l-[3px] last:border-b-0',
-                      changeRowTint(row, selected.has(row.id))
-                    )}
-                  >
-                    <td className="px-2 py-1.5 align-middle">
-                      <input
-                        type="checkbox"
-                        className="size-3.5"
-                        checked={selected.has(row.id)}
-                        aria-label={`${row.supplierName} kijelölése`}
-                        onChange={() => onToggle(row.id)}
-                      />
-                    </td>
-                    <td className="px-3 py-1.5 align-middle">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-ink">
-                          {row.supplierName}
+                      {head.currentSell != null ? (
+                        <span className="tabular-nums text-hint text-ink-muted">
+                          eladás {fmtGrossFromNet(head.currentSell, head.vatPercent)}
                         </span>
-                        {row.status === 'suspect' ? (
-                          <StatusBadge tone="danger" variant="solid">
-                            Ellenőrizd
-                          </StatusBadge>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 whitespace-nowrap tabular-nums text-hint text-ink-muted">
-                        {fmtDate(row.invoiceDate)} · {row.invoiceNumber}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums text-ink">
-                      {fmtPrice(base, 'ft_m2')}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 align-middle">
-                      <DeltaChip deltaPct={row.deltaPct} />
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
-                      {fmtPrice(row.pricePerUnit, row.priceUnit)}
-                    </td>
-                    <td className="px-3 py-1.5 align-middle">
-                      <div className="flex justify-end gap-1 whitespace-nowrap">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={pending}
-                          onClick={() => onDismiss(row.id)}
-                        >
-                          Marad a törzsár
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={pending}
-                          onClick={() => onAccept(row)}
-                        >
-                          Új ár beállítása
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </Fragment>
-          ))}
+                      ) : null}
+                      {group.rows.length > 1 ? (
+                        <span className="text-hint text-ink-muted">
+                          {group.rows.length} ajánlat
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+                {group.rows.map((row) => {
+                  const base = row.currentPurchase ?? row.basePrice
+                  const isCheapest = cheapestId != null && row.id === cheapestId
+                  return (
+                    <tr
+                      key={row.id}
+                      className={cn(
+                        'border-b border-border border-l-[3px] last:border-b-0',
+                        changeRowTint(row, selected.has(row.id))
+                      )}
+                    >
+                      <td className="px-2 py-1.5 align-middle">
+                        <input
+                          type="checkbox"
+                          className="size-3.5"
+                          checked={selected.has(row.id)}
+                          aria-label={`${row.supplierName} kijelölése`}
+                          onChange={() => onToggle(row.id)}
+                        />
+                      </td>
+                      <td className="px-3 py-1.5 align-middle">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-ink">
+                            {row.supplierName}
+                          </span>
+                          <span className="whitespace-nowrap tabular-nums text-hint text-ink-muted">
+                            {fmtDate(row.invoiceDate)} ·{' '}
+                            <button
+                              type="button"
+                              className="font-medium text-ink underline-offset-2 hover:underline"
+                              onClick={() => onOpenInvoice(row)}
+                            >
+                              {row.invoiceNumber}
+                            </button>
+                          </span>
+                          {isCheapest ? (
+                            <StatusBadge tone="success" variant="outline">
+                              Legolcsóbb
+                            </StatusBadge>
+                          ) : null}
+                          {row.status === 'suspect' ? (
+                            <StatusBadge tone="danger" variant="solid">
+                              Ellenőrizd
+                            </StatusBadge>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums text-ink">
+                        {fmtNetM2(base)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-1.5 align-middle">
+                        <DeltaChip deltaPct={row.deltaPct} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
+                        {fmtNetM2(row.pricePerUnit)}
+                      </td>
+                      <td className="px-3 py-1.5 align-middle">
+                        <div className="flex justify-end gap-1 whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={pending}
+                            onClick={() => onDismiss(row.id)}
+                          >
+                            Marad
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={pending}
+                            onClick={() => onAccept(row)}
+                          >
+                            Új ár
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </Fragment>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -819,52 +869,31 @@ function Empty({ children }: { children: React.ReactNode }) {
   )
 }
 
-function PriceCompareBlock({
-  title,
-  currentLabel,
-  currentValue,
-  nextLabel,
-  nextValue,
-  chip,
-  hint,
-  danger
+function ConfirmPair({
+  label,
+  from,
+  to,
+  aside
 }: {
-  title: string
-  currentLabel: string
-  currentValue: string
-  nextLabel: string
-  nextValue: string | null
-  chip?: React.ReactNode
-  hint?: string | null
-  danger?: string | null
+  label: string
+  from: string
+  to: string
+  aside?: React.ReactNode
 }) {
   return (
-    <div className="rounded-md border border-border bg-subtle/40 px-3 py-2.5">
-      <div className="mb-2 text-[12.5px] font-semibold text-ink">{title}</div>
-      {danger ? (
-        <p className="text-[13px] text-danger-ink">{danger}</p>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <div className="text-hint text-ink-muted">{currentLabel}</div>
-              <div className="mt-0.5 whitespace-nowrap tabular-nums text-[15px] text-ink-secondary">
-                {currentValue}
-              </div>
-            </div>
-            <div className="min-w-0">
-              <div className="text-hint text-ink-muted">{nextLabel}</div>
-              <div className="mt-0.5 whitespace-nowrap tabular-nums text-[15px] font-semibold text-ink">
-                {nextValue}
-              </div>
-            </div>
-          </div>
-          {chip ? <div className="mt-2">{chip}</div> : null}
-          {hint ? (
-            <p className="mt-1.5 text-hint text-ink-muted">{hint}</p>
-          ) : null}
-        </>
-      )}
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[12.5px] text-ink-muted">{label}</span>
+        {aside}
+      </div>
+      <div className="mt-0.5 whitespace-nowrap text-[15px] tabular-nums">
+        <span className="text-ink-secondary">{from}</span>
+        <span className="text-ink-muted" aria-hidden>
+          {' '}
+          →{' '}
+        </span>
+        <span className="font-semibold text-ink">{to}</span>
+      </div>
     </div>
   )
 }
@@ -905,106 +934,102 @@ function ConfirmDialog({
       single.vatPercent
     )
     const noMargin = single.marginFactor == null || single.marginFactor <= 0
+    const implied = impliedMarginFactor(
+      single.currentSell,
+      single.pricePerUnit
+    )
+    const weaker = marginChipTone(single.marginFactor, implied) === 'up'
+    const curGross =
+      single.currentSell == null
+        ? null
+        : grossFromNet(single.currentSell, single.vatPercent)
     body = (
-      <div className="space-y-2.5">
-        <div>
-          <p className="text-[13px] font-medium text-ink">{single.materialName}</p>
-          <p className="text-hint text-ink-muted">
-            {single.supplierName} · {fmtDate(single.invoiceDate)} ·{' '}
-            {single.invoiceNumber}
-          </p>
+      <div className="divide-y divide-border rounded-md border border-border bg-subtle px-3">
+        <div className="py-2.5">
+          <ConfirmPair
+            label="Beszerzés · Ft/m² nettó"
+            from={fmtAmount(base)}
+            to={fmtAmount(single.pricePerUnit)}
+            aside={<DeltaChip deltaPct={single.deltaPct} />}
+          />
         </div>
-        <PriceCompareBlock
-          title="Beszerzési nettó / m²"
-          currentLabel="Jelenlegi"
-          currentValue={fmtPrice(base, 'ft_m2')}
-          nextLabel="Új"
-          nextValue={fmtPrice(single.pricePerUnit, single.priceUnit)}
-          chip={<DeltaChip deltaPct={single.deltaPct} />}
-        />
-        <PriceCompareBlock
-          title="Eladási bruttó / m²"
-          currentLabel="Jelenlegi"
-          currentValue={fmtGrossFromNet(single.currentSell, single.vatPercent)}
-          nextLabel="Új"
-          nextValue={
-            newGross != null
-              ? `${newGross.toLocaleString('hu-HU')} Ft/m² br.`
-              : null
-          }
-          hint={
-            noMargin
-              ? null
-              : `Árrés szorzó: ${single.marginFactor} · ÁFA ${single.vatPercent}%`
-          }
-          danger={
-            noMargin
-              ? 'Nincs árrés szorzó — állítsd be az anyaglapon, aztán frissítsd újra.'
-              : null
-          }
-        />
-        <p className="text-hint text-ink-muted">
-          Ezt a {single.supplierName} árat tesszük törzsnek. A Naplóban
-          visszavonhatod.
-        </p>
+        <div className="py-2.5">
+          {noMargin ? (
+            <p className="text-[13px] text-danger-ink">
+              Nincs árrés — az anyaglapon.
+            </p>
+          ) : (
+            <>
+              <ConfirmPair
+                label="Eladás · Ft/m² bruttó"
+                from={fmtAmount(curGross)}
+                to={fmtAmount(newGross)}
+                aside={
+                  <span className="tabular-nums text-[13px] font-semibold text-ink">
+                    {fmtMargin(single.marginFactor)}
+                  </span>
+                }
+              />
+              {implied != null ? (
+                <p className="mt-1.5 text-hint text-ink-muted">
+                  <span
+                    className={cn(
+                      'tabular-nums font-semibold',
+                      weaker ? 'text-danger-ink' : 'text-ink'
+                    )}
+                  >
+                    {fmtMargin(implied)}
+                  </span>{' '}
+                  ha az eladás marad
+                </p>
+              ) : null}
+            </>
+          )}
+        </div>
       </div>
     )
   } else {
     body = (
-      <div className="space-y-2.5">
-        <p className="text-[13px] text-ink-secondary">
-          Mindegyiknél a kiválasztott beszállítói ár lesz a törzsár; az eladási
-          bruttó az árrés szorzóval újraszámolódik.
-        </p>
-        <div className="max-h-48 overflow-y-auto rounded-md border border-border">
-          <table className="w-full border-collapse text-left text-[13px]">
-            <thead>
-              <tr className="sticky top-0 border-b border-border bg-subtle text-ink-secondary">
-                <th className="px-2.5 py-1.5 font-medium">Termék</th>
-                <th className="px-2.5 py-1.5 font-medium">Változás</th>
-                <th className="whitespace-nowrap px-2.5 py-1.5 text-right font-medium">
-                  Új&nbsp;Ft/m²
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const ok = r.marginFactor != null && r.marginFactor > 0
-                return (
-                  <tr
-                    key={r.id}
-                    className={cn(
-                      'border-b border-border last:border-0',
-                      !ok && 'bg-danger-soft/20'
-                    )}
-                  >
-                    <td className="px-2.5 py-1.5 align-middle">
-                      <span className="font-medium text-ink">{r.materialName}</span>
-                      {!ok ? (
-                        <span className="ml-1.5 text-hint text-danger-ink">
-                          nincs árrés
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="whitespace-nowrap px-2.5 py-1.5 align-middle">
-                      <DeltaChip deltaPct={r.deltaPct} />
-                    </td>
-                    <td className="whitespace-nowrap px-2.5 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
-                      {fmtPrice(r.pricePerUnit, r.priceUnit)}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-        {missingMargin > 0 ? (
-          <p className="text-[13px] text-danger-ink">
-            {missingMargin} anyagnál nincs árrés szorzó — {missingMargin === 1 ? 'az' : 'azok'}{' '}
-            kimarad{missingMargin === 1 ? '' : 'nak'}.
-          </p>
-        ) : null}
-        <p className="text-hint text-ink-muted">A Naplóban visszavonhatod.</p>
+      <div className="max-h-48 overflow-y-auto rounded-md border border-border">
+        <table className="w-full border-collapse text-left text-[13px]">
+          <thead>
+            <tr className="sticky top-0 border-b border-border bg-subtle text-ink-secondary">
+              <th className="px-2.5 py-1.5 font-medium">Termék</th>
+              <th className="px-2.5 py-1.5 font-medium">Δ</th>
+              <th className="px-2.5 py-1.5 font-medium">×</th>
+              <th className="whitespace-nowrap px-2.5 py-1.5 text-right font-medium">
+                Ft/m² nettó
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const ok = r.marginFactor != null && r.marginFactor > 0
+              return (
+                <tr
+                  key={r.id}
+                  className={cn(
+                    'border-b border-border last:border-0',
+                    !ok && 'bg-danger-soft/20'
+                  )}
+                >
+                  <td className="px-2.5 py-1.5 align-middle font-medium text-ink">
+                    {r.materialName}
+                  </td>
+                  <td className="whitespace-nowrap px-2.5 py-1.5 align-middle">
+                    <DeltaChip deltaPct={r.deltaPct} />
+                  </td>
+                  <td className="whitespace-nowrap px-2.5 py-1.5 align-middle tabular-nums text-ink">
+                    {ok ? fmtMargin(r.marginFactor) : '—'}
+                  </td>
+                  <td className="whitespace-nowrap px-2.5 py-1.5 text-right align-middle tabular-nums font-semibold text-ink">
+                    {fmtAmount(r.pricePerUnit)}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     )
   }
@@ -1016,14 +1041,20 @@ function ConfirmDialog({
       aria-modal="true"
       aria-labelledby="pw-confirm-title"
     >
-      <div className="w-full max-w-lg space-y-3 rounded-md border border-border bg-surface p-4 shadow-elev3">
-        <h2 id="pw-confirm-title" className="text-[15px] font-semibold text-ink">
-          {count === 1
-            ? 'Beszerzési ár frissítése'
-            : `${count} anyag árának frissítése`}
-        </h2>
-        {body}
-        <div className="flex justify-end gap-2 pt-1">
+      <div className="w-full max-w-md overflow-hidden rounded-md border border-border bg-surface shadow-elev3">
+        <div className="px-4 pb-3 pt-4">
+          <h2 id="pw-confirm-title" className="text-[15px] font-semibold text-ink">
+            {single ? single.materialName : `${count} anyag`}
+          </h2>
+          {single ? (
+            <p className="mt-0.5 text-hint text-ink-muted">
+              {single.supplierName} · {fmtDate(single.invoiceDate)} ·{' '}
+              {single.invoiceNumber}
+            </p>
+          ) : null}
+        </div>
+        <div className="px-4 pb-4">{body}</div>
+        <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
           <Button
             variant="secondary"
             size="sm"
@@ -1039,8 +1070,125 @@ function ConfirmDialog({
             onClick={onConfirm}
           >
             {count === 1 || missingMargin === 0
-              ? 'Új ár beállítása'
-              : `Új ár beállítása (${applyable})`}
+              ? 'Új ár'
+              : `Új ár (${applyable})`}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function bejovoMonthHref(invoiceDate: string | null): string | null {
+  if (!invoiceDate || invoiceDate.length < 7) return null
+  const y = invoiceDate.slice(0, 4)
+  const m = Number(invoiceDate.slice(5, 7))
+  if (!y || !Number.isFinite(m) || m < 1 || m > 12) return null
+  return `/penzugy/bejovo?year=${y}&month=${m}`
+}
+
+function InvoiceEvidenceDialog({
+  row,
+  onClose
+}: {
+  row: ChangeRow
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const dims = fmtDimsMm(row.lengthMm, row.widthMm, row.thicknessMm)
+  const monthHref = bejovoMonthHref(row.invoiceDate)
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pw-invoice-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md space-y-3 rounded-md border border-border bg-surface p-4 shadow-elev3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="pw-invoice-title" className="text-[15px] font-semibold text-ink">
+          Számla tétel
+        </h2>
+        <dl className="space-y-2 text-[13px]">
+          <div className="flex justify-between gap-3">
+            <dt className="text-ink-muted">Beszállító</dt>
+            <dd className="text-right font-medium text-ink">{row.supplierName}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-ink-muted">Számla</dt>
+            <dd className="text-right tabular-nums text-ink">
+              {fmtDate(row.invoiceDate)} · {row.invoiceNumber}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-ink-muted">Anyag</dt>
+            <dd className="text-right text-ink">{row.materialName}</dd>
+          </div>
+          {row.lineDescription ? (
+            <div className="flex justify-between gap-3">
+              <dt className="shrink-0 text-ink-muted">Számlán</dt>
+              <dd className="text-right text-ink">{row.lineDescription}</dd>
+            </div>
+          ) : null}
+          {dims ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink-muted">Méret</dt>
+              <dd className="text-right tabular-nums text-ink">{dims} mm</dd>
+            </div>
+          ) : null}
+          {row.lineKey ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink-muted">Kulcs</dt>
+              <dd className="text-right text-ink">{fmtMatchKey(row.lineKey)}</dd>
+            </div>
+          ) : null}
+          {row.lineQty != null ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink-muted">Mennyiség</dt>
+              <dd className="text-right tabular-nums text-ink">
+                {fmtAmount(row.lineQty)}
+              </dd>
+            </div>
+          ) : null}
+          <div className="flex justify-between gap-3">
+            <dt className="text-ink-muted">Ár / tábla</dt>
+            <dd className="text-right tabular-nums font-medium text-ink">
+              {row.invoiceUnitPrice != null
+                ? `${fmtFt(row.invoiceUnitPrice)} nettó`
+                : '—'}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-ink-muted">Számolt beszerzés</dt>
+            <dd className="text-right tabular-nums font-semibold text-ink">
+              {fmtNetM2(row.pricePerUnit)}
+            </dd>
+          </div>
+        </dl>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          {monthHref ? (
+            <Link
+              href={monthHref}
+              className="text-[13px] font-medium text-ink underline-offset-2 hover:underline"
+            >
+              Bejövő hó
+            </Link>
+          ) : (
+            <span />
+          )}
+          <Button variant="secondary" size="sm" autoFocus onClick={onClose}>
+            Bezárás
           </Button>
         </div>
       </div>

@@ -33,6 +33,64 @@ export function fmtPct(n: number): string {
   return `${sign}${Math.abs(n).toLocaleString('hu-HU', { maximumFractionDigits: 1 })}%`
 }
 
+export function fmtMargin(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n) || n <= 0) return '—'
+  return `×${n.toLocaleString('hu-HU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`
+}
+
+/** Mai eladás ÷ új beszerzés → milyen árrés jönne ki. */
+export function impliedMarginFactor(
+  sellNet: number | null | undefined,
+  newPurchaseNet: number
+): number | null {
+  if (sellNet == null || !Number.isFinite(sellNet) || sellNet <= 0) return null
+  if (!Number.isFinite(newPurchaseNet) || newPurchaseNet <= 0) return null
+  return sellNet / newPurchaseNet
+}
+
+/**
+ * Arrow/chip: up = danger, down = success.
+ * Gyengébb implied árrés → danger (`up`).
+ */
+export function marginChipTone(
+  setFactor: number | null | undefined,
+  implied: number | null | undefined,
+  eps = 0.02
+): 'up' | 'down' | 'same' | 'none' {
+  if (
+    setFactor == null ||
+    implied == null ||
+    !Number.isFinite(setFactor) ||
+    !Number.isFinite(implied)
+  ) {
+    return 'none'
+  }
+  const d = implied - setFactor
+  if (Math.abs(d) <= eps) return 'same'
+  // implied alacsonyabb = rosszabb → danger
+  return d < 0 ? 'up' : 'down'
+}
+
+export function fmtAmount(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '—'
+  return Math.round(n).toLocaleString('hu-HU').replace(/ /g, '\u00a0')
+}
+
+/** Beszerzés a cellában: `3 050 Ft/m² nettó`. */
+export function fmtNetM2(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '—'
+  return `${fmtAmount(n)}\u00a0Ft/m²\u00a0nettó`
+}
+
+/** Eladás a cellában: `4 820 Ft/m² bruttó`. */
+export function fmtGrossM2(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '—'
+  return `${fmtAmount(n)}\u00a0Ft/m²\u00a0bruttó`
+}
+
 /** Kulcs: `dekor|2800x2070x18` → emberibb szöveg. */
 export function fmtMatchKey(key: string): string {
   const [decor, dims] = key.split('|')
@@ -45,7 +103,7 @@ export function fmtGrossFromNet(
   vatPercent: number
 ): string {
   if (net == null) return '—'
-  return `${grossFromNet(net, vatPercent).toLocaleString('hu-HU')} Ft/m² br.`
+  return fmtGrossM2(grossFromNet(net, vatPercent))
 }
 
 /** Új eladási bruttó: új beszerzés × szorzó + ÁFA. */

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useMemo, useRef, useState, useTransition } from 'react'
-import { Download, Layers, Plus, Search, Upload } from 'lucide-react'
+import { Download, Eye, Layers, Plus, Search, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { ListMaterialThumb } from '@/components/materials/list-material-thumb'
@@ -421,12 +421,21 @@ export function SheetMaterialsListClient({
                       {formatMoneyFt(gross)}
                     </DataTableCell>
                     <DataTableCell>
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         <StatusBadge tone={row.active ? 'active' : 'neutral'}>
                           {row.active ? 'Aktív' : 'Inaktív'}
                         </StatusBadge>
                         {row.on_stock ? (
                           <StatusBadge tone="success">Raktáron</StatusBadge>
+                        ) : null}
+                        {row.priceWatched ? (
+                          <span
+                            className="inline-flex size-6 items-center justify-center rounded bg-success-soft text-success-ink"
+                            title="Ár figyelő párosítva"
+                            aria-label="Ár figyelő párosítva"
+                          >
+                            <Eye className="size-3.5" strokeWidth={2.25} aria-hidden />
+                          </span>
                         ) : null}
                       </div>
                     </DataTableCell>
