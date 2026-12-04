@@ -187,7 +187,7 @@ Operatív kép: napi számla-digest + a zárás utáni nyugta. Könyvelői zár�
 | Route / darab | Szerep |
 |---|---|
 | `/beallitasok/nav` | Technikai user + kimenő/bejövő éves feltöltés + Frissítés most (14 nap) |
-| `/penzugy/forgalom` | Éves havi sáv → hónap; charcoal; OSA outbound + OPG; napi tábla: **nyugta db · számla db · készpénz (OPG+CASH) · kártya (OPG+CARD) · medián kosár · napi árbevétel**; trend default = napi árbevétel; hét napja = átlag napi árbevétel; heatmap OPG óra **8–17** BP; `payment_method` XML enrichment |
+| `/penzugy/forgalom` | Éves havi sáv → hónap; charcoal; OSA outbound + OPG; napi tábla: **nyugta db · számla db · készpénz (OPG+CASH) · kártya (OPG+CARD) · medián kosár · napi árbevétel**; trend default = napi árbevétel; hét napja = átlag napi árbevétel; `payment_method` XML enrichment |
 | `/penzugy/bejovo` | Bejövő digest riport (év/hó, top beszállító) — **nincs** AP művelet |
 | `lib/nav/*` | OSA/OPG kliens, sync, queries |
 | Cron | `GET /api/cron/nav-sync` · Bearer `CRON_SECRET` · vercel ~05:00 UTC · outbound+inbound 14 nap |

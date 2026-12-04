@@ -3,7 +3,6 @@ import Link from 'next/link'
 import { AlertTriangle } from 'lucide-react'
 
 import { ForgalomBoltDrivers } from '@/components/finance/forgalom-bolt-drivers'
-import { ForgalomHourHeatmap } from '@/components/finance/forgalom-hour-heatmap'
 import { ForgalomMetricStrip } from '@/components/finance/forgalom-metric-strip'
 import { ForgalomMonthStepper } from '@/components/finance/forgalom-month-stepper'
 import { ForgalomToolbar } from '@/components/finance/forgalom-toolbar'
@@ -23,7 +22,6 @@ import { PageHeaderWithNav as PageHeader } from '@/components/patterns/page-head
 import { getSessionUser } from '@/lib/auth/session'
 import {
   buildBoltDrivers,
-  buildHourHeatmap,
   buildSeasonMonths,
   buildWeekdayProfile,
   findStrongestDay
@@ -38,8 +36,7 @@ import {
 } from '@/lib/nav/forgalom-range'
 import {
   FORGALOM_PAGE_SIZE,
-  getForgalomSummary,
-  listOpgReceiptsForHeatmap
+  getForgalomSummary
 } from '@/lib/nav/queries'
 import { getNavSettings, hasNavCredentials } from '@/lib/nav/settings'
 import { formatMoneyFt } from '@/lib/sales/parse'
@@ -120,7 +117,7 @@ export default async function ForgalomPage({
 
   const configured = hasNavCredentials(settings)
 
-  const [yearSummary, monthSummary, priorSummary, heatReceipts] = configured
+  const [yearSummary, monthSummary, priorSummary] = configured
     ? await Promise.all([
         getForgalomSummary(supabase, user.tenantId, {
           from: yearPeriod.from,
@@ -139,15 +136,9 @@ export default async function ForgalomPage({
           to: prior.to,
           dateAxis,
           page: 1
-        }),
-        listOpgReceiptsForHeatmap(
-          supabase,
-          user.tenantId,
-          period.from,
-          period.to
-        )
+        })
       ])
-    : [null, null, null, []]
+    : [null, null, null]
 
   const season = yearSummary
     ? buildSeasonMonths(yearSummary.allDays, year)
@@ -158,7 +149,6 @@ export default async function ForgalomPage({
   const strongest = monthSummary
     ? findStrongestDay(monthSummary.allDays)
     : null
-  const heatmap = buildHourHeatmap(heatReceipts, 8, 17)
   const boltDrivers =
     monthSummary != null
       ? buildBoltDrivers(
@@ -279,16 +269,6 @@ export default async function ForgalomPage({
                     : ''}
                 </p>
                 <ForgalomWeekdayChart rows={weekday} />
-              </section>
-
-              <section className="rounded-md border border-border bg-surface p-3.5 space-y-2">
-                <h2 className="text-body font-semibold text-ink">
-                  Hét napja × óra (bolt)
-                </h2>
-                <p className="text-hint text-ink-secondary">
-                  Átlagos nyugta-bruttó óránként · csak pénztárgép · 8–17
-                </p>
-                <ForgalomHourHeatmap rows={heatmap} hourStart={8} hourEnd={17} />
               </section>
 
               <section className="space-y-2">
