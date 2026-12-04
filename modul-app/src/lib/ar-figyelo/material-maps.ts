@@ -14,10 +14,8 @@ export type MaterialSupplierMapRow = {
 
 /** A régi supplier_material_maps törölve — üres lista, amíg az új UI meg nem érkezik. */
 export async function listMapsForMaterial(
-  _supabase: SupabaseClient,
-  _tenantId: string,
-  _materialKind: MaterialKind,
-  _materialId: string
+  ..._args: [SupabaseClient, string, MaterialKind, string]
 ): Promise<MaterialSupplierMapRow[]> {
+  void _args
   return []
 }
