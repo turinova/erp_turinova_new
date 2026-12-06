@@ -5,17 +5,20 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { MONTH_NAMES_HU, budapestNowParts } from '@/lib/nav/forgalom-range'
+import type { ForgalomMetricMode } from '@/lib/nav/types'
 
 export function ForgalomMonthStepper({
   year,
   month,
   axis,
+  view = 'bejott',
   minYear = 2024,
   basePath = '/penzugy/forgalom'
 }: {
   year: number
   month: number
   axis: 'issue' | 'delivery'
+  view?: ForgalomMetricMode
   minYear?: number
   basePath?: string
 }) {
@@ -29,7 +32,8 @@ export function ForgalomMonthStepper({
     const q = new URLSearchParams({
       axis,
       year: String(nextYear),
-      month: String(nextMonth)
+      month: String(nextMonth),
+      view
     })
     router.push(`${basePath}?${q.toString()}`)
   }

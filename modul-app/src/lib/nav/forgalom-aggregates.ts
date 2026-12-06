@@ -3,6 +3,7 @@ import {
   avgBasket,
   compactFt,
   formatDeltaPct,
+  totalArbevetelNet,
   weekdayIndexMon0
 } from '@/lib/nav/forgalom-range'
 import { budapestHour, budapestYmd } from '@/lib/nav/opg-time'
@@ -179,8 +180,10 @@ export function buildWeekdayProfile(
     label: WEEKDAY_LABELS_HU[weekday]!,
     boltSum: 0,
     invoiceSum: 0,
+    arbevetelSum: 0,
     boltDays: 0,
     invoiceDays: 0,
+    arbevetelDays: 0,
     calendarDays: 0
   }))
 
@@ -197,6 +200,11 @@ export function buildWeekdayProfile(
       b.invoiceSum += d.invoiceNet
       b.invoiceDays += 1
     }
+    const arb = totalArbevetelNet(d.invoiceNet, d.receiptGross)
+    if (arb !== 0 || d.receiptCount > 0 || d.invoiceCount > 0) {
+      b.arbevetelSum += arb
+      b.arbevetelDays += 1
+    }
   }
 
   return buckets.map((b) => {
@@ -204,9 +212,11 @@ export function buildWeekdayProfile(
     return {
       weekday: b.weekday,
       label: b.label,
-      /** Átlagos napi árbevétel (KP + kártya). */
+      /** Átlagos napi bejött (KP + kártya). */
       avgBolt: b.boltDays > 0 ? b.boltSum / b.boltDays : 0,
       avgInvoice: b.invoiceDays > 0 ? b.invoiceSum / b.invoiceDays : 0,
+      avgArbevetel:
+        b.arbevetelDays > 0 ? b.arbevetelSum / b.arbevetelDays : 0,
       daysWithBolt: b.boltDays,
       closed
     }
@@ -214,17 +224,36 @@ export function buildWeekdayProfile(
 }
 
 export function findStrongestDay(
-  days: ForgalomDayRow[]
+  days: ForgalomDayRow[],
+  metric: 'bejott' | 'arbevetel' = 'bejott'
 ): { day: string; bolt: number; label: string } | null {
   let best: ForgalomDayRow | null = null
   for (const d of days) {
-    if (!best || d.dayRevenueGross > best.dayRevenueGross) best = d
+    const score =
+      metric === 'arbevetel'
+        ? Math.abs(totalArbevetelNet(d.invoiceNet, d.receiptGross))
+        : d.dayRevenueGross
+    const bestScore =
+      best == null
+        ? -1
+        : metric === 'arbevetel'
+          ? Math.abs(
+              totalArbevetelNet(best.invoiceNet, best.receiptGross)
+            )
+          : best.dayRevenueGross
+    if (!best || score > bestScore) best = d
   }
-  if (!best || best.dayRevenueGross <= 0) return null
+  if (!best) return null
+  const value =
+    metric === 'arbevetel'
+      ? totalArbevetelNet(best.invoiceNet, best.receiptGross)
+      : best.dayRevenueGross
+  if (metric === 'bejott' && value <= 0) return null
+  if (metric === 'arbevetel' && value === 0) return null
   return {
     day: best.day,
-    bolt: best.dayRevenueGross,
-    label: `${best.day} · ${compactFt(best.dayRevenueGross)}`
+    bolt: value,
+    label: `${best.day} · ${compactFt(value)}`
   }
 }
 
@@ -232,25 +261,31 @@ export function buildSeasonMonths(
   days: ForgalomDayRow[],
   year: number
 ): ForgalomSeasonMonth[] {
-  const byMonth = new Map<number, { bolt: number; invoice: number }>()
+  const byMonth = new Map<
+    number,
+    { revenue: number; invoice: number; arbevetel: number }
+  >()
   for (let m = 1; m <= 12; m++) {
-    byMonth.set(m, { bolt: 0, invoice: 0 })
+    byMonth.set(m, { revenue: 0, invoice: 0, arbevetel: 0 })
   }
   for (const d of days) {
     if (!d.day.startsWith(String(year))) continue
     const month = Number(d.day.slice(5, 7))
     const slot = byMonth.get(month)
     if (!slot) continue
-    slot.bolt += d.receiptGross
+    slot.revenue += d.dayRevenueGross
     slot.invoice += d.invoiceNet
+    slot.arbevetel += totalArbevetelNet(d.invoiceNet, d.receiptGross)
   }
   return Array.from(byMonth.entries()).map(([month, v]) => ({
     year,
     month,
     label: MONTH_SHORT[month - 1]!,
-    bolt: v.bolt,
+    revenue: v.revenue,
+    bolt: v.revenue,
     invoice: v.invoice,
-    hasData: v.bolt > 0 || v.invoice !== 0
+    arbevetel: v.arbevetel,
+    hasData: v.revenue > 0 || v.invoice !== 0
   }))
 }
 

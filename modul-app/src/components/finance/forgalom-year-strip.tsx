@@ -7,7 +7,6 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -16,21 +15,29 @@ import {
 
 import { FORGALOM_CHART } from '@/lib/nav/chart-tokens'
 import { compactFt } from '@/lib/nav/forgalom-range'
-import type { ForgalomSeasonMonth } from '@/lib/nav/types'
+import type { ForgalomMetricMode, ForgalomSeasonMonth } from '@/lib/nav/types'
 
 type Props = {
   months: ForgalomSeasonMonth[]
   year: number
   selectedMonth: number
   axis: 'issue' | 'delivery'
+  view?: ForgalomMetricMode
 }
 
 export function ForgalomYearStrip({
   months,
   year,
   selectedMonth,
-  axis
+  axis,
+  view = 'bejott'
 }: Props) {
+  const isRevenue = view === 'arbevetel'
+  const dataKey = isRevenue ? 'arbevetel' : 'revenue'
+  const seriesLabel = isRevenue
+    ? 'Árbevétel (számla + nyugta nettó)'
+    : 'Bejött pénz'
+
   const chartData = useMemo(
     () =>
       months.map((m) => ({
@@ -46,7 +53,8 @@ export function ForgalomYearStrip({
     const q = new URLSearchParams({
       year: String(year),
       month: String(m),
-      axis
+      axis,
+      view
     })
     return `/penzugy/forgalom?${q.toString()}`
   }
@@ -56,10 +64,14 @@ export function ForgalomYearStrip({
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-3 py-2">
         <div>
           <h2 className="text-body font-semibold text-ink">
-            Éves bizonylati forgalom ({year})
+            {isRevenue
+              ? `Éves árbevétel (${year})`
+              : `Éves bejött pénz (${year})`}
           </h2>
           <p className="text-hint text-ink-muted">
-            Havonta · bolt bruttó és számla nettó külön · kattints egy hónapra
+            {isRevenue
+              ? 'Havonta · számla nettó + nyugta÷1,27 · kattints egy hónapra'
+              : 'Havonta · készpénz + kártya · kattints egy hónapra'}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
@@ -124,27 +136,16 @@ export function ForgalomYearStrip({
                     fontSize: 12,
                     padding: '6px 8px'
                   }}
-                  formatter={(value, name) => {
+                  formatter={(value) => {
                     const n =
                       typeof value === 'number' ? value : Number(value) || 0
-                    return [
-                      compactFt(n),
-                      name === 'bolt' ? 'Bolt bruttó' : 'Számla nettó'
-                    ]
+                    return [compactFt(n), seriesLabel]
                   }}
                 />
-                <Legend
-                  verticalAlign="top"
-                  height={28}
-                  formatter={(v) =>
-                    v === 'bolt' ? 'Bolt bruttó' : 'Számla nettó'
-                  }
-                  wrapperStyle={{ fontSize: 12 }}
-                />
-                <Bar dataKey="bolt" name="bolt" radius={[2, 2, 0, 0]}>
+                <Bar dataKey={dataKey} name={seriesLabel} radius={[2, 2, 0, 0]}>
                   {chartData.map((entry) => (
                     <Cell
-                      key={`b-${entry.month}`}
+                      key={`r-${entry.month}`}
                       fill={
                         entry.selected
                           ? FORGALOM_CHART.strong
@@ -154,26 +155,16 @@ export function ForgalomYearStrip({
                     />
                   ))}
                 </Bar>
-                <Bar dataKey="invoice" name="invoice" radius={[2, 2, 0, 0]}>
-                  {chartData.map((entry) => (
-                    <Cell
-                      key={`i-${entry.month}`}
-                      fill={
-                        entry.selected
-                          ? FORGALOM_CHART.strong
-                          : FORGALOM_CHART.soft
-                      }
-                      fillOpacity={entry.hasData ? (entry.selected ? 0.85 : 0.55) : 0.12}
-                    />
-                  ))}
-                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
         )}
         <p className="px-1 pb-1 text-[11.5px] text-ink-muted">
-          A két sorozat nem összeadható. Kiválasztott hónap: {selectedMonth}. ·{' '}
-          {withData.length}/12 hónapban van adat.
+          {isRevenue
+            ? 'Egy sorozat: számla nettó + nyugta nettó (27% ÁFA). OPG csak mentett napokon. '
+            : 'Egy sorozat: készpénz + kártya (bruttó). Átutalás és számla-nettó nem szerepel. '}
+          Kiválasztott hónap: {selectedMonth}. · {withData.length}/12 hónapban
+          van adat.
         </p>
       </div>
     </section>

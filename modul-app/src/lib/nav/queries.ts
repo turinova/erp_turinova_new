@@ -7,7 +7,13 @@ import {
   budapestYmd
 } from '@/lib/nav/opg-time'
 import { fetchAllPages } from '@/lib/supabase/fetch-all'
-import type { ForgalomDayRow, ForgalomSummary } from '@/lib/nav/types'
+import type {
+  ForgalomDayDetail,
+  ForgalomDayInvoice,
+  ForgalomDayReceipt,
+  ForgalomDayRow,
+  ForgalomSummary
+} from '@/lib/nav/types'
 
 const PAGE_SIZE = 25
 
@@ -297,6 +303,123 @@ export async function listOpgReceiptsForHeatmap(
     sum_gross: Number(r.sum_gross) || 0,
     cnc: String(r.cnc ?? '0')
   }))
+}
+
+export async function getForgalomDayDetail(
+  supabase: SupabaseClient,
+  tenantId: string,
+  day: string,
+  dateAxis: 'issue' | 'delivery'
+): Promise<ForgalomDayDetail> {
+  const dateCol =
+    dateAxis === 'delivery' ? 'invoice_delivery_date' : 'invoice_issue_date'
+  const { fromIso } = budapestDayRangeIso(day, day)
+  const toTs = budapestDayEndInclusiveIso(day)
+
+  type DayReceiptRow = ReceiptRow & { receipt_no?: string | null }
+  type DayDigestRow = DigestRow & { invoice_number?: string | null }
+
+  const [receiptsRes, digestsPrimary] = await Promise.all([
+    supabase
+      .from('nav_opg_receipts')
+      .select('dts, receipt_no, sum_gross, pay_cash, pay_card, cnc')
+      .eq('tenant_id', tenantId)
+      .gte('dts', fromIso)
+      .lte('dts', toTs)
+      .order('dts', { ascending: true })
+      .limit(500),
+    supabase
+      .from('nav_outbound_digests')
+      .select(
+        `invoice_number, invoice_operation, invoice_net_amount_huf, invoice_vat_amount_huf, payment_method, ${dateCol}`
+      )
+      .eq('tenant_id', tenantId)
+      .gte(dateCol, day)
+      .lte(dateCol, day)
+      .order(dateCol, { ascending: true })
+      .limit(500)
+  ])
+
+  let digestRows: DayDigestRow[] = (digestsPrimary.data ??
+    []) as DayDigestRow[]
+  let digestError = digestsPrimary.error
+  if (digestError && /payment_method/i.test(digestError.message)) {
+    const fallback = await supabase
+      .from('nav_outbound_digests')
+      .select(
+        `invoice_number, invoice_operation, invoice_net_amount_huf, invoice_vat_amount_huf, ${dateCol}`
+      )
+      .eq('tenant_id', tenantId)
+      .gte(dateCol, day)
+      .lte(dateCol, day)
+      .order(dateCol, { ascending: true })
+      .limit(500)
+    digestRows = (fallback.data ?? []) as DayDigestRow[]
+    digestError = fallback.error
+  }
+
+  if (receiptsRes.error) {
+    console.error('getForgalomDayDetail receipts', receiptsRes.error)
+  }
+  if (digestError) {
+    console.error('getForgalomDayDetail digests', digestError)
+  }
+
+  const receipts: ForgalomDayReceipt[] = ((receiptsRes.data ??
+    []) as DayReceiptRow[]).map((r) => ({
+    dts: String(r.dts ?? ''),
+    receiptNo: String(r.receipt_no ?? ''),
+    sumGross: Number(r.sum_gross) || 0,
+    payCash: Number(r.pay_cash) || 0,
+    payCard: Number(r.pay_card) || 0,
+    cnc: String(r.cnc ?? '0')
+  }))
+
+  const paidInvoices: ForgalomDayInvoice[] = []
+  const transferInvoices: ForgalomDayInvoice[] = []
+  let payCash = 0
+  let payCard = 0
+
+  for (const r of receipts) {
+    if (r.cnc !== '0') continue
+    payCash += r.payCash
+    payCard += r.payCard
+  }
+
+  for (const d of digestRows) {
+    const net = Number(d.invoice_net_amount_huf) || 0
+    const vat = Number(d.invoice_vat_amount_huf) || 0
+    const gross = net + vat
+    const method = normalizePayMethod(d.payment_method)
+    const inv: ForgalomDayInvoice = {
+      invoiceNumber: String(d.invoice_number ?? ''),
+      net,
+      vat,
+      gross,
+      paymentMethod: method || 'OTHER',
+      operation: String(d.invoice_operation ?? 'CREATE').toUpperCase()
+    }
+    if (method === 'CASH') {
+      payCash += gross
+      paidInvoices.push(inv)
+    } else if (method === 'CARD') {
+      payCard += gross
+      paidInvoices.push(inv)
+    } else {
+      transferInvoices.push(inv)
+    }
+  }
+
+  return {
+    day,
+    dateAxis,
+    receipts,
+    paidInvoices,
+    transferInvoices,
+    payCash,
+    payCard,
+    dayRevenueGross: payCash + payCard
+  }
 }
 
 export { PAGE_SIZE as FORGALOM_PAGE_SIZE }

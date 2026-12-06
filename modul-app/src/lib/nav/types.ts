@@ -165,13 +165,22 @@ export type ForgalomSummary = {
 
 export type ForgalomRangeKey = '7' | '30' | 'mtd'
 
+/** Legacy page tabs (glance/month/year) — ritkán használt. */
 export type ForgalomView = 'glance' | 'month' | 'year'
+
+/**
+ * Fő igazság a /penzugy/forgalom oldalon.
+ * bejott = KP+kártya; arbevetel = kiállított forgalom (számla nettó + átutalás is).
+ */
+export type ForgalomMetricMode = 'bejott' | 'arbevetel'
 
 export type ForgalomWeekdayRow = {
   weekday: number
   label: string
   avgBolt: number
   avgInvoice: number
+  /** Átlagos teljes árbevétel / nap (számla nettó + nyugta÷1.27). */
+  avgArbevetel: number
   daysWithBolt: number
   closed: boolean
 }
@@ -180,9 +189,43 @@ export type ForgalomSeasonMonth = {
   year: number
   month: number
   label: string
+  /** Összeadott bejött pénz (KP+kártya) a hónapban. */
+  revenue: number
+  /** Legacy alias — chart kompatibilitás; = revenue. */
   bolt: number
   invoice: number
+  /** Számla nettó + nyugta nettó (÷1.27). */
+  arbevetel: number
   hasData: boolean
+}
+
+export type ForgalomDayReceipt = {
+  dts: string
+  receiptNo: string
+  sumGross: number
+  payCash: number
+  payCard: number
+  cnc: string
+}
+
+export type ForgalomDayInvoice = {
+  invoiceNumber: string
+  net: number
+  vat: number
+  gross: number
+  paymentMethod: string
+  operation: string
+}
+
+export type ForgalomDayDetail = {
+  day: string
+  dateAxis: 'issue' | 'delivery'
+  receipts: ForgalomDayReceipt[]
+  paidInvoices: ForgalomDayInvoice[]
+  transferInvoices: ForgalomDayInvoice[]
+  payCash: number
+  payCard: number
+  dayRevenueGross: number
 }
 
 export type ForgalomHeatCell = {

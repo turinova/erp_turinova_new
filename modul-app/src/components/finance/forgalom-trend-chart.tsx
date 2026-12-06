@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Area,
   CartesianGrid,
@@ -14,19 +14,34 @@ import {
 } from 'recharts'
 
 import { FORGALOM_CHART } from '@/lib/nav/chart-tokens'
-import { avgBasket, shortDayLabel } from '@/lib/nav/forgalom-range'
-import type { ForgalomDayRow } from '@/lib/nav/types'
+import {
+  avgBasket,
+  shortDayLabel,
+  totalArbevetelNet
+} from '@/lib/nav/forgalom-range'
+import type { ForgalomDayRow, ForgalomMetricMode } from '@/lib/nav/types'
 import { formatMoneyFt } from '@/lib/sales/parse'
 import { cn } from '@/lib/utils'
 
-type Mode = 'arbevetel' | 'bizonylat' | 'kosar'
+type ChartMode = 'primary' | 'bizonylat' | 'kosar'
 
 type Props = {
   days: ForgalomDayRow[]
+  view?: ForgalomMetricMode
 }
 
-export function ForgalomTrendChart({ days }: Props) {
-  const [mode, setMode] = useState<Mode>('arbevetel')
+export function ForgalomTrendChart({ days, view = 'bejott' }: Props) {
+  const [mode, setMode] = useState<ChartMode>('primary')
+
+  useEffect(() => {
+    setMode('primary')
+  }, [view])
+
+  const isRevenue = view === 'arbevetel'
+  const primaryLabel = isRevenue ? 'Árbevétel' : 'Bejött pénz'
+  const primaryHint = isRevenue
+    ? 'Számla nettó + nyugta÷1,27 — OPG csak mentett napokon.'
+    : 'Készpénz + kártya (átutalás nélkül) — egyezik a Bejött pénzzel.'
 
   const chartData = useMemo(
     () =>
@@ -35,24 +50,27 @@ export function ForgalomTrendChart({ days }: Props) {
         return {
           day: d.day,
           label: shortDayLabel(d.day),
-          arbevetel: Math.round(d.dayRevenueGross),
+          primary: Math.round(
+            isRevenue
+              ? totalArbevetelNet(d.invoiceNet, d.receiptGross)
+              : d.dayRevenueGross
+          ),
           bolt: d.receiptGross,
           kosar: basket != null ? Math.round(basket) : 0,
           szamla: d.invoiceNet,
           hasBasket: basket != null
         }
       }),
-    [days]
+    [days, isRevenue]
   )
 
   const empty = chartData.every(
-    (d) =>
-      d.arbevetel === 0 && d.bolt === 0 && d.szamla === 0 && d.kosar === 0
+    (d) => d.primary === 0 && d.bolt === 0 && d.szamla === 0 && d.kosar === 0
   )
 
   const hint =
-    mode === 'arbevetel'
-      ? 'Készpénz + kártya (átutalás nélkül) — egyezik a napi táblával.'
+    mode === 'primary'
+      ? primaryHint
       : mode === 'bizonylat'
         ? 'A két vonal nem összeadható — nyugta bruttó, számla nettó.'
         : 'Átlagos kosár csak bolti nyugta.'
@@ -62,7 +80,7 @@ export function ForgalomTrendChart({ days }: Props) {
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-3 py-2">
         <div className="min-w-0">
           <h2 className="text-body font-semibold text-ink">
-            Bizonylati forgalom naponta
+            {isRevenue ? 'Árbevétel naponta' : 'Bejött pénz naponta'}
           </h2>
           <p className="mt-0.5 text-hint text-ink-muted">{hint}</p>
         </div>
@@ -73,7 +91,7 @@ export function ForgalomTrendChart({ days }: Props) {
         >
           {(
             [
-              { id: 'arbevetel' as const, label: 'Napi árbevétel' },
+              { id: 'primary' as const, label: primaryLabel },
               { id: 'bizonylat' as const, label: 'Bolt / számla' },
               { id: 'kosar' as const, label: 'Átlagos kosár' }
             ] as const
@@ -169,8 +187,8 @@ export function ForgalomTrendChart({ days }: Props) {
                     const n =
                       typeof value === 'number' ? value : Number(value) || 0
                     const label =
-                      name === 'arbevetel'
-                        ? 'Napi árbevétel'
+                      name === 'primary'
+                        ? primaryLabel
                         : name === 'bolt'
                           ? 'Bolt (bruttó)'
                           : name === 'kosar'
@@ -184,8 +202,8 @@ export function ForgalomTrendChart({ days }: Props) {
                   height={28}
                   iconType="plainline"
                   formatter={(value) =>
-                    value === 'arbevetel'
-                      ? 'Napi árbevétel'
+                    value === 'primary'
+                      ? primaryLabel
                       : value === 'bolt'
                         ? 'Bolt bruttó'
                         : value === 'kosar'
@@ -194,11 +212,11 @@ export function ForgalomTrendChart({ days }: Props) {
                   }
                   wrapperStyle={{ fontSize: 12 }}
                 />
-                {mode === 'arbevetel' ? (
+                {mode === 'primary' ? (
                   <Area
                     type="monotone"
-                    dataKey="arbevetel"
-                    name="arbevetel"
+                    dataKey="primary"
+                    name="primary"
                     stroke={FORGALOM_CHART.mid}
                     strokeWidth={1.75}
                     fill="url(#forgalomBoltFill)"

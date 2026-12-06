@@ -109,7 +109,7 @@ export const APP_PAGES: AppPageDef[] = [
   },
   {
     key: '/penzugy/forgalom',
-    label: 'Bizonylati forgalom',
+    label: 'Forgalom',
     category: 'Pénzügy'
   },
   {

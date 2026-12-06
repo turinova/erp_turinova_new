@@ -11,7 +11,7 @@
 
 ## 0. Egy mondat
 
-> Három külön NAV feed: kimenő számla, bejövő számla (mindkettő Online Számla v3), és a pénztárgép naplója (OPG / OPF). P0: kimenő digest + OPG → `/penzugy/forgalom` (dual KPI). Bejövő AP: [48](48-nav-inbound-ap.md). Offline dump: `nav-exports/_work`.
+> Három külön NAV feed: kimenő számla, bejövő számla (mindkettő Online Számla v3), és a pénztárgép naplója (OPG / OPF). P0: kimenő digest + OPG → `/penzugy/forgalom` — két nézet: **Bejött = KP+kártya** (default) és **Árbevétel = számla nettó** (átutalásos is). Bejövő AP: [48](48-nav-inbound-ap.md). Offline dump: `nav-exports/_work`.
 
 A [36](36-szamlazas-workflow.md) a **Számlázz.hu Agent** (mi állítjuk ki a számlát). Ez a doksi a **NAV-ból visszaolvasott** másolat: minden kiállított és befogadott számla, plusz a bolti nyugta.
 
@@ -175,10 +175,12 @@ Kimenő számla nettó + pénztárgép nyugta bruttó **nem** adható össze nye
 - Előleg és végszámla, illetve a kiállítás és a teljesítés hónapja a könyvelői árbevételtől eltérhet.
 - A banki jóváírás önmagában nem árbevétel.
 - **Napi fizetés (összeadva):** Készpénz = OPG FE1 + számla `paymentMethod=CASH` bruttó; Kártya = OPG FE2 + számla `CARD` bruttó. A Teya/bank ≈ **Kártya** oszlop.
-- **Napi árbevétel (aznapi befolyó):** Készpénz + Kártya (= OPG FE1/FE2 + számla CASH/CARD bruttó). Átutalásos számla **nem** számít bele (nem aznapi pénzmozgás).
+- **Bejött pénz (`?view=bejott`, default):** Készpénz + Kártya (= OPG FE1/FE2 + számla CASH/CARD bruttó). Átutalásos számla **nem** számít bele (nem aznapi pénzmozgás).
+- **Árbevétel (`?view=arbevetel`):** `számla nettó + nyugta bruttó÷1,27` (fix 27% ÁFA). Átutalásos számla **benne van** a számla-nettóban. Nálunk nincs nyugta+számla átfedés. OPG csak a mentett napokon növeli a nyugta részt; régebbi hónapok OPG nélkül is teljesek a számla oldalon.
 - A digest önmagában nem ad fizetési módot; a `<paymentMethod>` a `queryInvoiceData` XML-ből jön → `nav_outbound_digests.payment_method` (sync enrichment + offline backfill: `scripts/backfill-nav-payment-method.mjs`).
+- Egy képernyőn **egy** igazság: a szegmens átírja a hero / éves sáv / trend / tábla oszlopait (certainty-first).
 
-Operatív kép: napi számla-digest + a zárás utáni nyugta. Könyvelői zárás ettől még külön.
+Operatív kép: napi zárás (Bejött) **vagy** kiállított forgalom (Árbevétel) + nap drill-down (`?day=`). Előleg–végszámla dedup és bank/Teya = P2. Könyvelői zárás ettől még külön.
 
 ---
 
@@ -187,13 +189,13 @@ Operatív kép: napi számla-digest + a zárás utáni nyugta. Könyvelői zár�
 | Route / darab | Szerep |
 |---|---|
 | `/beallitasok/nav` | Technikai user + kimenő/bejövő éves feltöltés + Frissítés most (14 nap) |
-| `/penzugy/forgalom` | Éves havi sáv → hónap; charcoal; OSA outbound + OPG; napi tábla: **nyugta db · számla db · készpénz (OPG+CASH) · kártya (OPG+CARD) · medián kosár · napi árbevétel**; trend default = napi árbevétel; hét napja = átlag napi árbevétel; `payment_method` XML enrichment |
+| `/penzugy/forgalom` | Szegmens `?view=bejott\|arbevetel`: **Bejött** = KP+kártya; **Árbevétel** = számla nettó + nyugta÷1,27 (KPI: Árbevétel/Számla/Nyugta nettó/Átutalás); napi tábla view-függő; nap Dialog (`?day=`); `payment_method` XML enrichment |
 | `/penzugy/bejovo` | Bejövő digest riport (év/hó, top beszállító) — **nincs** AP művelet |
-| `lib/nav/*` | OSA/OPG kliens, sync, queries |
+| `lib/nav/*` | OSA/OPG kliens, sync, queries (`getForgalomDayDetail`) |
 | Cron | `GET /api/cron/nav-sync` · Bearer `CRON_SECRET` · vercel ~05:00 UTC · outbound+inbound 14 nap |
 | Táblák | `tenant_nav_settings`, `nav_outbound_digests` (+ `payment_method`), `nav_inbound_digests`, `nav_opg_files`, `nav_opg_receipts` |
 
-**Nem P0:** bejövő AP inbox / match, teljes XML napi bulk, egy összeadott „árbevétel” hero.
+**Nem P0 / P2:** bejövő AP inbox / match, teljes XML napi bulk, Teya/bank import, könyvelői nettó a hero-ban.
 
 ## 7. Offline script — folytatás
 

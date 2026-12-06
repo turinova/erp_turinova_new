@@ -1,4 +1,8 @@
-import type { ForgalomRangeKey, ForgalomView } from '@/lib/nav/types'
+import type {
+  ForgalomMetricMode,
+  ForgalomRangeKey,
+  ForgalomView
+} from '@/lib/nav/types'
 
 export const MONTH_NAMES_HU = [
   'január',
@@ -127,6 +131,13 @@ export function parseForgalomView(raw: string | undefined): ForgalomView {
   return 'glance'
 }
 
+export function parseForgalomMetricMode(
+  raw: string | undefined
+): ForgalomMetricMode {
+  if (raw === 'arbevetel') return 'arbevetel'
+  return 'bejott'
+}
+
 export function parseMonthParams(
   rawYear: string | undefined,
   rawMonth: string | undefined
@@ -180,6 +191,25 @@ export function formatDeltaPct(current: number, prior: number): {
   const pct = Math.round(((current - prior) / prior) * 100)
   const sign = pct > 0 ? '+' : ''
   return { pct, label: `${sign}${pct}% vs előző időszak` }
+}
+
+/** Bolt ÁFA — nálunk fix 27%; nyugta bruttó → nettó. */
+export const FORGALOM_VAT_RATE = 0.27
+
+export function receiptGrossToNet(receiptGross: number): number {
+  if (!Number.isFinite(receiptGross) || receiptGross === 0) return 0
+  return receiptGross / (1 + FORGALOM_VAT_RATE)
+}
+
+/**
+ * Teljes árbevétel (nettó): kimenő számla nettó + nyugta nettó.
+ * Nálunk nincs nyugta+számla átfedés ugyanarra az eladásra.
+ */
+export function totalArbevetelNet(
+  invoiceNet: number,
+  receiptGross: number
+): number {
+  return (Number(invoiceNet) || 0) + receiptGrossToNet(receiptGross)
 }
 
 /** Átlagos kosár: bruttó ÷ érvényes nyugta db. */

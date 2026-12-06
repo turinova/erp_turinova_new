@@ -1,19 +1,25 @@
 import { FORGALOM_CHART } from '@/lib/nav/chart-tokens'
 import { compactFt } from '@/lib/nav/forgalom-range'
-import type { ForgalomWeekdayRow } from '@/lib/nav/types'
+import type { ForgalomMetricMode, ForgalomWeekdayRow } from '@/lib/nav/types'
 import { cn } from '@/lib/utils'
 
 export function ForgalomWeekdayChart({
   rows,
-  caption
+  caption,
+  view = 'bejott'
 }: {
   rows: ForgalomWeekdayRow[]
   caption?: string
+  view?: ForgalomMetricMode
 }) {
-  const maxAvg = Math.max(1, ...rows.map((r) => r.avgBolt))
+  const isRevenue = view === 'arbevetel'
+  const valueOf = (r: ForgalomWeekdayRow) =>
+    isRevenue ? r.avgArbevetel : r.avgBolt
+
+  const maxAvg = Math.max(1, ...rows.map((r) => valueOf(r)))
   const open = rows.filter((r) => !r.closed)
   const top = open.reduce<(typeof open)[0] | null>((best, r) => {
-    if (!best || r.avgBolt > best.avgBolt) return r
+    if (!best || valueOf(r) > valueOf(best)) return r
     return best
   }, null)
 
@@ -25,18 +31,23 @@ export function ForgalomWeekdayChart({
     )
   }
 
+  const metricLabel = isRevenue
+    ? 'átlagos árbevétel'
+    : 'átlagos bejött pénz'
+
   return (
     <div
       className="min-w-0 space-y-1.5"
       role="img"
       aria-label={
         top
-          ? `Hét napja szerinti átlagos napi árbevétel. Legerősebb: ${top.label}.`
-          : 'Hét napja szerinti átlagos napi árbevétel.'
+          ? `Hét napja szerinti ${metricLabel}. Legerősebb: ${top.label}.`
+          : `Hét napja szerinti ${metricLabel}.`
       }
     >
       {rows.map((row) => {
-        const pct = maxAvg > 0 ? (row.avgBolt / maxAvg) * 100 : 0
+        const avg = valueOf(row)
+        const pct = maxAvg > 0 ? (avg / maxAvg) * 100 : 0
         const isTop = top != null && row.weekday === top.weekday && !row.closed
         return (
           <div key={row.weekday} className="flex items-center gap-2">
@@ -71,7 +82,7 @@ export function ForgalomWeekdayChart({
                     : 'text-ink-secondary'
               )}
             >
-              {row.closed ? 'Nincs adat' : `${compactFt(row.avgBolt)} / nap`}
+              {row.closed ? 'Nincs adat' : `${compactFt(avg)} / nap`}
             </span>
           </div>
         )
@@ -80,7 +91,8 @@ export function ForgalomWeekdayChart({
         <p className="pt-1 text-[11.5px] text-ink-muted">{caption}</p>
       ) : top ? (
         <p className="pt-1 text-[11.5px] text-ink-muted">
-          Legerősebb bolti nap: {top.label} · átlag {compactFt(top.avgBolt)}.
+          Legerősebb nap: {top.label} · átlag {compactFt(valueOf(top))}
+          {isRevenue ? ' árbevétel' : ' bejött'}.
         </p>
       ) : null}
     </div>
