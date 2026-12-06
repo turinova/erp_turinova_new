@@ -86,6 +86,155 @@ function rowCap(from: string, to: string): number {
   return Math.min(50_000, Math.max(5_000, days * 120))
 }
 
+function summarizeDays(
+  ascending: ForgalomDayRow[],
+  opts: {
+    from: string
+    to: string
+    dateAxis: 'issue' | 'delivery'
+    page?: number
+  }
+): ForgalomSummary {
+  const page = Math.max(1, opts.page ?? 1)
+  const descending = [...ascending].sort((a, b) => b.day.localeCompare(a.day))
+  const totalDays = descending.length
+  const start = (page - 1) * PAGE_SIZE
+  const days = descending.slice(start, start + PAGE_SIZE)
+
+  let receiptGross = 0
+  let receiptCount = 0
+  let payCash = 0
+  let payCard = 0
+  let payTransfer = 0
+  let invoiceNet = 0
+  let invoiceCount = 0
+  let invoiceStornoNet = 0
+  let dayRevenueGross = 0
+  const periodAmounts: number[] = []
+  for (const d of ascending) {
+    receiptGross += d.receiptGross
+    receiptCount += d.receiptCount
+    payCash += d.payCash
+    payCard += d.payCard
+    payTransfer += d.payTransfer
+    invoiceNet += d.invoiceNet
+    invoiceCount += d.invoiceCount
+    invoiceStornoNet += d.invoiceStornoNet
+    dayRevenueGross += d.dayRevenueGross
+    if (d.medianBasket != null && d.receiptCount > 0) {
+      // Period medián proxy: nap mediánok súlyozatlan átlaga helyett
+      // a napi mediánokat csak ha egy nap van — különben null + hero a napokból.
+      periodAmounts.push(d.medianBasket)
+    }
+  }
+
+  const medianFromDays =
+    ascending.length === 1
+      ? (ascending[0]?.medianBasket ?? null)
+      : medianBasket(periodAmounts)
+
+  return {
+    from: opts.from,
+    to: opts.to,
+    dateAxis: opts.dateAxis,
+    receiptGross,
+    receiptCount,
+    medianBasket: medianFromDays,
+    payCash,
+    payCard,
+    payTransfer,
+    invoiceNet,
+    invoiceCount,
+    invoiceStornoNet,
+    dayRevenueGross,
+    allDays: ascending,
+    days,
+    totalDays
+  }
+}
+
+/** Hónap kivágása egy már betöltött éves summary-ból (extra DB nélkül). */
+export function sliceForgalomSummary(
+  yearSummary: ForgalomSummary,
+  opts: {
+    from: string
+    to: string
+    page?: number
+  }
+): ForgalomSummary {
+  const ascending = yearSummary.allDays.filter(
+    (d) => d.day >= opts.from && d.day <= opts.to
+  )
+  return summarizeDays(ascending, {
+    from: opts.from,
+    to: opts.to,
+    dateAxis: yearSummary.dateAxis,
+    page: opts.page
+  })
+}
+
+type RpcDayRow = {
+  day: string
+  receipt_gross: number | string | null
+  receipt_count: number | string | null
+  pay_cash: number | string | null
+  pay_card: number | string | null
+  pay_transfer: number | string | null
+  invoice_net: number | string | null
+  invoice_vat: number | string | null
+  invoice_count: number | string | null
+  receipt_storno: number | string | null
+  invoice_storno_net: number | string | null
+  median_basket: number | string | null
+}
+
+async function getForgalomSummaryViaRpc(
+  supabase: SupabaseClient,
+  tenantId: string,
+  opts: {
+    from: string
+    to: string
+    dateAxis: 'issue' | 'delivery'
+    page?: number
+  }
+): Promise<ForgalomSummary | null> {
+  const { data, error } = await supabase.rpc('forgalom_day_totals', {
+    p_tenant_id: tenantId,
+    p_from: opts.from,
+    p_to: opts.to,
+    p_axis: opts.dateAxis
+  })
+  if (error) {
+    console.warn('forgalom_day_totals RPC', error.message)
+    return null
+  }
+  const rows = (data ?? []) as RpcDayRow[]
+  const ascending: ForgalomDayRow[] = rows.map((r) => {
+    const payCash = Number(r.pay_cash) || 0
+    const payCard = Number(r.pay_card) || 0
+    const medianRaw = r.median_basket
+    return {
+      day: String(r.day).slice(0, 10),
+      receiptGross: Number(r.receipt_gross) || 0,
+      receiptCount: Number(r.receipt_count) || 0,
+      medianBasket:
+        medianRaw == null || medianRaw === ''
+          ? null
+          : Number(medianRaw) || null,
+      payCash,
+      payCard,
+      payTransfer: Number(r.pay_transfer) || 0,
+      receiptStorno: Number(r.receipt_storno) || 0,
+      invoiceNet: Number(r.invoice_net) || 0,
+      invoiceVat: Number(r.invoice_vat) || 0,
+      invoiceCount: Number(r.invoice_count) || 0,
+      invoiceStornoNet: Number(r.invoice_storno_net) || 0,
+      dayRevenueGross: payCash + payCard
+    }
+  })
+  return summarizeDays(ascending, opts)
+}
+
 export async function getForgalomSummary(
   supabase: SupabaseClient,
   tenantId: string,
@@ -96,7 +245,9 @@ export async function getForgalomSummary(
     page?: number
   }
 ): Promise<ForgalomSummary> {
-  const page = Math.max(1, opts.page ?? 1)
+  const viaRpc = await getForgalomSummaryViaRpc(supabase, tenantId, opts)
+  if (viaRpc) return viaRpc
+
   const dateCol =
     opts.dateAxis === 'delivery' ? 'invoice_delivery_date' : 'invoice_issue_date'
 
@@ -218,54 +369,13 @@ export async function getForgalomSummary(
     slot.dayRevenueGross = slot.payCash + slot.payCard
   }
 
-  const descending = [...byDay.values()].sort((a, b) =>
-    b.day.localeCompare(a.day)
-  )
   const ascending = [...byDay.values()].sort((a, b) =>
     a.day.localeCompare(b.day)
   )
-  const totalDays = descending.length
-  const start = (page - 1) * PAGE_SIZE
-  const days = descending.slice(start, start + PAGE_SIZE)
-
-  let receiptGross = 0
-  let receiptCount = 0
-  let payCash = 0
-  let payCard = 0
-  let payTransfer = 0
-  let invoiceNet = 0
-  let invoiceCount = 0
-  let invoiceStornoNet = 0
-  let dayRevenueGross = 0
-  for (const d of descending) {
-    receiptGross += d.receiptGross
-    receiptCount += d.receiptCount
-    payCash += d.payCash
-    payCard += d.payCard
-    payTransfer += d.payTransfer
-    invoiceNet += d.invoiceNet
-    invoiceCount += d.invoiceCount
-    invoiceStornoNet += d.invoiceStornoNet
-    dayRevenueGross += d.dayRevenueGross
-  }
-
+  const summary = summarizeDays(ascending, { ...opts, page })
   return {
-    from: opts.from,
-    to: opts.to,
-    dateAxis: opts.dateAxis,
-    receiptGross,
-    receiptCount,
-    medianBasket: medianBasket(periodAmounts),
-    payCash,
-    payCard,
-    payTransfer,
-    invoiceNet,
-    invoiceCount,
-    invoiceStornoNet,
-    dayRevenueGross,
-    allDays: ascending,
-    days,
-    totalDays
+    ...summary,
+    medianBasket: medianBasket(periodAmounts)
   }
 }
 

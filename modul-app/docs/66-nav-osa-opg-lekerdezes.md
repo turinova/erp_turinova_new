@@ -189,9 +189,9 @@ Operatív kép: napi zárás (Bejött) **vagy** kiállított forgalom (Árbevét
 | Route / darab | Szerep |
 |---|---|
 | `/beallitasok/nav` | Technikai user + kimenő/bejövő éves feltöltés + Frissítés most (14 nap) |
-| `/penzugy/forgalom` | Szegmens `?view=bejott\|arbevetel`: **Bejött** = KP+kártya; **Árbevétel** = számla nettó + nyugta÷1,27 (KPI: Árbevétel/Számla/Nyugta nettó/Átutalás); napi tábla view-függő; nap Dialog (`?day=`); `payment_method` XML enrichment |
+| `/penzugy/forgalom` | Szegmens `?view=bejott\|arbevetel`; lean `forgalom_day_totals` RPC (1 év-fetch → hónap slice); nincs napi trend kártya / prior dump; Árbevétel tábla: Árbevétel·KP·Kártya·Átutalás; nap Dialog (`?day=`) |
 | `/penzugy/bejovo` | Bejövő digest riport (év/hó, top beszállító) — **nincs** AP művelet |
-| `lib/nav/*` | OSA/OPG kliens, sync, queries (`getForgalomDayDetail`) |
+| `lib/nav/*` | OSA/OPG kliens, sync, queries (`getForgalomDayDetail`, RPC + raw fallback) |
 | Cron | `GET /api/cron/nav-sync` · Bearer `CRON_SECRET` · vercel ~05:00 UTC · outbound+inbound 14 nap |
 | Táblák | `tenant_nav_settings`, `nav_outbound_digests` (+ `payment_method`), `nav_inbound_digests`, `nav_opg_files`, `nav_opg_receipts` |
 

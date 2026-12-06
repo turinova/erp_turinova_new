@@ -6,10 +6,9 @@ import { ForgalomDayDialog } from '@/components/finance/forgalom-day-dialog'
 import { ForgalomMetricStrip } from '@/components/finance/forgalom-metric-strip'
 import { ForgalomMonthStepper } from '@/components/finance/forgalom-month-stepper'
 import { ForgalomToolbar } from '@/components/finance/forgalom-toolbar'
-import { ForgalomTrendChart } from '@/components/finance/forgalom-trend-chart'
 import { ForgalomWeekdayChart } from '@/components/finance/forgalom-weekday-chart'
 import { ForgalomYearKpiStrip } from '@/components/finance/forgalom-year-kpi-strip'
-import { ForgalomYearStrip } from '@/components/finance/forgalom-year-strip'
+import { ForgalomYearStripLazy } from '@/components/finance/forgalom-year-strip-lazy'
 import {
   DataTable,
   DataTableBody,
@@ -30,7 +29,6 @@ import {
   monthBounds,
   parseForgalomMetricMode,
   parseMonthParams,
-  priorWindow,
   todayBpYmd,
   totalArbevetelNet,
   yearBounds
@@ -38,7 +36,8 @@ import {
 import {
   FORGALOM_PAGE_SIZE,
   getForgalomDayDetail,
-  getForgalomSummary
+  getForgalomSummary,
+  sliceForgalomSummary
 } from '@/lib/nav/queries'
 import { getNavSettings, hasNavCredentials } from '@/lib/nav/settings'
 import { formatMoneyFt } from '@/lib/sales/parse'
@@ -100,7 +99,6 @@ export default async function ForgalomPage({
   const dayParam = parseDayParam(sp.day)
   const period = monthBounds(year, month)
   const yearPeriod = yearBounds(year)
-  const prior = priorWindow(period.from, period.to)
 
   const supabase = await createClient()
   if (!supabase) {
@@ -137,7 +135,8 @@ export default async function ForgalomPage({
       ? dayParam
       : null
 
-  const [yearSummary, monthSummary, priorSummary, dayDetail] = configured
+  // Egy lean év-fetch (RPC) → hónap slice; prior full dump kikapcsolva.
+  const [yearSummary, dayDetail] = configured
     ? await Promise.all([
         getForgalomSummary(supabase, user.tenantId, {
           from: yearPeriod.from,
@@ -145,23 +144,19 @@ export default async function ForgalomPage({
           dateAxis,
           page: 1
         }),
-        getForgalomSummary(supabase, user.tenantId, {
-          from: period.from,
-          to: period.to,
-          dateAxis,
-          page
-        }),
-        getForgalomSummary(supabase, user.tenantId, {
-          from: prior.from,
-          to: prior.to,
-          dateAxis,
-          page: 1
-        }),
         dayInMonth
           ? getForgalomDayDetail(supabase, user.tenantId, dayInMonth, dateAxis)
           : Promise.resolve(null)
       ])
-    : [null, null, null, null]
+    : [null, null]
+
+  const monthSummary = yearSummary
+    ? sliceForgalomSummary(yearSummary, {
+        from: period.from,
+        to: period.to,
+        page
+      })
+    : null
 
   const season = yearSummary
     ? buildSeasonMonths(yearSummary.allDays, year)
@@ -243,7 +238,7 @@ export default async function ForgalomPage({
         </p>
       ) : (
         <>
-          <ForgalomYearStrip
+          <ForgalomYearStripLazy
             months={season}
             year={year}
             selectedMonth={month}
@@ -273,27 +268,8 @@ export default async function ForgalomPage({
 
               <ForgalomMetricStrip
                 summary={monthSummary}
-                prior={
-                  priorSummary
-                    ? {
-                        dayRevenueGross: priorSummary.dayRevenueGross,
-                        payCash: priorSummary.payCash,
-                        payCard: priorSummary.payCard,
-                        payTransfer: priorSummary.payTransfer,
-                        invoiceNet: priorSummary.invoiceNet,
-                        invoiceCount: priorSummary.invoiceCount,
-                        medianBasket: priorSummary.medianBasket,
-                        receiptGross: priorSummary.receiptGross,
-                        receiptCount: priorSummary.receiptCount
-                      }
-                    : null
-                }
+                prior={null}
                 title={`${monthLabel} részletek`}
-                view={view}
-              />
-
-              <ForgalomTrendChart
-                days={monthSummary.allDays}
                 view={view}
               />
 
@@ -340,10 +316,13 @@ export default async function ForgalomPage({
                                 Árbevétel
                               </DataTableHeaderCell>
                               <DataTableHeaderCell align="right">
-                                Átutalás
+                                Készpénz
                               </DataTableHeaderCell>
                               <DataTableHeaderCell align="right">
-                                Azonnali
+                                Kártya
+                              </DataTableHeaderCell>
+                              <DataTableHeaderCell align="right">
+                                Átutalás
                               </DataTableHeaderCell>
                               <DataTableHeaderCell align="right">
                                 Számla db
@@ -424,16 +403,24 @@ export default async function ForgalomPage({
                                     align="right"
                                     className="whitespace-nowrap tabular-nums"
                                   >
-                                    {d.payTransfer !== 0
-                                      ? formatMoneyFt(d.payTransfer)
+                                    {hasActivity
+                                      ? formatMoneyFt(d.payCash)
                                       : '—'}
                                   </DataTableCell>
                                   <DataTableCell
                                     align="right"
                                     className="whitespace-nowrap tabular-nums"
                                   >
-                                    {d.dayRevenueGross !== 0
-                                      ? formatMoneyFt(d.dayRevenueGross)
+                                    {hasActivity
+                                      ? formatMoneyFt(d.payCard)
+                                      : '—'}
+                                  </DataTableCell>
+                                  <DataTableCell
+                                    align="right"
+                                    className="whitespace-nowrap tabular-nums"
+                                  >
+                                    {d.payTransfer !== 0
+                                      ? formatMoneyFt(d.payTransfer)
                                       : '—'}
                                   </DataTableCell>
                                   <DataTableCell
