@@ -372,7 +372,7 @@ export async function getForgalomSummary(
   const ascending = [...byDay.values()].sort((a, b) =>
     a.day.localeCompare(b.day)
   )
-  const summary = summarizeDays(ascending, { ...opts, page })
+  const summary = summarizeDays(ascending, opts)
   return {
     ...summary,
     medianBasket: medianBasket(periodAmounts)
