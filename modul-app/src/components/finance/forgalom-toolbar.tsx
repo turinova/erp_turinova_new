@@ -8,7 +8,8 @@ type Props = {
   axis: 'issue' | 'delivery'
   year: number
   month: number
-  view: ForgalomMetricMode
+  /** Csak /penzugy/forgalom — Bejött/Árbevétel szegmens. */
+  view?: ForgalomMetricMode
   basePath?: string
 }
 
@@ -18,15 +19,15 @@ function href(
     axis: 'issue' | 'delivery'
     year: number
     month: number
-    view: ForgalomMetricMode
+    view?: ForgalomMetricMode
   }
 ) {
   const q = new URLSearchParams({
     axis: opts.axis,
     year: String(opts.year),
-    month: String(opts.month),
-    view: opts.view
+    month: String(opts.month)
   })
+  if (opts.view) q.set('view', opts.view)
   return `${basePath}?${q.toString()}`
 }
 
@@ -37,33 +38,37 @@ export function ForgalomToolbar({
   view,
   basePath = '/penzugy/forgalom'
 }: Props) {
+  const showMetricMode = view != null
+
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div
-        className="inline-flex shrink-0 rounded-md border border-border bg-subtle p-0.5"
-        role="group"
-        aria-label="Forgalom nézet"
-      >
-        {(
-          [
-            { id: 'bejott' as const, label: 'Bejött pénz' },
-            { id: 'arbevetel' as const, label: 'Árbevétel' }
-          ] as const
-        ).map((opt) => (
-          <Link
-            key={opt.id}
-            href={href(basePath, { axis, year, month, view: opt.id })}
-            className={cn(
-              'rounded-sm px-2.5 py-1 text-[12px] no-underline transition-colors',
-              view === opt.id
-                ? 'bg-surface font-semibold text-ink shadow-sm'
-                : 'text-ink-secondary hover:text-ink'
-            )}
-          >
-            {opt.label}
-          </Link>
-        ))}
-      </div>
+      {showMetricMode ? (
+        <div
+          className="inline-flex shrink-0 rounded-md border border-border bg-subtle p-0.5"
+          role="group"
+          aria-label="Forgalom nézet"
+        >
+          {(
+            [
+              { id: 'bejott' as const, label: 'Bejött pénz' },
+              { id: 'arbevetel' as const, label: 'Árbevétel' }
+            ] as const
+          ).map((opt) => (
+            <Link
+              key={opt.id}
+              href={href(basePath, { axis, year, month, view: opt.id })}
+              className={cn(
+                'rounded-sm px-2.5 py-1 text-[12px] no-underline transition-colors',
+                view === opt.id
+                  ? 'bg-surface font-semibold text-ink shadow-sm'
+                  : 'text-ink-secondary hover:text-ink'
+              )}
+            >
+              {opt.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
 
       <div
         className="flex flex-wrap items-center gap-1"
