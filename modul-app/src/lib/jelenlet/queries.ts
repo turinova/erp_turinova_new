@@ -558,20 +558,33 @@ export async function getCalendarMonth(
             : absHit.type === 'sick'
               ? 'sick'
               : 'other_absence'
+        const hasTime = Boolean(dayAtt?.arrival || dayAtt?.departure)
+        const lunch = hasTime && dayAtt ? effectiveLunch(dayAtt, emp) : null
+        const paid =
+          hasTime && dayAtt
+            ? computePaidMinutes({
+                arrival: dayAtt.arrival,
+                departure: dayAtt.departure,
+                lunchStart: lunch?.lunchStart ?? null,
+                lunchEnd: lunch?.lunchEnd ?? null,
+                shiftStart: emp.shiftStart,
+                shiftEnd: emp.shiftEnd
+              })
+            : 0
         cells[key] = {
           employeeId: emp.id,
           workDate: ymd,
           kind,
-          arrival: null,
-          departure: null,
-          lunchStart: null,
-          lunchEnd: null,
-          paidMinutes: 0,
+          arrival: dayAtt?.arrival ?? null,
+          departure: dayAtt?.departure ?? null,
+          lunchStart: dayAtt?.lunchStart ?? null,
+          lunchEnd: dayAtt?.lunchEnd ?? null,
+          paidMinutes: paid,
           calendarName: null,
-          source: null,
-          manuallyEdited: false,
-          arrivalSource: null,
-          departureSource: null
+          source: dayAtt?.source ?? null,
+          manuallyEdited: dayAtt?.manuallyEdited ?? false,
+          arrivalSource: dayAtt?.arrivalSource ?? null,
+          departureSource: dayAtt?.departureSource ?? null
         }
         continue
       }

@@ -112,7 +112,7 @@ export function generateSheetHtml(input: SheetHtmlInput): string {
       `<div class="summary-row"><span class="summary-label">Szombati munka:</span><span>${s.saturdayDays} nap${s.saturdayMinutes > 0 ? ` · ${formatHours(s.saturdayMinutes)} óra` : ''}</span></div>`
     )
   }
-  if (!official && s.leaveWorkDays > 0) {
+  if (s.leaveWorkDays > 0) {
     summaryRows.push(
       `<div class="summary-row"><span class="summary-label">Távollét + munka:</span><span>${s.leaveWorkDays} nap</span></div>`
     )

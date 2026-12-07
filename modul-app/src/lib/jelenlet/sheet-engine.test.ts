@@ -108,7 +108,7 @@ describe('belső (papír) sablon', () => {
     assert.equal(res.summary.overtimeMinutes, 90)
   })
 
-  it('szabadság + munka = szabadság (0 óra), a munka csak megjegyzés', () => {
+  it('belső ív: szabadság + munka órába számít', () => {
     const res = computeSheet(
       input(
         2026,
@@ -119,12 +119,10 @@ describe('belső (papír) sablon', () => {
       )
     )
     const r = row(res, '2026-09-15')
-    assert.equal(r.status, 'SZABADSÁG')
-    assert.equal(r.normalMinutes, 0)
-    assert.match(r.note ?? '', /bent volt/)
-    assert.equal(res.summary.daysWorked, 0)
-    assert.equal(res.summary.absentDays, 1)
+    assert.equal(r.status, 'SZABADSÁG + MUNKA')
+    assert.ok(r.normalMinutes > 0)
     assert.equal(res.summary.leaveWorkDays, 1)
+    assert.equal(res.summary.absentDays, 0)
   })
 
   it('szombat látszik, de az összesbe nem számít', () => {
@@ -208,7 +206,7 @@ describe('hivatalos sablon', () => {
     assert.ok(res.warnings.some((w) => w.date === '2026-09-15'))
   })
 
-  it('szabadság felülír: 0 óra, nincs idő', () => {
+  it('hivatalos: beteg + munka órába számít, státusz jelzi', () => {
     const res = computeSheet(
       input(
         2026,
@@ -219,8 +217,26 @@ describe('hivatalos sablon', () => {
       )
     )
     const r = row(res, '2026-09-15')
+    assert.equal(r.status, 'BETEGSZABADSÁG + MUNKA')
+    assert.ok(r.normalMinutes > 0)
+    assert.equal(res.summary.leaveWorkDays, 1)
+    assert.equal(res.summary.absentDays, 0)
+  })
+
+  it('leavePlusWork=leave: 0 óra, távollétként', () => {
+    const res = computeSheet(
+      input(
+        2026,
+        9,
+        { ...OFFICIAL_SHEET_RULES, leavePlusWork: 'leave' },
+        { '2026-09-15': att('07:30', '16:00') },
+        { '2026-09-15': 'sick' }
+      )
+    )
+    const r = row(res, '2026-09-15')
     assert.equal(r.status, 'BETEGSZABADSÁG')
-    assert.equal(r.arrival, null)
+    assert.equal(r.normalMinutes, 0)
+    assert.equal(res.summary.absentDays, 1)
   })
 })
 

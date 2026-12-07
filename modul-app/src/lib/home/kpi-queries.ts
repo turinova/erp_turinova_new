@@ -672,6 +672,10 @@ export async function getHomeJelenletKpis(
       if (kind === 'vacation') vacation += 1
       else if (kind === 'sick') sick += 1
       else otherAway += 1
+      if (dayAtt?.arrival) {
+        present += 1
+        continue
+      }
       if (awayNames.length < 3) awayNames.push(name)
       continue
     }

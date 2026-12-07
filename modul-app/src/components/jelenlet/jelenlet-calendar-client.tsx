@@ -324,7 +324,16 @@ function timeWithSource(
 }
 
 function cellHasManualTime(cell: CalendarCell | undefined): boolean {
-  if (!cell || (cell.kind !== 'complete' && cell.kind !== 'incomplete')) return false
+  if (!cell) return false
+  if (
+    cell.kind !== 'complete' &&
+    cell.kind !== 'incomplete' &&
+    cell.kind !== 'vacation' &&
+    cell.kind !== 'sick' &&
+    cell.kind !== 'other_absence'
+  ) {
+    return false
+  }
   return cell.arrivalSource === 'manual' || cell.departureSource === 'manual'
 }
 
@@ -342,9 +351,20 @@ function TimePart({
   )
 }
 
+function cellShowsTimes(cell: CalendarCell | undefined): boolean {
+  if (!cell) return false
+  return (
+    cell.kind === 'complete' ||
+    cell.kind === 'incomplete' ||
+    cell.kind === 'vacation' ||
+    cell.kind === 'sick' ||
+    cell.kind === 'other_absence'
+  )
+}
+
 function cellTimeContent(cell: CalendarCell | undefined): ReactNode | null {
-  if (!cell) return null
-  if (cell.kind === 'complete' && cell.arrival && cell.departure) {
+  if (!cell || !cellShowsTimes(cell)) return null
+  if (cell.arrival && cell.departure) {
     return (
       <span className="flex flex-col items-center leading-[1.15]">
         <TimePart time={cell.arrival} source={cell.arrivalSource} />
@@ -352,25 +372,48 @@ function cellTimeContent(cell: CalendarCell | undefined): ReactNode | null {
       </span>
     )
   }
-  if (cell.kind === 'incomplete') {
-    if (cell.arrival) {
-      return (
-        <span className="flex flex-col items-center leading-[1.15]">
-          <TimePart time={cell.arrival} source={cell.arrivalSource} />
-          <span>?</span>
-        </span>
-      )
-    }
-    if (cell.departure) {
-      return (
-        <span className="flex flex-col items-center leading-[1.15]">
-          <span>?</span>
-          <TimePart time={cell.departure} source={cell.departureSource} />
-        </span>
-      )
-    }
+  if (cell.arrival) {
+    return (
+      <span className="flex flex-col items-center leading-[1.15]">
+        <TimePart time={cell.arrival} source={cell.arrivalSource} />
+        <span>?</span>
+      </span>
+    )
+  }
+  if (cell.departure) {
+    return (
+      <span className="flex flex-col items-center leading-[1.15]">
+        <span>?</span>
+        <TimePart time={cell.departure} source={cell.departureSource} />
+      </span>
+    )
   }
   return null
+}
+
+function leaveWorkLabel(kind: CalendarCell['kind']): string | null {
+  if (kind === 'vacation') return 'Szab.'
+  if (kind === 'sick') return 'Beteg'
+  if (kind === 'other_absence') return 'Táv.'
+  return null
+}
+
+function isLeaveKind(kind: CalendarCell['kind'] | undefined): boolean {
+  return kind === 'vacation' || kind === 'sick' || kind === 'other_absence'
+}
+
+/** Teljes nap az óraösszesítőhöz: kész nap, vagy távollét mellett mindkét idő. */
+function cellCountsInHourTotals(cell: CalendarCell | undefined): boolean {
+  if (!cell?.arrival || !cell.departure) return false
+  return cell.kind === 'complete' || isLeaveKind(cell.kind)
+}
+
+/** Hiányos: incomplete, vagy távollét mellett csak az egyik idő. */
+function cellIsIncompleteRecord(cell: CalendarCell | undefined): boolean {
+  if (!cell) return false
+  if (cell.kind === 'incomplete') return true
+  if (!isLeaveKind(cell.kind)) return false
+  return Boolean(cell.arrival || cell.departure) && !(cell.arrival && cell.departure)
 }
 
 function TimeSourceTag({ source }: { source: AttendanceTimeSource | null }) {
@@ -457,17 +500,36 @@ function cellHoverLines(
       break
     }
     case 'vacation':
-      lines.push(ABSENCE_TYPE_LABEL.vacation)
-      if (canWrite) lines.push('Kattints a módosításhoz')
-      break
     case 'sick':
-      lines.push(ABSENCE_TYPE_LABEL.sick)
+    case 'other_absence': {
+      const away =
+        cell.kind === 'vacation'
+          ? ABSENCE_TYPE_LABEL.vacation
+          : cell.kind === 'sick'
+            ? ABSENCE_TYPE_LABEL.sick
+            : 'Távollét (fizetés nélküli / egyéb)'
+      lines.push(away)
+      if (cell.arrival || cell.departure) {
+        lines.push(
+          cell.kind === 'sick'
+            ? 'Betegszabadság, munkaidő is rögzítve.'
+            : cell.kind === 'vacation'
+              ? 'Szabadság, munkaidő is rögzítve.'
+              : 'Távollét, munkaidő is rögzítve.'
+        )
+        if (cell.arrival) {
+          lines.push(`Érkezés: ${timeWithSource(cell.arrival, cell.arrivalSource)}`)
+        }
+        if (cell.departure) {
+          lines.push(`Távozás: ${timeWithSource(cell.departure, cell.departureSource)}`)
+        }
+        if (cell.arrival && cell.departure) {
+          lines.push(`Fizetett: ${minutesToHoursLabel(cell.paidMinutes)} ó`)
+        }
+      }
       if (canWrite) lines.push('Kattints a módosításhoz')
       break
-    case 'other_absence':
-      lines.push('Távollét (fizetés nélküli / egyéb)')
-      if (canWrite) lines.push('Kattints a módosításhoz')
-      break
+    }
     case 'rest':
       lines.push(
         cell.calendarName
@@ -537,12 +599,26 @@ function cellDisplay(cell: CalendarCell | undefined): {
           'bg-warning-soft text-ink ring-1 ring-inset ring-warning/45 font-semibold'
       }
     case 'vacation':
+      if (cell.arrival || cell.departure) {
+        return {
+          text: '',
+          className:
+            'bg-info-soft text-ink font-semibold ring-1 ring-inset ring-success/45 hover:bg-info-soft/80'
+        }
+      }
       return {
         text: 'Szab.',
         className:
           'bg-success text-white font-semibold hover:bg-success/90'
       }
     case 'sick':
+      if (cell.arrival || cell.departure) {
+        return {
+          text: '',
+          className:
+            'bg-info-soft text-ink font-semibold ring-1 ring-inset ring-danger/45 hover:bg-info-soft/80'
+        }
+      }
       return {
         text: 'Beteg',
         className:
@@ -550,7 +626,7 @@ function cellDisplay(cell: CalendarCell | undefined): {
       }
     case 'other_absence':
       return {
-        text: 'Táv.',
+        text: cell.arrival || cell.departure ? '' : 'Táv.',
         className:
           'bg-info-soft text-ink font-semibold hover:bg-info-soft/80'
       }
@@ -584,16 +660,16 @@ function computeGlance(data: CalendarMonthData) {
       if (!cell) continue
       if (cell.kind === 'vacation') {
         vacation += 1
-        if (ymd === today) {
+        if (ymd === today && !cell.arrival) {
           todayAway.push({ name: emp.name, label: 'Szabadság' })
         }
       } else if (cell.kind === 'sick') {
         sick += 1
-        if (ymd === today) {
+        if (ymd === today && !cell.arrival) {
           todayAway.push({ name: emp.name, label: 'Beteg' })
         }
       } else if (cell.kind === 'other_absence') {
-        if (ymd === today) {
+        if (ymd === today && !cell.arrival) {
           todayAway.push({ name: emp.name, label: 'Távollét' })
         }
       }
@@ -602,8 +678,8 @@ function computeGlance(data: CalendarMonthData) {
         onlyPast: true,
         todayYmd: today
       })
-      // Üres szombat nem teendő (lehetőség); hiányos rögzítés igen.
-      if (cell.kind === 'incomplete' && ymd < today) {
+      // Üres szombat nem teendő (lehetőség); hiányos rögzítés igen (távollét + egy idő is).
+      if (cellIsIncompleteRecord(cell) && ymd < today) {
         incomplete += 1
         rowAttention[emp.id]!.incomplete += 1
         const missing: string[] = []
@@ -727,6 +803,8 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
   const [employeeId, setEmployeeId] = useState<string | null>(null)
   const [workDate, setWorkDate] = useState('')
   const [mode, setMode] = useState<DayMode>('work')
+  const [alsoWorked, setAlsoWorked] = useState(false)
+  const [openedHadTimes, setOpenedHadTimes] = useState(false)
   const [arrival, setArrival] = useState(DEFAULT_ARRIVAL)
   const [departure, setDeparture] = useState(DEFAULT_DEPARTURE)
   const [note, setNote] = useState('')
@@ -789,15 +867,15 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
       }
       for (const ymd of data.dates) {
         const cell = data.cells[`${emp.id}|${ymd}`]
-        if (cell?.kind !== 'complete') continue
+        if (!cellCountsInHourTotals(cell)) continue
         const dow = dowOf(ymd)
-        const lunch = effectiveLunch(cell, emp)
+        const lunch = effectiveLunch(cell!, emp)
         const split = computeDaySplit({
-          arrival: cell.arrival,
-          departure: cell.departure,
+          arrival: cell!.arrival,
+          departure: cell!.departure,
           lunchStart: lunch.lunchStart,
           lunchEnd: lunch.lunchEnd,
-          weekend: (dow === 0 || dow === 6) && !cell.calendarName,
+          weekend: (dow === 0 || dow === 6) && !cell!.calendarName,
           graceMinutes: totalsRules.graceMinutes,
           employee: policy
         })
@@ -984,9 +1062,14 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
     const shiftDep = timeHm(emp?.shiftEnd, DEFAULT_DEPARTURE)
     setEmployeeId(eid)
     setWorkDate(ymd)
+    const hadTimes = Boolean(cell?.arrival || cell?.departure)
+    setOpenedHadTimes(hadTimes)
     if (cell?.kind === 'vacation') setMode('vacation')
     else if (cell?.kind === 'sick') setMode('sick')
     else setMode('work')
+    setAlsoWorked(
+      (cell?.kind === 'vacation' || cell?.kind === 'sick') && hadTimes
+    )
     setArrival(cell?.arrival ?? shiftArr)
     setDeparture(cell?.departure ?? shiftDep)
     setNote('')
@@ -1007,12 +1090,16 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
   function save() {
     if (!employeeId) return
     startTransition(async () => {
+      const withTimes =
+        mode === 'work' ||
+        ((mode === 'vacation' || mode === 'sick') && alsoWorked)
       const result = await saveAttendanceDayAction({
         employeeId,
         workDate,
         mode,
-        arrivalTime: mode === 'work' ? arrival : null,
-        departureTime: mode === 'work' ? departure : null,
+        alsoWorked: mode === 'vacation' || mode === 'sick' ? alsoWorked : false,
+        arrivalTime: withTimes ? arrival || null : null,
+        departureTime: withTimes ? departure || null : null,
         lunchStart: null,
         lunchEnd: null,
         note: note || null
@@ -1494,6 +1581,8 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
                           const isHoliday = holidayByDate.has(ymd)
                           const disp = cellDisplay(cell)
                           const timeContent = cellTimeContent(cell)
+                          const leaveMark =
+                            timeContent && cell ? leaveWorkLabel(cell.kind) : null
                           const manualMark = cellHasManualTime(cell)
                           const isPast = ymd < glance.today
                           const scheduleExpected = isExpectedWorkDay(
@@ -1510,13 +1599,13 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
                           const shiftStart = policy?.shiftStart ?? emp.shiftStart
                           const shiftEnd = policy?.shiftEnd ?? emp.shiftEnd
                           const deviation =
-                            cell?.kind === 'complete' &&
+                            cellCountsInHourTotals(cell) &&
                             dow !== 0 &&
                             dow !== 6 &&
-                            !cell.calendarName
+                            !cell?.calendarName
                               ? classifyShiftDeviation({
-                                  arrival: cell.arrival,
-                                  departure: cell.departure,
+                                  arrival: cell!.arrival,
+                                  departure: cell!.departure,
                                   shiftStart,
                                   shiftEnd,
                                   graceMinutes: totalsRules.graceMinutes
@@ -1544,17 +1633,31 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
                           const shortTip: string[] | null =
                             deviation && deviation.kind !== 'ok'
                               ? [who, deviationShortLine(deviation)]
-                              : cell?.kind === 'incomplete'
-                                ? [who, cell.arrival ? 'Hiányzik a távozás' : 'Hiányzik az érkezés']
-                                : emptyWork
-                                  ? [who, 'Hiányzó nap — nincs rögzítve']
-                                  : cell?.kind === 'rest'
-                                    ? [who, cell.calendarName ?? 'Ünnep / pihenőnap']
-                                    : null
+                              : cellIsIncompleteRecord(cell)
+                                ? [
+                                    who,
+                                    cell!.arrival
+                                      ? 'Hiányzik a távozás'
+                                      : 'Hiányzik az érkezés'
+                                  ]
+                                : isLeaveKind(cell?.kind) &&
+                                    cell?.arrival &&
+                                    cell.departure
+                                  ? [
+                                      who,
+                                      cell.kind === 'sick'
+                                        ? 'Betegszabadság, munkaidő is rögzítve.'
+                                        : cell.kind === 'vacation'
+                                          ? 'Szabadság, munkaidő is rögzítve.'
+                                          : 'Távollét, munkaidő is rögzítve.'
+                                    ]
+                                  : emptyWork
+                                    ? [who, 'Hiányzó nap — nincs rögzítve']
+                                    : cell?.kind === 'rest'
+                                      ? [who, cell.calendarName ?? 'Ünnep / pihenőnap']
+                                      : null
                           const statusFill =
-                            cell?.kind === 'vacation' ||
-                            cell?.kind === 'sick' ||
-                            cell?.kind === 'other_absence' ||
+                            isLeaveKind(cell?.kind) ||
                             cell?.kind === 'incomplete' ||
                             cell?.kind === 'complete'
 
@@ -1618,8 +1721,17 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
                                   <span className="text-[12px] font-semibold text-warning-ink">
                                     —
                                   </span>
+                                ) : timeContent ? (
+                                  <span className="flex flex-col items-center leading-[1.05]">
+                                    {timeContent}
+                                    {leaveMark ? (
+                                      <span className="text-[9px] font-semibold leading-none text-ink-secondary">
+                                        {leaveMark}
+                                      </span>
+                                    ) : null}
+                                  </span>
                                 ) : (
-                                  (timeContent ?? disp.text)
+                                  disp.text
                                 )}
                                 {manualMark ? (
                                   <PencilLine
@@ -1735,6 +1847,15 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
           <LegendSwatch className="bg-success text-white" label="Szabadság">
             Szab.
           </LegendSwatch>
+          <LegendSwatch
+            className="bg-info-soft text-ink ring-1 ring-inset ring-success/45"
+            label="Szabadság és munka"
+          >
+            <span className="flex flex-col items-center leading-none">
+              <span>8–16</span>
+              <span className="text-[8px] font-semibold text-ink-secondary">Szab.</span>
+            </span>
+          </LegendSwatch>
           <LegendSwatch className="bg-danger text-white" label="Beteg">
             B
           </LegendSwatch>
@@ -1776,14 +1897,14 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
                 {
                   id: 'vacation' as const,
                   label: 'Szabadság',
-                  hint: 'Egész nap távol',
+                  hint: 'Fizetett nap, bejöhetett',
                   active: 'border-success bg-success text-white',
                   idle: 'border-success/35 bg-success-soft text-success-ink hover:bg-success-soft/80'
                 },
                 {
                   id: 'sick' as const,
                   label: 'Beteg voltam',
-                  hint: 'Betegszabadság',
+                  hint: 'Betegszabadság, bejöhetett',
                   active: 'border-danger bg-danger text-white',
                   idle: 'border-danger/35 bg-danger-soft text-danger-ink hover:bg-danger-soft/80'
                 },
@@ -1803,7 +1924,14 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
                   'rounded-md border px-3 py-2.5 text-left transition-colors',
                   mode === m.id ? m.active : m.idle
                 )}
-                onClick={() => setMode(m.id)}
+                onClick={() => {
+                  setMode(m.id)
+                  if (m.id === 'vacation' || m.id === 'sick') {
+                    if (openedHadTimes) setAlsoWorked(true)
+                  } else {
+                    setAlsoWorked(false)
+                  }
+                }}
               >
                 <span className="block text-[14px] font-semibold leading-tight">
                   {m.label}
@@ -1820,7 +1948,27 @@ export function JelenletCalendarClient({ data, canWrite, today, totalsRules }: P
             ))}
           </div>
 
-          {mode === 'work' ? (
+          {mode === 'vacation' || mode === 'sick' ? (
+            <label className="flex items-start gap-2 rounded-md border border-border bg-subtle px-3 py-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-3.5"
+                checked={alsoWorked}
+                onChange={(e) => setAlsoWorked(e.target.checked)}
+              />
+              <span>
+                <span className="block text-[14px] font-semibold leading-tight text-ink">
+                  Az nap be is jött
+                </span>
+                <span className="mt-0.5 block text-[12px] leading-tight text-ink-secondary">
+                  A szabadság megmarad, az érkezés és a távozás is látszik a naptárban.
+                </span>
+              </span>
+            </label>
+          ) : null}
+
+          {mode === 'work' ||
+          ((mode === 'vacation' || mode === 'sick') && alsoWorked) ? (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <FormField label="Érkezés" htmlFor="arr" required>

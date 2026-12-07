@@ -90,6 +90,8 @@ export const attendanceDayFormSchema = z
     employeeId: z.string().uuid(),
     workDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     mode: dayModeSchema,
+    /** Szabadság/beteg mellett aznap rögzített érkezés–távozás is marad. */
+    alsoWorked: z.boolean().optional(),
     arrivalTime: timeField,
     departureTime: timeField,
     lunchStart: timeField,
@@ -97,7 +99,10 @@ export const attendanceDayFormSchema = z
     note: z.string().trim().max(500).optional().nullable()
   })
   .superRefine((d, ctx) => {
-    if (d.mode !== 'work') return
+    const needsTimes =
+      d.mode === 'work' ||
+      ((d.mode === 'vacation' || d.mode === 'sick') && d.alsoWorked)
+    if (!needsTimes) return
     if (!d.arrivalTime && !d.departureTime) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

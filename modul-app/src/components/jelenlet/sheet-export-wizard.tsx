@@ -659,7 +659,7 @@ export function SheetExportWizard({
                     value={r.leavePlusWork}
                     options={[
                       { value: 'leave', label: 'Távollétként (0 óra)' },
-                      { value: 'work', label: 'Munkaként' }
+                      { value: 'work', label: 'Munkaként (órák beleszámítanak)' }
                     ]}
                     onChange={(v) => patch({ leavePlusWork: v })}
                   />
@@ -668,7 +668,7 @@ export function SheetExportWizard({
                     value={r.holidayPlusWork}
                     options={[
                       { value: 'holiday', label: 'Munkaszünetként' },
-                      { value: 'work', label: 'Munkaként' }
+                      { value: 'work', label: 'Munkaként (órák beleszámítanak)' }
                     ]}
                     onChange={(v) => patch({ holidayPlusWork: v })}
                   />

@@ -12,7 +12,10 @@ import {
 } from '@/lib/jelenlet/parse'
 import { normalizeTime } from '@/lib/jelenlet/hours'
 import { toTimeSource, type AttendanceTimeSource } from '@/lib/jelenlet/queries'
-import { requireWritableTenant } from '@/lib/tenancy/writable-context'
+import {
+  requireWritableTenant,
+  type WritableTenantContext
+} from '@/lib/tenancy/writable-context'
 
 export type JelenletActionResult =
   | { ok: true; id?: string }
@@ -313,6 +316,73 @@ export async function deleteAbsenceAction(input: {
   return { ok: true }
 }
 
+async function upsertAttendanceDay(
+  supabase: Extract<WritableTenantContext, { ok: true }>['supabase'],
+  tenantId: string,
+  d: {
+    employeeId: string
+    workDate: string
+    arrivalTime: string | null
+    departureTime: string | null
+    lunchStart: string | null
+    lunchEnd: string | null
+    note?: string | null
+  }
+): Promise<JelenletActionResult> {
+  const { data: existing } = await supabase
+    .from('hr_attendance_days')
+    .select('arrival_time, departure_time, arrival_source, departure_source, source')
+    .eq('tenant_id', tenantId)
+    .eq('employee_id', d.employeeId)
+    .eq('work_date', d.workDate)
+    .maybeSingle()
+
+  const fieldSource = (
+    next: string | null,
+    prevTime: unknown,
+    prevSource: unknown
+  ): AttendanceTimeSource | null => {
+    if (!next) return null
+    if (normalizeTime(prevTime as string | null) === next) {
+      return toTimeSource(prevSource) ?? 'manual'
+    }
+    return 'manual'
+  }
+  const arrivalSource = fieldSource(
+    d.arrivalTime,
+    existing?.arrival_time,
+    existing?.arrival_source
+  )
+  const departureSource = fieldSource(
+    d.departureTime,
+    existing?.departure_time,
+    existing?.departure_source
+  )
+  const anyManual = arrivalSource === 'manual' || departureSource === 'manual'
+
+  const { error } = await supabase.from('hr_attendance_days').upsert(
+    {
+      tenant_id: tenantId,
+      employee_id: d.employeeId,
+      work_date: d.workDate,
+      arrival_time: d.arrivalTime,
+      departure_time: d.departureTime,
+      lunch_start: d.lunchStart,
+      lunch_end: d.lunchEnd,
+      source: (existing?.source as string | null) ?? 'manual',
+      manually_edited: anyManual,
+      arrival_source: arrivalSource,
+      departure_source: departureSource,
+      note: d.note || null,
+      updated_at: new Date().toISOString()
+    },
+    { onConflict: 'employee_id,work_date' }
+  )
+
+  if (error) return { ok: false, message: error.message }
+  return { ok: true }
+}
+
 export async function saveAttendanceDayAction(
   values: AttendanceDayFormInput
 ): Promise<JelenletActionResult> {
@@ -360,13 +430,6 @@ export async function saveAttendanceDayAction(
 
   if (d.mode === 'vacation' || d.mode === 'sick') {
     await ctx.supabase
-      .from('hr_attendance_days')
-      .delete()
-      .eq('tenant_id', tenantId)
-      .eq('employee_id', d.employeeId)
-      .eq('work_date', d.workDate)
-
-    await ctx.supabase
       .from('hr_absences')
       .delete()
       .eq('tenant_id', tenantId)
@@ -383,11 +446,24 @@ export async function saveAttendanceDayAction(
       note: d.note || null
     })
     if (error) return { ok: false, message: error.message }
+
+    if (d.alsoWorked) {
+      const wrote = await upsertAttendanceDay(ctx.supabase, tenantId, d)
+      if (!wrote.ok) return wrote
+    } else {
+      await ctx.supabase
+        .from('hr_attendance_days')
+        .delete()
+        .eq('tenant_id', tenantId)
+        .eq('employee_id', d.employeeId)
+        .eq('work_date', d.workDate)
+    }
+
     revalidateHr(d.employeeId)
     return { ok: true }
   }
 
-  // work mode — remove single-day absences covering this day
+  // Bent voltam: csak az egynapos távollétet veszi le. Többnapos szabadság tartomány marad.
   await ctx.supabase
     .from('hr_absences')
     .delete()
@@ -396,61 +472,8 @@ export async function saveAttendanceDayAction(
     .eq('start_date', d.workDate)
     .eq('end_date', d.workDate)
 
-  // Null lunch a napon = követi a dolgozó alapját (ne másoljuk ide az emp lunchöt).
-  const lunchStart = d.lunchStart
-  const lunchEnd = d.lunchEnd
-
-  const { data: existing } = await ctx.supabase
-    .from('hr_attendance_days')
-    .select('arrival_time, departure_time, arrival_source, departure_source, source')
-    .eq('tenant_id', tenantId)
-    .eq('employee_id', d.employeeId)
-    .eq('work_date', d.workDate)
-    .maybeSingle()
-
-  const fieldSource = (
-    next: string | null,
-    prevTime: unknown,
-    prevSource: unknown
-  ): AttendanceTimeSource | null => {
-    if (!next) return null
-    if (normalizeTime(prevTime as string | null) === next) {
-      return toTimeSource(prevSource) ?? 'manual'
-    }
-    return 'manual'
-  }
-  const arrivalSource = fieldSource(
-    d.arrivalTime,
-    existing?.arrival_time,
-    existing?.arrival_source
-  )
-  const departureSource = fieldSource(
-    d.departureTime,
-    existing?.departure_time,
-    existing?.departure_source
-  )
-  const anyManual = arrivalSource === 'manual' || departureSource === 'manual'
-
-  const { error } = await ctx.supabase.from('hr_attendance_days').upsert(
-    {
-      tenant_id: tenantId,
-      employee_id: d.employeeId,
-      work_date: d.workDate,
-      arrival_time: d.arrivalTime,
-      departure_time: d.departureTime,
-      lunch_start: lunchStart,
-      lunch_end: lunchEnd,
-      source: (existing?.source as string | null) ?? 'manual',
-      manually_edited: anyManual,
-      arrival_source: arrivalSource,
-      departure_source: departureSource,
-      note: d.note || null,
-      updated_at: new Date().toISOString()
-    },
-    { onConflict: 'employee_id,work_date' }
-  )
-
-  if (error) return { ok: false, message: error.message }
+  const wrote = await upsertAttendanceDay(ctx.supabase, tenantId, d)
+  if (!wrote.ok) return wrote
   revalidateHr(d.employeeId)
   return { ok: true }
 }

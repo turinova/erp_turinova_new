@@ -41,7 +41,7 @@ export const OFFICIAL_SHEET_RULES: SheetRules = {
   rotationTypeIds: [],
   saturday: 'shift_next_workday',
   saturdayMaxMinutes: 240,
-  leavePlusWork: 'leave',
+  leavePlusWork: 'work',
   holidayPlusWork: 'holiday',
   incomplete: 'blank',
   showEmployeeSignature: true
@@ -58,7 +58,7 @@ export const INTERNAL_SHEET_RULES: SheetRules = {
   rotationTypeIds: [],
   saturday: 'show_excluded',
   saturdayMaxMinutes: 480,
-  leavePlusWork: 'leave',
+  leavePlusWork: 'work',
   holidayPlusWork: 'holiday',
   incomplete: 'label',
   showEmployeeSignature: false

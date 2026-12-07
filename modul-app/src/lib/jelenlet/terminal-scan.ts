@@ -144,24 +144,6 @@ export async function processJelenletTerminalScan(
   const workDate = budapestTodayYmd()
   const nowHm = budapestTimeHm()
 
-  const { data: absence } = await admin
-    .from('hr_absences')
-    .select('id')
-    .eq('tenant_id', tenantId)
-    .eq('employee_id', employeeId)
-    .lte('start_date', workDate)
-    .gte('end_date', workDate)
-    .limit(1)
-    .maybeSingle()
-
-  if (absence?.id) {
-    return {
-      ok: false,
-      status: 409,
-      message: 'Ma távollét van rögzítve — terminál nem ír.'
-    }
-  }
-
   const { data: day } = await admin
     .from('hr_attendance_days')
     .select(
