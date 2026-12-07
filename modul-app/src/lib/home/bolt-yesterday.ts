@@ -6,6 +6,7 @@ import {
   WEEKDAY_LABELS_HU,
   avgBasket,
   formatDeltaPct,
+  isForgalomClosedDay,
   medianBasket,
   weekdayIndexMon0
 } from '@/lib/nav/forgalom-range'
@@ -300,17 +301,23 @@ async function loadDayMedianBaskets(
   return out
 }
 
+/** Utolsó nyitvatartási nap: vasárnap → előző szombat. */
+export function lastOpenShopDay(ymd: string): string {
+  return isForgalomClosedDay(ymd) ? addDaysYmd(ymd, -1) : ymd
+}
+
 /**
  * Home „Tegnapi bolt” — tegnapi OPG + kimenő számla db.
  * null = egyik tábla sem elérhető.
  * Prefer: `home_bolt_day_agg` RPC (migráció 20261037); fallback: raw rows.
  * Kosár KPI: medián (nyugta-szint).
+ * Vasárnap zárva: hétfőn a szombatot mutatja (nem a 0-ás vasárnapot).
  */
 export async function getHomeBoltYesterdayKpis(
   supabase: SupabaseClient,
   tenantId: string
 ): Promise<HomeBoltYesterdayKpis | null> {
-  const yesterday = budapestYesterdayYmd()
+  const yesterday = lastOpenShopDay(budapestYesterdayYmd())
   const priorWeek = addDaysYmd(yesterday, -7)
   // Aggregátum: múlt heti azonos nap + elmúlt 7 nap (chart).
   const rangeFrom = priorWeek
@@ -383,6 +390,7 @@ export async function getHomeBoltYesterdayKpis(
   const last7Days: HomeBoltDayPoint[] = []
   for (let i = 0; i < 7; i++) {
     const ymd = addDaysYmd(chartFrom, i)
+    if (isForgalomClosedDay(ymd)) continue
     const slot = byDay.get(ymd) ?? { gross: 0, count: 0, invoiceCount: 0 }
     last7Days.push({
       ymd,

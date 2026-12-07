@@ -4,7 +4,19 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { buildBoltVerdict } from './bolt-yesterday'
+import { buildBoltVerdict, lastOpenShopDay } from './bolt-yesterday'
+
+describe('lastOpenShopDay', () => {
+  it('vasárnap → előző szombat', () => {
+    // 2026-12-06 vasárnap, 2026-12-05 szombat
+    assert.equal(lastOpenShopDay('2026-12-06'), '2026-12-05')
+  })
+
+  it('szombat / hétköznap változatlan', () => {
+    assert.equal(lastOpenShopDay('2026-12-05'), '2026-12-05')
+    assert.equal(lastOpenShopDay('2026-12-08'), '2026-12-08')
+  })
+})
 
 describe('buildBoltVerdict', () => {
   it('empty → null', () => {

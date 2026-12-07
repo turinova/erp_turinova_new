@@ -1,4 +1,5 @@
 import {
+  FORGALOM_CLOSED_WEEKDAY,
   WEEKDAY_LABELS_HU,
   avgBasket,
   compactFt,
@@ -207,20 +208,23 @@ export function buildWeekdayProfile(
     }
   }
 
-  return buckets.map((b) => {
-    const closed = b.boltDays === 0 && b.invoiceDays === 0
-    return {
-      weekday: b.weekday,
-      label: b.label,
-      /** Átlagos napi bejött (KP + kártya). */
-      avgBolt: b.boltDays > 0 ? b.boltSum / b.boltDays : 0,
-      avgInvoice: b.invoiceDays > 0 ? b.invoiceSum / b.invoiceDays : 0,
-      avgArbevetel:
-        b.arbevetelDays > 0 ? b.arbevetelSum / b.arbevetelDays : 0,
-      daysWithBolt: b.boltDays,
-      closed
-    }
-  })
+  // Vasárnap (zárva) sosem jelenik meg a Hét napja sávban.
+  return buckets
+    .filter((b) => b.weekday !== FORGALOM_CLOSED_WEEKDAY)
+    .map((b) => {
+      const closed = b.boltDays === 0 && b.invoiceDays === 0
+      return {
+        weekday: b.weekday,
+        label: b.label,
+        /** Átlagos napi bejött (KP + kártya). */
+        avgBolt: b.boltDays > 0 ? b.boltSum / b.boltDays : 0,
+        avgInvoice: b.invoiceDays > 0 ? b.invoiceSum / b.invoiceDays : 0,
+        avgArbevetel:
+          b.arbevetelDays > 0 ? b.arbevetelSum / b.arbevetelDays : 0,
+        daysWithBolt: b.boltDays,
+        closed
+      }
+    })
 }
 
 export function findStrongestDay(

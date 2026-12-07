@@ -279,6 +279,7 @@ export default async function ForgalomPage({
                   {isRevenue
                     ? `Átlagos árbevétel / nap · ${monthLabel}`
                     : `Átlagos bejött pénz / nap · ${monthLabel}`}
+                  {' · H–Sz (vasárnap zárva)'}
                   {strongest ? ` · legerősebb: ${strongest.day}` : ''}
                 </p>
                 <ForgalomWeekdayChart rows={weekday} view={view} />

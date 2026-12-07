@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { medianBasket } from '@/lib/nav/forgalom-range'
+import { isForgalomClosedDay, medianBasket } from '@/lib/nav/forgalom-range'
 import {
   budapestDayEndInclusiveIso,
   budapestDayRangeIso,
@@ -96,7 +96,10 @@ function summarizeDays(
   }
 ): ForgalomSummary {
   const page = Math.max(1, opts.page ?? 1)
-  const descending = [...ascending].sort((a, b) => b.day.localeCompare(a.day))
+  // Napi tábla / lapozó: vasárnap (zárva) kimarad; KPI összegek allDays-ből jönnek.
+  const descending = [...ascending]
+    .filter((d) => !isForgalomClosedDay(d.day))
+    .sort((a, b) => b.day.localeCompare(a.day))
   const totalDays = descending.length
   const start = (page - 1) * PAGE_SIZE
   const days = descending.slice(start, start + PAGE_SIZE)

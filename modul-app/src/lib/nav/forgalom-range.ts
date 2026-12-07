@@ -173,6 +173,13 @@ export function weekdayIndexMon0(ymd: string): number {
   return js === 0 ? 6 : js - 1
 }
 
+/** Bolt zárva: vasárnap (Hétfő=0 … Vasárnap=6). */
+export const FORGALOM_CLOSED_WEEKDAY = 6
+
+export function isForgalomClosedDay(ymd: string): boolean {
+  return weekdayIndexMon0(ymd) === FORGALOM_CLOSED_WEEKDAY
+}
+
 export function compactFt(n: number): string {
   if (Math.abs(n) >= 1_000_000) {
     return `${(n / 1_000_000).toLocaleString('hu-HU', {
