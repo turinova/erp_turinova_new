@@ -19,12 +19,16 @@ export async function setBiometricLockEnabled(on: boolean): Promise<void> {
   else await SecureStore.deleteItemAsync(LOCK_KEY)
 }
 
-/** Első sikeres jelszavas belépés után: ha van Face ID / ujjlenyomat, kapcsold be. */
+/** Explicit bekapcsolás (Több / megerősítés után) — nem auto login után. */
 export async function enableBiometricLockIfAvailable(): Promise<boolean> {
   const ok = await isBiometricHardwareAvailable()
   if (!ok) return false
   await setBiometricLockEnabled(true)
   return true
+}
+
+export async function disableBiometricLock(): Promise<void> {
+  await setBiometricLockEnabled(false)
 }
 
 export async function authenticateBiometric(): Promise<boolean> {

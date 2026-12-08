@@ -27,7 +27,7 @@ export default function SignInScreen() {
   const passwordRef = useRef<{ focus: () => void } | null>(null)
 
   if (session && current) {
-    return <Redirect href="/" />
+    return <Redirect href="/(app)/(kezdolap)" />
   }
 
   const canSubmit =

@@ -9,6 +9,11 @@
     "scheme": "vezetoi",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F4F4F5"
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "hu.optinova.vezetoi",
@@ -40,6 +45,14 @@
       "expo-dev-client",
       "expo-secure-store",
       "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4F4F5",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200
+        }
+      ],
       [
         "expo-local-authentication",
         {

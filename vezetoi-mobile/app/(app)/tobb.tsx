@@ -1,11 +1,16 @@
 import Constants from 'expo-constants'
 import * as Haptics from 'expo-haptics'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
 
 import { useAuth } from '@/features/auth/auth-context'
+import { useBiometricLock } from '@/features/auth/biometric-lock'
 import { useFlags } from '@/features/tenant/flags-context'
 import { WEB_ORIGIN } from '@/lib/api'
+import {
+  biometricLabel,
+  isBiometricHardwareAvailable
+} from '@/lib/biometric'
 import { TENANT_ROLE_LABELS } from '@/lib/memberships'
 import { ConfirmDialog, ListRow, ListSection, Screen } from '@/ui'
 
@@ -16,11 +21,22 @@ const APP_VERSION = Constants.expoConfig?.version ?? ''
 export default function TobbScreen() {
   const { user, current, memberships, selectTenant, signOut, refreshMemberships } =
     useAuth()
+  const { lockEnabled, setLockEnabled } = useBiometricLock()
   const { refresh: refreshFlags } = useFlags()
   const [refreshing, setRefreshing] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [bioAvailable, setBioAvailable] = useState(false)
+  const [bioLabel, setBioLabel] = useState('Face ID')
+  const [bioBusy, setBioBusy] = useState(false)
+
+  useEffect(() => {
+    void (async () => {
+      setBioAvailable(await isBiometricHardwareAvailable())
+      setBioLabel(await biometricLabel())
+    })()
+  }, [])
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
@@ -73,6 +89,30 @@ export default function TobbScreen() {
             )
           })}
         </ListSection>
+
+        {bioAvailable ? (
+          <ListSection
+            footer={`${bioLabel} feloldás a háttérbe küldés után. Kapcsold be, ha szeretnéd.`}
+          >
+            <ListRow
+              key="biometria"
+              title={`${bioLabel} feloldás`}
+              value={lockEnabled ? 'Be' : 'Ki'}
+              valueTone="muted"
+              onPress={
+                bioBusy
+                  ? undefined
+                  : () => {
+                      setBioBusy(true)
+                      void Haptics.selectionAsync()
+                      void setLockEnabled(!lockEnabled).finally(() =>
+                        setBioBusy(false)
+                      )
+                    }
+              }
+            />
+          </ListSection>
+        ) : null}
 
         <ListSection>
           <ListRow

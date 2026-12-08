@@ -41,7 +41,7 @@ Telepített preview buildön:
 ### 4) Review Notes (App Store Connect, angol)
 
 ```
-Demo account (no 2FA):
+Demo account (no 2FA / no MFA):
 Email: review@turinova.hu
 Password: <a 2. lépésben választott jelszó>
 
@@ -49,12 +49,19 @@ This is a B2B leadership app for Turinova ERP customers (multi-tenant).
 Accounts are provisioned by the company admin — there is no public sign-up.
 Account deletion request: More → "Fiók törlésének kérése" (email to info@turinova.hu).
 
+Face ID / biometrics: optional. After sign-in the app does NOT force Face ID.
+Enable/disable under More → Face ID. Use password anytime via "Jelszóval belépés".
+
 Walkthrough:
-1. Sign in with the demo account
+1. Sign in with the demo account (email + password)
 2. Home — today’s orders / quotes / foot traffic / “Bent most”
 3. Jelenlét — attendance for today; tap days in the week strip
 4. Belépők — visitor counts (Ma / 7 nap / Hónap)
-5. Több — privacy policy, support, account deletion request
+5. Több — privacy policy, support, account deletion request, optional Face ID
+
+Cold-start tested on physical iPhone (TestFlight release build): launch → sign-in
+reachable offline/slow network without hang. Startup timeouts + error boundary added
+after App Review “crashed after initial launch” report (build 6 had 0 TestFlight crashes).
 
 Intended distribution: Unlisted App (partner / customer leadership BYOD).
 ```

@@ -79,6 +79,20 @@ Telefonon a saját **Optinova Vezető** dev client ikon (az új név az első ú
 3. ~~Márka~~ — eldöntve: **Turinova Admin**, csak iPhone (`supportsTablet: false`), terjesztés: **Unlisted App**.
 4. Nagy felbontású logó (SVG / 1024 px) → ikonok újragenerálása.
 
+### App Review harden (2026-12-08)
+
+Build 6 reject („crashed after initial launch”) után, log nélkül:
+
+- Auth / flags / API: **12–15 s timeout** + try/finally (nincs örök spinner / watchdog)
+- Safe `JSON.parse` cache-re
+- Root **ErrorBoundary** + opcionális **Sentry** (`EXPO_PUBLIC_SENTRY_DSN`)
+- **Splash** (`expo-splash-screen`) — új **EAS native** build kell
+- Explicit `app/index` redirect
+- Face ID **nem** auto belépés után — Több → Face ID Be/Ki
+- Review Notes sablon frissítve: `docs/app-store-review-demo.md`
+
+Következő: production build **7** + TestFlight cold-start checklist, majd resubmit.
+
 ### App Store / TestFlight — lépések (még nem kezdtük)
 
 1. **Terjesztés döntés:** TestFlight először (belső, review nélkül) → **Unlisted App** kérvény (B2B belső app; nyilvános store-ban 3.2 miatt elutasítás kockázat).

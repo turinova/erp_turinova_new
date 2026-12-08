@@ -14,9 +14,12 @@ import {
   loadTenantFlags,
   type TenantFlags
 } from '@/lib/entitlements'
+import { safeJsonParse } from '@/lib/safe-json'
 import { supabase } from '@/lib/supabase'
+import { withTimeout } from '@/lib/with-timeout'
 
 const CACHE_KEY = 'vezetoi.flags.'
+const FLAGS_TIMEOUT_MS = 12_000
 
 type FlagsState = {
   flags: TenantFlags
@@ -53,15 +56,20 @@ export function FlagsProvider({ children }: { children: ReactNode }) {
     }
     setLoading(true)
     try {
-      const next = await loadTenantFlags(supabase, tenantId)
+      const next = await withTimeout(
+        loadTenantFlags(supabase, tenantId),
+        FLAGS_TIMEOUT_MS,
+        'flags timeout'
+      )
       setFlags(next)
       setReadyFor(tenantId)
       void AsyncStorage.setItem(CACHE_KEY + tenantId, JSON.stringify(next))
     } catch (e) {
       console.warn('[flags]', e instanceof Error ? e.message : e)
       const raw = await AsyncStorage.getItem(CACHE_KEY + tenantId)
-      if (raw) {
-        setFlags(JSON.parse(raw) as TenantFlags)
+      const cached = safeJsonParse<TenantFlags | null>(raw, null)
+      if (cached) {
+        setFlags(cached)
         setReadyFor(tenantId)
       }
     } finally {

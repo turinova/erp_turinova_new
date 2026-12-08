@@ -22,6 +22,7 @@ import { useAuth } from '@/features/auth/auth-context'
 import {
   authenticateBiometric,
   biometricLabel,
+  disableBiometricLock,
   enableBiometricLockIfAvailable,
   getBiometricLockEnabled
 } from '@/lib/biometric'
@@ -32,9 +33,12 @@ type BiometricLockState = {
   /** Session megvan, de még Face ID kell */
   needsUnlock: boolean
   unlocked: boolean
+  lockEnabled: boolean
   markUnlocked: () => void
-  /** Jelszavas belépés után hívd */
+  /** Jelszavas belépés után — csak felold, NEM kapcsolja be automatikusan a Face ID-t. */
   onPasswordSignInSuccess: () => Promise<void>
+  setLockEnabled: (on: boolean) => Promise<void>
+  refreshLockEnabled: () => Promise<void>
 }
 
 const BiometricLockContext = createContext<BiometricLockState | null>(null)
@@ -73,9 +77,24 @@ export function BiometricLockProvider({ children }: { children: ReactNode }) {
 
   const markUnlocked = useCallback(() => setUnlocked(true), [])
 
+  const refreshLockEnabled = useCallback(async () => {
+    setLockEnabled(await getBiometricLockEnabled())
+  }, [])
+
+  const setLockEnabledPref = useCallback(async (on: boolean) => {
+    if (on) {
+      const enabled = await enableBiometricLockIfAvailable()
+      setLockEnabled(enabled)
+      if (enabled) setUnlocked(true)
+      return
+    }
+    await disableBiometricLock()
+    setLockEnabled(false)
+  }, [])
+
+  /** Review-safe: jelszó után ne auto-Face-ID; csak feloldás. */
   const onPasswordSignInSuccess = useCallback(async () => {
-    const enabled = await enableBiometricLockIfAvailable()
-    setLockEnabled(enabled)
+    setLockEnabled(await getBiometricLockEnabled())
     setUnlocked(true)
   }, [])
 
@@ -83,10 +102,21 @@ export function BiometricLockProvider({ children }: { children: ReactNode }) {
     () => ({
       needsUnlock,
       unlocked,
+      lockEnabled,
       markUnlocked,
-      onPasswordSignInSuccess
+      onPasswordSignInSuccess,
+      setLockEnabled: setLockEnabledPref,
+      refreshLockEnabled
     }),
-    [needsUnlock, unlocked, markUnlocked, onPasswordSignInSuccess]
+    [
+      needsUnlock,
+      unlocked,
+      lockEnabled,
+      markUnlocked,
+      onPasswordSignInSuccess,
+      setLockEnabledPref,
+      refreshLockEnabled
+    ]
   )
 
   return (
