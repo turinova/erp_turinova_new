@@ -35,7 +35,7 @@ type SearchParams = Promise<{
   unscheduled?: string
   /** ordered|in_production, production_date = ma (BP). */
   today?: string
-  /** Kezdőlap KPI fókusz: late | finished_today | unpaid. */
+  /** Kezdőlap / lista fókusz: late | finished_today | unpaid | stale_ready. */
   focus?: string
 }>
 

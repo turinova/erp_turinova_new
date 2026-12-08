@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { ClipboardList, Factory, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -42,11 +42,15 @@ import type {
 } from '@/lib/quotes/orders-queries'
 import { QuoteReadySmsDialog } from '@/components/orders/quote-ready-sms-dialog'
 import { SchedulerKpiStrip } from '@/components/orders/scheduler-kpi-strip'
-import { markQuoteReady } from '@/lib/quotes/production-actions'
+import {
+  bulkFinishQuotesSilent,
+  markQuoteReady
+} from '@/lib/quotes/production-actions'
 import type { SchedulerKpis } from '@/lib/orders/scheduler-kpi-queries'
 import { QUOTE_STATUS_LABEL } from '@/lib/quotes/status-labels'
 import type { ProductionMachineOption } from '@/lib/production-machines/queries'
 import { budapestTodayYmd } from '@/lib/home/date'
+import { STALE_READY_DAYS } from '@/lib/quotes/orders-queries'
 import { previewQuoteReadySms } from '@/lib/scanner/actions'
 import type { QuoteReadySmsCandidate } from '@/lib/sms/types'
 import { cn } from '@/lib/utils'
@@ -75,13 +79,15 @@ type OrdersListClientProps = {
 const FOCUS_LABEL: Record<OrderListFocus, string> = {
   late: 'Csúszásban',
   finished_today: 'Ma kiadva',
-  unpaid: 'Nem fizetett (kiadva)'
+  unpaid: 'Nem fizetett (kiadva)',
+  stale_ready: 'Régóta kész'
 }
 
 const FOCUS_HINT: Record<OrderListFocus, string> = {
   late: 'Megrendelve / gyártásban, a gyártási nap az előző munkanapnál régebbi',
   finished_today: 'Ma átadott rendelések (archiváltak is)',
-  unpaid: 'Átadva, de nincs vagy csak részben van kifizetve'
+  unpaid: 'Átadva, de nincs vagy csak részben van kifizetve',
+  stale_ready: `Legalább ${STALE_READY_DAYS} napja készre állítva — utólagos lezáráshoz`
 }
 
 const STATUS_CHIPS: Array<{
@@ -321,17 +327,107 @@ export function OrdersListClient({
     []
   )
   const [smsTargetIds, setSmsTargetIds] = useState<string[]>([])
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false)
+  const [bulkPending, setBulkPending] = useState(false)
   const [pending, startTransition] = useTransition()
+
+  const allowBulkSelect =
+    canWrite &&
+    !initialArchivedOnly &&
+    (initialFocus === 'stale_ready' || initialStatus === 'ready')
+
+  const selectableRows = useMemo(
+    () =>
+      allowBulkSelect
+        ? rows.filter((r) => r.status === 'ready' && !r.archived_at)
+        : [],
+    [allowBulkSelect, rows]
+  )
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+    setBulkConfirmOpen(false)
+  }, [page, initialFocus, initialStatus, initialQ])
+
+  const selectedReadyRows = useMemo(
+    () => selectableRows.filter((r) => selectedIds.has(r.id)),
+    [selectableRows, selectedIds]
+  )
+  const selectedWithDebt = selectedReadyRows.filter(
+    (r) => quoteRemainingGross(r.total_gross, r.total_paid) > 0
+  ).length
 
   const totalPages = Math.max(1, Math.ceil(total / limit))
   const from = total === 0 ? 0 : (page - 1) * limit + 1
   const to = Math.min(page * limit, total)
 
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleSelectAllOnPage() {
+    const ids = selectableRows.map((r) => r.id)
+    const allSelected =
+      ids.length > 0 && ids.every((id) => selectedIds.has(id))
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allSelected) {
+        for (const id of ids) next.delete(id)
+      } else {
+        for (const id of ids) next.add(id)
+      }
+      return next
+    })
+  }
+
+  function runBulkSilentFinish() {
+    const ids = selectedReadyRows.map((r) => r.id)
+    if (ids.length === 0) return
+    setBulkPending(true)
+    startTransition(async () => {
+      const res = await bulkFinishQuotesSilent({ quoteIds: ids })
+      setBulkPending(false)
+      setBulkConfirmOpen(false)
+      if (!res.ok) {
+        toast.error(res.message)
+        return
+      }
+      setSelectedIds(new Set())
+      if (res.finished > 0) {
+        toast.success(
+          `${res.finished} megrendelés lezárva (nincs nyomtatás, nincs értékelő SMS).`
+        )
+      }
+      if (res.skipped.length > 0) {
+        toast.message(
+          `${res.skipped.length} kihagyva (pl. közben változott / nem kész).`
+        )
+      }
+      if (res.finished === 0 && res.skipped.length === 0) {
+        toast.message('Nem történt változás.')
+      }
+      router.refresh()
+    })
+  }
+
   function pushParams(patch: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams.toString())
     if (
       !('focus' in patch) &&
-      ['status', 'today', 'overdue', 'unscheduled', 'archived', 'date'].some((k) => k in patch)
+      [
+        'status',
+        'today',
+        'overdue',
+        'unscheduled',
+        'archived',
+        'date'
+      ].some((k) => k in patch)
     ) {
       next.delete('focus')
     }
@@ -472,6 +568,29 @@ export function OrdersListClient({
           type="button"
           onClick={() =>
             pushParams({
+              focus: 'stale_ready',
+              status: null,
+              today: null,
+              overdue: null,
+              unscheduled: null,
+              archived: null,
+              date: null,
+              page: '1'
+            })
+          }
+          className={cn(
+            'rounded-md border px-2.5 py-1 text-label font-semibold transition-colors',
+            initialFocus === 'stale_ready'
+              ? 'border-warning bg-warning-soft text-warning-ink'
+              : 'border-border bg-surface text-ink-secondary hover:bg-subtle hover:text-ink'
+          )}
+        >
+          Régóta kész
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            pushParams({
               today: '1',
               date: null,
               status: null,
@@ -563,7 +682,7 @@ export function OrdersListClient({
           className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-subtle px-3 py-2 text-body"
           role="status"
         >
-          <span className="text-ink-secondary">Kezdőlapi szűrő:</span>
+          <span className="text-ink-secondary">Szűrő:</span>
           <span className="font-semibold text-ink">{FOCUS_LABEL[initialFocus]}</span>
           <span className="text-hint text-ink-muted">{FOCUS_HINT[initialFocus]}</span>
           <Button
@@ -673,17 +792,61 @@ export function OrdersListClient({
         </div>
       </div>
 
+      {allowBulkSelect && selectedReadyRows.length > 0 ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-subtle px-3 py-2">
+          <p className="text-body text-ink">
+            <span className="font-semibold tabular-nums">
+              {selectedReadyRows.length}
+            </span>{' '}
+            kijelölve
+            {selectedWithDebt > 0 ? (
+              <span className="text-ink-secondary">
+                {' '}
+                · {selectedWithDebt} db-nál van hátralék (megmarad)
+              </span>
+            ) : null}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="ml-auto"
+            disabled={pending || bulkPending}
+            onClick={() => setBulkConfirmOpen(true)}
+          >
+            Utólagos lezárás
+          </Button>
+        </div>
+      ) : null}
+
       {total === 0 && !emptyFiltered ? (
         <EmptyOrders />
       ) : total === 0 ? (
         <p className="rounded-md border border-dashed border-border bg-subtle p-4 text-body text-ink-secondary">
-          Nincs találat a megadott szűrésre.
+          {initialFocus === 'stale_ready'
+            ? `Nincs ${STALE_READY_DAYS} napnál régebben kész megrendelés.`
+            : 'Nincs találat a megadott szűrésre.'}
         </p>
       ) : (
         <>
           <DataTable>
             <DataTableHead>
               <DataTableRow>
+                {allowBulkSelect ? (
+                  <DataTableHeaderCell className="w-10">
+                    <input
+                      type="checkbox"
+                      className="size-3.5 accent-ink"
+                      checked={
+                        selectableRows.length > 0 &&
+                        selectableRows.every((r) => selectedIds.has(r.id))
+                      }
+                      onChange={toggleSelectAllOnPage}
+                      aria-label="Összes kijelölése az oldalon"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </DataTableHeaderCell>
+                ) : null}
                 <DataTableHeaderCell>Gyártás napja</DataTableHeaderCell>
                 <DataTableHeaderCell>Gép</DataTableHeaderCell>
                 <DataTableHeaderCell>Megrendelés</DataTableHeaderCell>
@@ -726,6 +889,8 @@ export function OrdersListClient({
                   row.total_gross,
                   row.total_paid
                 )
+                const rowSelectable =
+                  allowBulkSelect && row.status === 'ready' && !row.archived_at
 
                 return (
                   <DataTableRow
@@ -733,6 +898,22 @@ export function OrdersListClient({
                     className="cursor-pointer hover:bg-subtle"
                     onClick={() => router.push(`/ajanlatok/${row.id}`)}
                   >
+                    {allowBulkSelect ? (
+                      <DataTableCell
+                        className="w-10"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {rowSelectable ? (
+                          <input
+                            type="checkbox"
+                            className="size-3.5 accent-ink"
+                            checked={selectedIds.has(row.id)}
+                            onChange={() => toggleSelect(row.id)}
+                            aria-label={`${row.order_number} kijelölése`}
+                          />
+                        ) : null}
+                      </DataTableCell>
+                    ) : null}
                     <DateStateCell
                       productionDate={row.production_date}
                       ymd={ymd}
@@ -976,6 +1157,30 @@ export function OrdersListClient({
           }}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        onOpenChange={(open) => {
+          if (!open && !bulkPending) setBulkConfirmOpen(false)
+        }}
+        title="Utólagos lezárás"
+        description={`${selectedReadyRows.length} megrendelés Lezárva lesz. Nincs átvételi blokk, nincs értékelő SMS. Visszavonás csak újranyitással.`}
+        confirmLabel="Lezárás"
+        cancelLabel="Mégse"
+        variant="primary"
+        loading={bulkPending}
+        onConfirm={runBulkSilentFinish}
+      >
+        {selectedWithDebt > 0 ? (
+          <p
+            className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-body text-warning-ink"
+            role="status"
+          >
+            {selectedWithDebt} db-nál van hátralék — a tartozás megmarad, nem
+            szedünk be fizetést.
+          </p>
+        ) : null}
+      </ConfirmDialog>
 
       {reopenTarget ? (
         <ReopenQuoteDialog

@@ -39,6 +39,8 @@
 
 Erős confirm (megrendelésszám begépelése): `in_production` / `ready` **lemondás**; **újranyitás**. **Átadás** (detail, lista, scanner): Mégse default fókusz, **begépelés nélkül** (pult UX). Lista: **Lemondva** / **Archívum** chip; kereséskor status=`all`. Scanner finished: „újranyitás a megrendelés lapon”.
 
+**Régóta kész** (`?focus=stale_ready`): `ready` + `ready_at` legalább **7 naptári napja**. Lista checkbox + **Utólagos lezárás** (bulk): `ready` → `finished`, **nincs** átvételi blokk, **nincs** `enqueueReviewThankSms` / értékelő SMS. Hátralékot nem szedi be. Max 100 / kérés. Visszavonás: meglévő Újranyitás.
+
 ---
 
 ## 2. Detail certainty (zárolt UX)

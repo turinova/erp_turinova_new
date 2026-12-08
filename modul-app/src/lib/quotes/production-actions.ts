@@ -200,7 +200,7 @@ export async function markQuoteReady(
     .eq('tenant_id', tenantId)
     .eq('status', 'in_production')
     .is('deleted_at', null)
-    .select('id')
+    .select('id, order_number')
     .maybeSingle()
 
   if (error) {
@@ -234,6 +234,8 @@ export async function markQuoteReady(
       }
     }
   }
+
+  // Soft OUT archiválva — docs/68-soft-keszlet-archived.md
 
   revalidateOrderPaths(quoteId)
   return { ok: true, sms }
@@ -465,4 +467,144 @@ export async function finishQuoteHandover(input: {
 
   revalidateOrderPaths(input.quoteId)
   return { ok: true, paymentCreated }
+}
+
+export type BulkSilentFinishSkip = {
+  id: string
+  orderNumber: string | null
+  reason: string
+}
+
+export type BulkSilentFinishResult =
+  | {
+      ok: true
+      finished: number
+      skipped: BulkSilentFinishSkip[]
+    }
+  | { ok: false; message: string }
+
+const BULK_SILENT_FINISH_MAX = 100
+
+/**
+ * Utólagos / csendes lezárás (bulk): ready → finished.
+ * Nincs átvételi blokk (kliens nem nyomtat), nincs értékelő SMS sor.
+ * Hátralékot nem szedi be — a payment_status megmarad.
+ */
+export async function bulkFinishQuotesSilent(input: {
+  quoteIds: string[]
+}): Promise<BulkSilentFinishResult> {
+  const ctx = await requireWritableTenant()
+  if (!ctx.ok) return { ok: false, message: ctx.message }
+
+  const tenantId = ctx.user.tenantId!
+  const ids = [
+    ...new Set(
+      (input.quoteIds ?? [])
+        .map((id) => String(id ?? '').trim())
+        .filter(Boolean)
+    )
+  ].slice(0, BULK_SILENT_FINISH_MAX)
+
+  if (ids.length === 0) {
+    return { ok: false, message: 'Nincs kijelölt megrendelés.' }
+  }
+
+  const { data: rows, error: loadError } = await ctx.supabase
+    .from('quotes')
+    .select('id, status, order_number, archived_at, deleted_at')
+    .eq('tenant_id', tenantId)
+    .in('id', ids)
+
+  if (loadError) {
+    console.error('bulkFinishQuotesSilent load', loadError.message)
+    return { ok: false, message: 'Nem sikerült betölteni a megrendeléseket.' }
+  }
+
+  const byId = new Map(
+    (rows ?? []).map((r) => [r.id as string, r] as const)
+  )
+  const skipped: BulkSilentFinishSkip[] = []
+  const eligible: string[] = []
+
+  for (const id of ids) {
+    const row = byId.get(id)
+    if (!row) {
+      skipped.push({ id, orderNumber: null, reason: 'Nem található.' })
+      continue
+    }
+    if (row.deleted_at) {
+      skipped.push({
+        id,
+        orderNumber: (row.order_number as string | null) ?? null,
+        reason: 'Törölt.'
+      })
+      continue
+    }
+    if (row.archived_at) {
+      skipped.push({
+        id,
+        orderNumber: (row.order_number as string | null) ?? null,
+        reason: 'Archív.'
+      })
+      continue
+    }
+    if (!row.order_number) {
+      skipped.push({ id, orderNumber: null, reason: 'Nincs megrendelésszám.' })
+      continue
+    }
+    if (row.status !== 'ready') {
+      skipped.push({
+        id,
+        orderNumber: row.order_number as string,
+        reason: 'Nem kész státusz.'
+      })
+      continue
+    }
+    eligible.push(id)
+  }
+
+  let finished = 0
+  const finishedAt = new Date().toISOString()
+
+  for (const id of eligible) {
+    const { data: updated, error: updateError } = await ctx.supabase
+      .from('quotes')
+      .update({
+        status: 'finished',
+        finished_at: finishedAt,
+        updated_at: finishedAt
+      })
+      .eq('id', id)
+      .eq('tenant_id', tenantId)
+      .eq('status', 'ready')
+      .is('deleted_at', null)
+      .is('archived_at', null)
+      .select('id, order_number')
+      .maybeSingle()
+
+    if (updateError) {
+      console.error('bulkFinishQuotesSilent update', updateError.message)
+      skipped.push({
+        id,
+        orderNumber: (byId.get(id)?.order_number as string | null) ?? null,
+        reason: 'Mentés sikertelen.'
+      })
+      continue
+    }
+    if (!updated) {
+      skipped.push({
+        id,
+        orderNumber: (byId.get(id)?.order_number as string | null) ?? null,
+        reason: 'Közben megváltozott.'
+      })
+      continue
+    }
+    finished += 1
+    revalidateOrderPaths(id)
+  }
+
+  revalidatePath(ORDERS_PATH)
+  revalidatePath(HOME_PATH)
+
+  return { ok: true, finished, skipped }
 }

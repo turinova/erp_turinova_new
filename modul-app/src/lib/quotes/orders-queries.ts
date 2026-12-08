@@ -38,6 +38,7 @@ export type OrderListItem = {
   production_date: string | null
   barcode: string | null
   archived_at: string | null
+  ready_at: string | null
   /** Σ quote_material_lines.cutting_length_m */
   cutting_length_m: number
   /** Σ quote_material_lines.edge_length_m */
@@ -78,8 +79,16 @@ export type ListOrdersParams = {
   limit?: number
 }
 
-export const ORDER_LIST_FOCUS = ['late', 'finished_today', 'unpaid'] as const
+export const ORDER_LIST_FOCUS = [
+  'late',
+  'finished_today',
+  'unpaid',
+  'stale_ready'
+] as const
 export type OrderListFocus = (typeof ORDER_LIST_FOCUS)[number]
+
+/** Régóta kész: legalább ennyi naptári napja ready_at. */
+export const STALE_READY_DAYS = 7
 
 const SHOP_FLOOR_STATUSES: QuoteStatus[] = ['ordered', 'in_production']
 
@@ -141,6 +150,7 @@ const ORDER_LIST_SELECT = `
   production_date,
   barcode,
   archived_at,
+  ready_at,
   customers ( name, email, mobile ),
   production_machines ( name )
 `
@@ -209,6 +219,14 @@ export async function listOrders(
     query = query.eq('status', 'finished').gte('finished_at', startIso).lt('finished_at', endIso)
   } else if (params.focus === 'unpaid') {
     query = query.eq('status', 'finished').in('payment_status', ['not_paid', 'partial'])
+  } else if (params.focus === 'stale_ready') {
+    // ready_at a (ma − 6 nap) BP éjjel előtt → legalább STALE_READY_DAYS naptári nap
+    const cutoffYmd = addDaysYmd(budapestTodayYmd(), -(STALE_READY_DAYS - 1))
+    const { startIso } = budapestDayRangeIso(cutoffYmd)
+    query = query
+      .eq('status', 'ready')
+      .not('ready_at', 'is', null)
+      .lt('ready_at', startIso)
   } else if (params.overdueOnly) {
     const yesterday = budapestYesterdayYmd()
     const windowStart = addDaysYmd(budapestTodayYmd(), -BACKLOG_MAX_AGE_DAYS)
@@ -297,11 +315,15 @@ export async function listOrders(
     status === 'in_production'
 
   // Gyártás nézet: nap ASC (üres végén), majd frissítés. Iroda: updated_at DESC.
-  const ordered = shopFloorSort
-    ? query
-        .order('production_date', { ascending: true, nullsFirst: false })
-        .order('updated_at', { ascending: false })
-    : query.order('updated_at', { ascending: false })
+  // Régóta kész: legrégebbi ready_at elöl.
+  const ordered =
+    params.focus === 'stale_ready'
+      ? query.order('ready_at', { ascending: true, nullsFirst: false })
+      : shopFloorSort
+        ? query
+            .order('production_date', { ascending: true, nullsFirst: false })
+            .order('updated_at', { ascending: false })
+        : query.order('updated_at', { ascending: false })
 
   const { data, error, count } = await ordered.range(from, to)
 
@@ -326,6 +348,7 @@ export async function listOrders(
     production_date: string | null
     barcode: string | null
     archived_at: string | null
+    ready_at: string | null
     customers:
       | { name: string; email: string | null; mobile: string | null }
       | { name: string; email: string | null; mobile: string | null }[]
@@ -389,6 +412,7 @@ export async function listOrders(
       production_date: row.production_date ?? null,
       barcode: row.barcode ?? null,
       archived_at: row.archived_at ?? null,
+      ready_at: row.ready_at ?? null,
       cutting_length_m: Math.round(meters.cutting * 10) / 10,
       edge_length_m: Math.round(meters.edge * 10) / 10
     }
