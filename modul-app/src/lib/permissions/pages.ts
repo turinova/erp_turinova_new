@@ -295,6 +295,15 @@ export const ALWAYS_ALLOWED_PAGE_KEYS = APP_PAGES.filter((p) => p.always).map(
   (p) => p.key
 )
 
+/** Owner/admin: Felhasználók oldal nem kapcsolható ki (különben elvész a kezelőfelület). */
+export const USERS_MANAGEMENT_PAGE_KEY = '/beallitasok/felhasznalok'
+
+export function isUsersManagementLockedForRole(
+  role: string | null | undefined
+): boolean {
+  return role === 'owner' || role === 'admin'
+}
+
 /** Display order for page-access UI (sidebar IA). */
 export const APP_PAGE_CATEGORIES: AppPageCategory[] = [
   'Pult',

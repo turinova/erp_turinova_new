@@ -18,7 +18,6 @@ import {
 import { normalizeNavTaxNumber } from '@/lib/nav/crypto'
 import { queryInvoiceDataLines } from '@/lib/nav/osa-client'
 import type { NavCredentials } from '@/lib/nav/types'
-
 export type PriceWatchSyncStats = {
   invoices: number
   lines: number
@@ -318,6 +317,8 @@ export async function syncPriceWatchFromInbound(
         continue
       }
       if (map.kind !== read.kind) continue
+
+      // Soft készlet IN archiválva — lásd docs/68-soft-keszlet-archived.md
 
       const mat = await loadMaterial(supabase, tenantId, map.kind, map.material_id)
       if (!mat) continue

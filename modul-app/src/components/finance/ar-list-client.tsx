@@ -46,7 +46,7 @@ export function ArListClient({ rows, canWrite }: Props) {
     <div className="space-y-4">
       <PageHeader
         title="Kintlévőség"
-        description="Nyitott számlák és előlegek aging szerint. Fizetés rögzítése frissíti az ERP-t és a Számlázz.hu-t."
+        description="Számlák, amikre még várjuk a pénzt. Fizetés rögzítése frissíti az ERP-t és a Számlázz.hu-t."
       />
 
       <div className="flex flex-wrap gap-1.5">

@@ -6,6 +6,7 @@ import { getSessionUser } from '@/lib/auth/session'
 import { listCustomersForSelect } from '@/lib/customers/queries'
 import { listActiveFeeTypeOptions } from '@/lib/fee-types/queries'
 import { tenantHasLapszabaszat } from '@/lib/lapszabaszat/entitlement'
+import { pathIsAllowed } from '@/lib/permissions/pages'
 import { listActivePaymentMethods } from '@/lib/payment-methods/queries'
 import { createClient } from '@/lib/supabase/server'
 import { listActiveWarehouses } from '@/lib/warehouses/queries'
@@ -17,6 +18,11 @@ export default async function UjErtekesitesPage() {
   if (!user?.tenantId || user.isDevSession) notFound()
 
   const canWrite = Boolean(user.role && user.role !== 'viewer')
+  const pages = user.allowedPages ?? []
+  const showStockUi =
+    pathIsAllowed('/keszlet/nyito', pages) ||
+    pathIsAllowed('/keszlet/mozgasok', pages)
+  const canInvoice = pathIsAllowed('/beallitasok/szamlazas', pages)
   const supabase = await createClient()
   if (!supabase) notFound()
 
@@ -37,6 +43,8 @@ export default async function UjErtekesitesPage() {
       feeTypes={feeTypes}
       canWrite={canWrite}
       hasLapszabaszat={hasLapszabaszat}
+      canInvoice={canInvoice}
+      showStockUi={showStockUi}
     />
   )
 }

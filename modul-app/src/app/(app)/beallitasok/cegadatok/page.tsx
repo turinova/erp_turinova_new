@@ -10,6 +10,7 @@ import {
   type TenantOpeningHours
 } from '@/lib/company/queries'
 import { appOrigin } from '@/lib/order-status/format'
+import { pathIsAllowed } from '@/lib/permissions/pages'
 import { createClient } from '@/lib/supabase/server'
 
 export const metadata: Metadata = {
@@ -92,6 +93,15 @@ export default async function CompanySettingsPage() {
     )
   }
 
+  const pages = user.allowedPages
+  const showGoogleProfile = pathIsAllowed(
+    '/beallitasok/google-ertekelesek',
+    pages
+  )
+  const showQuoteSettings =
+    pathIsAllowed('/ertekesitesek', pages) ||
+    pathIsAllowed('/ajanlatok', pages)
+
   return (
     <CompanySettingsForm
       initial={company}
@@ -100,6 +110,8 @@ export default async function CompanySettingsPage() {
       openingHours={openingHours}
       googleProfile={googleProfile}
       shortLinkOrigin={appOrigin()}
+      showGoogleProfile={showGoogleProfile}
+      showQuoteSettings={showQuoteSettings}
     />
   )
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useActionState } from 'react'
 
 import { FormField } from '@/components/patterns/form-field'
@@ -70,6 +71,16 @@ export function LoginForm({
       <Button type="submit" loading={pending} className="w-full" size="md">
         Belépés
       </Button>
+
+      <p className="text-center text-hint text-ink-secondary">
+        Nincs még fiókod?{' '}
+        <Link
+          href="/register"
+          className="font-medium text-ink underline-offset-2 hover:underline"
+        >
+          Ingyenes regisztráció
+        </Link>
+      </p>
     </form>
   )
 }

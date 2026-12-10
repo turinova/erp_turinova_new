@@ -1,14 +1,14 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { Suspense } from 'react'
 
 import { MarketingShell } from '@/components/marketing/marketing-shell'
 import { ContactForm } from '@/components/marketing/contact-form'
-import { COMPANY_LEGAL, SALES_CONTACT } from '@/lib/marketing/contact'
+import { SALES_CONTACT } from '@/lib/marketing/contact'
 
 export const metadata: Metadata = {
   title: 'Kapcsolat',
-  description:
-    'Turinova elérhetőségek és visszahívás kérése. HÍRÖS-ABLAK Kft., Kecskemét.'
+  description: 'Turinova elérhetőségek és visszahívás kérése.'
 }
 
 export default function ContactPage() {
@@ -29,12 +29,10 @@ export default function ContactPage() {
               <dl className="mt-10 space-y-6">
                 <div>
                   <dt className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-                    Székhely
+                    Kapcsolattartó
                   </dt>
                   <dd className="mt-1.5 text-[14px] leading-relaxed text-ink">
-                    {COMPANY_LEGAL.name}
-                    <br />
-                    {COMPANY_LEGAL.address}
+                    {SALES_CONTACT.name}
                   </dd>
                 </div>
                 <div>
@@ -48,9 +46,6 @@ export default function ContactPage() {
                     >
                       {SALES_CONTACT.phoneDisplay}
                     </a>
-                    <p className="mt-0.5 text-[13px] text-ink-secondary">
-                      {SALES_CONTACT.name}
-                    </p>
                   </dd>
                 </div>
                 <div>
@@ -68,12 +63,15 @@ export default function ContactPage() {
                 </div>
                 <div>
                   <dt className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-                    Cégadatok
+                    Szolgáltató
                   </dt>
                   <dd className="mt-1.5 text-[13px] leading-relaxed text-ink-secondary">
-                    Adószám: {COMPANY_LEGAL.taxNumber}
-                    <br />
-                    Cégjegyzékszám: {COMPANY_LEGAL.companyReg}
+                    <Link
+                      href="/impresszum"
+                      className="font-medium text-ink no-underline underline-offset-2 hover:underline"
+                    >
+                      Impresszum
+                    </Link>
                   </dd>
                 </div>
               </dl>

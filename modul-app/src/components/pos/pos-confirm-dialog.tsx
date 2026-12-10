@@ -101,6 +101,8 @@ type Props = {
   requireCustomer?: boolean
   onQuickCustomer?: () => void
   overstockCount: number
+  /** Készlethiány badge + „készlet csökken” szöveg. */
+  showStockUi?: boolean
   registerId?: string | null
   loading?: boolean
   /** PDA: fullscreen, tételek összecsukva, fix alsó gombok (nincs scroll a CTA-hoz). */
@@ -138,6 +140,7 @@ export function PosConfirmDialog({
   requireCustomer = false,
   onQuickCustomer,
   overstockCount,
+  showStockUi = false,
   registerId = null,
   loading = false,
   variant = 'default',
@@ -498,13 +501,13 @@ export function PosConfirmDialog({
                 {warehouseName}
               </StatusBadge>
             ) : null}
-            {overstockCount > 0 ? (
+            {showStockUi && overstockCount > 0 ? (
               <StatusBadge tone="warning" variant="solid">
                 {overstockCount} készlethiányos
               </StatusBadge>
             ) : null}
           </div>
-          {!pda ? (
+          {!pda && (!invoice || showStockUi) ? (
             <p className="mt-1 text-hint text-ink-muted">
               {invoice
                 ? 'A készlet azonnal csökken.'

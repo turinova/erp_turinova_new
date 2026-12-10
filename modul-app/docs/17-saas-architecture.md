@@ -11,6 +11,7 @@ Kapcsolódó docok:
 | Vízió, célcsoport | `00-overview.md` |
 | Stack | `01-stack.md` |
 | Szeparáció legacy-tól | `08-separation-boundaries.md` |
+| **Platform tulajdon / üzemeltető** | **`69-platform-ownership.md`** |
 | Jogosultság UX | `10-permissions-and-tenancy.md` |
 | Onboarding | `11-empty-tenant-and-onboarding.md` |
 | Offline / conflict | `12-offline-conflict-and-recovery.md` |
@@ -21,6 +22,8 @@ Kapcsolódó docok:
 ## 0. Egy mondatos döntés
 
 > **Egy Vercel alkalmazás + egy Supabase projekt + shared multi-tenant (RLS) + platform gerinc (auth, membership, billing állapot, audit, tenant backup tooling).** Az üzleti ERP modulok erre épülnek. A legacy appoktól teljesen elválasztva.
+
+**Üzemeltető / jogi tulajdon (platform):** Mező Dávid egyéni vállalkozó — domain + Vercel + infra az ő nevén. Részlet: **`69-platform-ownership.md`**. (Tenant adat ≠ platform tulajdon.)
 
 Célméret induláskor: **~40–50 tenant**, **~4–5 user / tenant** (~200–250 user összesen).
 

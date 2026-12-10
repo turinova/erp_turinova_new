@@ -3,11 +3,19 @@
 **Állapot:** 2026-11-12 — **Square lean IA** + tenant **Riport** tab.  
 Migrációk: `20260406_platform_ops.sql`, `20260407_partner_ops.sql`, `20260600_square_plans_…`.
 
-Kapcsolódó: `17-saas-architecture.md`, `10-permissions-and-tenancy.md`, `20-partner-portal.md`, `33-packages-and-addons.md`.
+Kapcsolódó: `17-saas-architecture.md`, `10-permissions-and-tenancy.md`, `20-partner-portal.md`, `33-packages-and-addons.md`, **`69-platform-ownership.md`**.
 
 ---
 
 ## 1. Zárolt döntések
+
+### Platform tulajdon (2026-12-10)
+
+| # | Döntés |
+|---|---|
+| 1 | Platform üzemeltető / jogi tulajdonos: **Mező Dávid egyéni vállalkozó** |
+| 2 | Domain + Vercel (+ billing Owner) az ő nevén — checklist: [69](69-platform-ownership.md) |
+| 3 | Tenant UI „owner” ≠ platform tulajdonos; tenant adat az ügyfélé |
 
 ### P0 (2026-09-14)
 

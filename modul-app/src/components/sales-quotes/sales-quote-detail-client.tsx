@@ -137,12 +137,14 @@ type Props = {
   detail: SalesQuoteDetail
   paymentMethods: PaymentMethodOption[]
   canWrite: boolean
+  canInvoice?: boolean
 }
 
 export function SalesQuoteDetailClient({
   detail,
   paymentMethods,
-  canWrite
+  canWrite,
+  canInvoice = true
 }: Props) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -671,8 +673,9 @@ export function SalesQuoteDetailClient({
               </div>
             ) : (
               <p className="text-hint text-ink-secondary">
-                Az eladás fizetetlen (confirmed) lesz — díjbekérő / befizetés az
-                eladáson.
+                {canInvoice
+                  ? 'Az eladás fizetetlen (confirmed) lesz — díjbekérő / befizetés az eladáson.'
+                  : 'Az eladás fizetetlen (confirmed) lesz — számlázás külön modul; fizetés az eladáson.'}
               </p>
             )}
           </div>

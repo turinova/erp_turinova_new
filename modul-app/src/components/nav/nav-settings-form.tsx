@@ -242,7 +242,7 @@ export function NavSettingsForm({ initial, canWrite }: Props) {
             </p>
           ) : null}
           {canWrite ? (
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button
                 type="button"
                 variant="secondary"

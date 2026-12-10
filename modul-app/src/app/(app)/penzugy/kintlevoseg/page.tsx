@@ -30,8 +30,7 @@ export default async function KintlevosegPage() {
     )
   }
 
-  const rows = await listAccountsReceivable(supabase, user.tenantId)
   const canWrite = Boolean(user.role && user.role !== 'viewer')
-
+  const rows = await listAccountsReceivable(supabase, user.tenantId)
   return <ArListClient rows={rows} canWrite={canWrite} />
 }

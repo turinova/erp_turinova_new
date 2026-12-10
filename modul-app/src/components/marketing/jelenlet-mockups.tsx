@@ -169,7 +169,7 @@ const ROWS: Array<{ name: string; note?: string; cells: MockCell[] }> = [
 /** Havi jelenlét-rács — a `/jelenlet` képernyő egy hete. */
 export function JelenletCalendarMockup({ className }: { className?: string }) {
   return (
-    <AppFrame path="optinova.hu/jelenlet" className={className}>
+    <AppFrame path="turinova.hu/jelenlet" className={className}>
       <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-[14px] font-semibold text-ink">
           2026. március 16–22.
@@ -279,7 +279,7 @@ const EMPLOYEE_ROWS = [
 /** Dolgozók lista + hivatalos PDF export — a `/dolgozok` képernyő mása. */
 export function EmployeesListMockup({ className }: { className?: string }) {
   return (
-    <AppFrame path="optinova.hu/dolgozok" className={className}>
+    <AppFrame path="turinova.hu/dolgozok" className={className}>
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[14px] font-semibold text-ink">Dolgozók</p>
@@ -403,7 +403,7 @@ const CALENDAR_ROWS = [
 /** Munkarend / ünnepek — a `/jelenlet/naptar` képernyő mása. */
 export function WorkCalendarMockup({ className }: { className?: string }) {
   return (
-    <AppFrame path="optinova.hu/jelenlet/naptar" className={className}>
+    <AppFrame path="turinova.hu/jelenlet/naptar" className={className}>
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[14px] font-semibold text-ink">
@@ -457,7 +457,7 @@ export function WorkCalendarMockup({ className }: { className?: string }) {
 /** Túlóra-szabály — a dolgozó adatlap „Túlóra” szekciójának mása. */
 export function OvertimeFormMockup({ className }: { className?: string }) {
   return (
-    <AppFrame path="optinova.hu/dolgozok/nagy-peter" className={className}>
+    <AppFrame path="turinova.hu/dolgozok/nagy-peter" className={className}>
       <section className="rounded-md border border-border bg-surface p-3.5">
         <div className="mb-2.5 space-y-0.5">
           <p className="text-[14px] font-semibold text-ink">Túlóra</p>

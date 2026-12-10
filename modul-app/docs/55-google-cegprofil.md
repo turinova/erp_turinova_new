@@ -104,7 +104,7 @@ Egyszerre egy kérés: ha a kártya esedékes, az NPS a következő belépésre 
 
 Halasztott sornál a 3 napos elévülés a `send_after`-től számít, nem az átadástól.
 
-**Csillagátlag:** Places API (New) Place Details (`rating`, `userRatingCount`), a review-sms cron tenantonként 3 óránként frissíti, csak 7–19 óra között (Budapest), `GOOGLE_PLACES_API_KEY` nélkül kimarad. Place ID kell (writereview link vagy nyers `ChIJ…` a Cégadatokban). A kulcs szerveroldali: csak API-korlátozás (Places API), referrer-korlátozás nem lehet rajta.
+**Csillagátlag:** Places API (New) Place Details (`rating`, `userRatingCount`), a review-sms cron tenantonként 3 óránként frissíti, csak 7–19 óra között (Budapest), `GOOGLE_PLACES_API_KEY` nélkül kimarad. Place ID kell (writereview link vagy nyers `ChIJ…` a Cégadatokban). A kulcs szerveroldali: csak API-korlátozás (**Places API (New)**), referrer-korlátozás nem lehet rajta. Sikertelen lekérés **nem** írja a `google_rating_fetched_at`-ot (a topbar „Frissítve” = utolsó sikeres adat). Próba: `node --env-file=.env.local scripts/test-google-places.mjs`.
 
 **Navbar jelvény:** `TopbarGoogleRating` (`components/shell/topbar-google-rating.tsx`) — öt sárga csillag + átlag + „N értékelés · Google” (forrásjelölés kötelező), mindenkinek látszik, adat nélkül rejtve. „+N új” címke: a szám a böngészőben tárolt utolsó látott értékhez képest (localStorage, tenantonként), kattintásra nullázódik; csökkenésnél csendben új alap. Új értékelésnél egyszeri felcsillanás (`gr-pop`, `motion-safe`) és napi max. egy toast. Popover: 30 napos változás, napi értékelésszám-grafikon a snapshotokból, Google-link, adminnak Beállítások link. Romló átlag nem kap piros jelzést.
 

@@ -250,6 +250,8 @@ export async function mapLineToSheetAction(input: {
   )
   if (mapErr) return { ok: false, message: mapErr.message }
 
+  // Soft inbound backfill archiválva — docs/68-soft-keszlet-archived.md
+
   // Azonnal próbáljunk árjavaslatot a sor alapján
   if (
     line.unit_price_huf != null &&

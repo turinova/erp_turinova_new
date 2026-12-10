@@ -1,6 +1,10 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
 
+import {
+  FreemiumSetupChecklist,
+  type FreemiumSetupItem
+} from '@/components/home/freemium-setup-checklist'
 import { HomeChartsDashboard } from '@/components/home/home-charts-dashboard'
 import {
   HomeGlanceSection,
@@ -8,6 +12,7 @@ import {
 } from '@/components/home/home-glance-section'
 import { HOME_QUICK_LINKS, HomeQuickLinks } from '@/components/home/home-quick-links'
 import { getSessionUser, type SessionUser } from '@/lib/auth/session'
+import { getTenantCompany } from '@/lib/company/queries'
 import { getHomePageData } from '@/lib/home/chart-queries'
 import {
   homeFlagsFromSessionPages,
@@ -19,6 +24,17 @@ import { createClient } from '@/lib/supabase/server'
 
 export const metadata: Metadata = {
   title: 'Kezdőlap'
+}
+
+/** Ingyenes MVP: nincs POS / törzs entitlement → setup checklist. */
+function isFreemiumSetupMode(pages: string[]): boolean {
+  const set = new Set(pages)
+  const hasOps =
+    set.has('/pos') ||
+    set.has('/torzsadatok/alapanyagok/termekek') ||
+    set.has('/ertekesitesek') ||
+    set.has('/keszlet/nyito')
+  return !hasOps
 }
 
 async function HomeGlanceLoader({
@@ -70,6 +86,59 @@ async function HomeChartsLoader({
   }
 }
 
+async function FreemiumHomeLoader({
+  tenantId,
+  companyName,
+  allowedPages
+}: {
+  tenantId: string
+  companyName: string
+  allowedPages: string[]
+}) {
+  const supabase = await createClient()
+  if (!supabase) return null
+
+  let taxDone = false
+  try {
+    const company = await getTenantCompany(supabase, tenantId)
+    taxDone = Boolean(company?.tax_number?.trim())
+  } catch {
+    taxDone = false
+  }
+
+  const items: FreemiumSetupItem[] = [
+    {
+      id: 'company',
+      title: 'Cégadatok',
+      description: taxDone
+        ? 'Adószám megadva.'
+        : 'Add meg az adószámot és a címet — számlázáshoz és NAV-hoz kell.',
+      href: '/beallitasok/cegadatok',
+      done: taxDone,
+      cta: 'Cégadatok megadása'
+    },
+    {
+      id: 'users',
+      title: 'Felhasználók',
+      description:
+        'Az Ingyenes csomagban 1 adminisztrátor fér el. Extra hely később bővíthető.',
+      href: '/beallitasok/felhasznalok',
+      done: true,
+      cta: 'Megnyitás'
+    }
+  ].filter(
+    (item) =>
+      pathIsAllowed(item.href, allowedPages) || item.href === '/beallitasok/cegadatok'
+  )
+
+  return (
+    <FreemiumSetupChecklist
+      items={items}
+      companyName={companyName || 'céges fiók'}
+    />
+  )
+}
+
 function flagsForUser(user: SessionUser): HomeFeatureFlags {
   return homeFlagsFromSessionPages([
     ...user.allowedPages,
@@ -86,11 +155,37 @@ export default async function HomePage() {
           hasFootcounter: false,
           hasLapszabaszat: false,
           hasJelenlet: false,
+          hasBoltYesterday: false,
           hasPartnerOrders: false
         }
 
   const canLoad =
     Boolean(user?.tenantId) && !user?.isDevSession
+
+  const pages = user
+    ? [...user.allowedPages, ...user.entitledPages]
+    : []
+  const freemiumSetup =
+    canLoad && user && isFreemiumSetupMode(pages)
+
+  if (freemiumSetup && user?.tenantId) {
+    return (
+      <div>
+        <h1 className="sr-only">Kezdőlap</h1>
+        <Suspense
+          fallback={
+            <p className="text-body text-ink-secondary">Betöltés…</p>
+          }
+        >
+          <FreemiumHomeLoader
+            tenantId={user.tenantId}
+            companyName={user.companyName || user.displayName || ''}
+            allowedPages={user.allowedPages}
+          />
+        </Suspense>
+      </div>
+    )
+  }
 
   return (
     <div>
@@ -111,10 +206,6 @@ export default async function HomePage() {
         </p>
       ) : null}
 
-      {/*
-        Sorrend: emberek → mai forgalom → teendő → tegnap → ops → gyártás.
-        Glance és chart külön Suspense — above-the-fold előbb streamel.
-      */}
       {canLoad && user?.tenantId ? (
         <>
           <Suspense fallback={<HomeGlanceSkeleton />}>

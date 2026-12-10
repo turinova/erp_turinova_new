@@ -84,6 +84,10 @@ type Props = {
   feeTypes: FeeTypeListItem[]
   canWrite: boolean
   hasLapszabaszat?: boolean
+  /** `/beallitasok/szamlazas` — számla / díjbekérő UI. */
+  canInvoice?: boolean
+  /** `/keszlet/nyito` vagy `/keszlet/mozgasok` — készlet figyelmeztetések. */
+  showStockUi?: boolean
 }
 
 function formatOnHand(n: number) {
@@ -124,7 +128,9 @@ export function SaleCreateClient({
   paymentMethods,
   feeTypes,
   canWrite,
-  hasLapszabaszat = false
+  hasLapszabaszat = false,
+  canInvoice = true,
+  showStockUi = true
 }: Props) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -224,16 +230,25 @@ export function SaleCreateClient({
     if (isDeferred) setSplitPay(false)
   }, [isDeferred])
 
-  /** Utalás = számlázási szándék — panel + ügyfél billing behúzás. */
+  /** Utalás = számlázási szándék — panel + ügyfél billing behúzás (csak számla joggal). */
   const wasDeferred = useRef(false)
   useEffect(() => {
+    if (!canInvoice) {
+      setWantBilling(false)
+      wasDeferred.current = isDeferred
+      return
+    }
     if (isDeferred && !wasDeferred.current) {
       setWantBilling(true)
       const c = customers.find((x) => x.id === customerId)
       if (c) setBilling(billingFromCustomer(c))
     }
     wasDeferred.current = isDeferred
-  }, [isDeferred, customerId, customers])
+  }, [isDeferred, customerId, customers, canInvoice])
+
+  useEffect(() => {
+    if (!showStockUi) setInStockOnly(false)
+  }, [showStockUi])
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
@@ -257,7 +272,7 @@ export function SaleCreateClient({
     setSearching(true)
     searchTimer.current = setTimeout(() => {
       void searchSaleProductsAction(q, warehouseId, {
-        inStockOnly,
+        inStockOnly: showStockUi ? inStockOnly : false,
         includeMaterials: hasLapszabaszat
       }).then((res) => {
         setSearching(false)
@@ -270,9 +285,10 @@ export function SaleCreateClient({
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current)
     }
-  }, [searchQ, warehouseId, inStockOnly, hasLapszabaszat])
+  }, [searchQ, warehouseId, inStockOnly, hasLapszabaszat, showStockUi])
 
   useEffect(() => {
+    if (!showStockUi) return
     if (!warehouseId || lines.length === 0) return
     let cancelled = false
     const productLines = lines.filter((l) => l.kind === 'product' && l.accessoryId)
@@ -337,7 +353,7 @@ export function SaleCreateClient({
         toast.message('Ez a tétel már a listán van.')
         return prev
       }
-      if (hit.on_hand <= 0) {
+      if (showStockUi && hit.on_hand <= 0) {
         toast.message('Nincs készleten — az eladás így is rögzíthető.')
       }
       return [...prev, catalogToLine(hit, isMaterialSaleKind(kind) ? 1 : 1)]
@@ -476,12 +492,15 @@ export function SaleCreateClient({
               : 'Eladás rögzítve.'
       )
 
-      // Utalás: mindig díjbekérő út (billing hiány → detail kitöltés). KP: csak ha kérték.
-      const issueQ = isDeferred
-        ? '?issue=proforma'
-        : wantBilling && billingHasAny(billing)
-          ? '?issue=normal'
-          : ''
+      // Utalás / számla: csak számlázás joggal. KP: csak ha kérték.
+      const issueQ =
+        !canInvoice
+          ? ''
+          : isDeferred
+            ? '?issue=proforma'
+            : wantBilling && billingHasAny(billing)
+              ? '?issue=normal'
+              : ''
 
       router.push(`/ertekesitesek/${result.id}${issueQ}`)
       router.refresh()
@@ -510,15 +529,27 @@ export function SaleCreateClient({
 
   const hasCart = lines.length > 0 || fees.length > 0
 
-  let confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft. A készlet azonnal csökken. Ez nem vonható vissza.`
+  let confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft.${
+    showStockUi ? ' A készlet azonnal csökken.' : ''
+  } Ez nem vonható vissza.`
   if (isDeferred && !fulfillNow) {
-    confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft. Átadásra vár (utalás) — a készlet még NEM csökken. Rögzítés után díjbekérő következik.`
+    confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft. Átadásra vár (utalás)${
+      showStockUi ? ' — a készlet még NEM csökken' : ''
+    }.${canInvoice ? ' Rögzítés után díjbekérő következik.' : ''}`
   } else if (isDeferred && fulfillNow) {
-    confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft. Fizetetlen, de áru átadva — a készlet azonnal csökken. Rögzítés után díjbekérő.`
-  } else if (wantBilling && billingHasAny(billing)) {
-    confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft. A készlet csökken. Számlát a következő képernyőn állíthatod ki.`
+    confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft. Fizetetlen, de áru átadva${
+      showStockUi ? ' — a készlet azonnal csökken' : ''
+    }.${canInvoice ? ' Rögzítés után díjbekérő.' : ''}`
+  } else if (canInvoice && wantBilling && billingHasAny(billing)) {
+    confirmDesc = `${lines.length} termék · ${formatMoneyFt(totals.due)} Ft.${
+      showStockUi ? ' A készlet csökken.' : ''
+    } Számlát a következő képernyőn állíthatod ki.`
   }
-  if (overstockLines.length > 0 && (fulfillNow || !isDeferred)) {
+  if (
+    showStockUi &&
+    overstockLines.length > 0 &&
+    (fulfillNow || !isDeferred)
+  ) {
     confirmDesc += ` Figyelem: ${overstockLines.length} tétel készlethiányos — a készlet negatívba mehet.`
   }
 
@@ -593,7 +624,7 @@ export function SaleCreateClient({
             </FormField>
           </FormSection>
 
-          {(wantBilling || isDeferred) ? (
+          {canInvoice && (wantBilling || isDeferred) ? (
             <FormSection
               title="Számlázás"
               description={
@@ -666,14 +697,16 @@ export function SaleCreateClient({
                               Ft
                             </span>
                           </span>
-                          <span
-                            className={cn(
-                              'shrink-0 tabular-nums text-hint',
-                              zero ? 'text-warning-ink' : 'text-ink-secondary'
-                            )}
-                          >
-                            {formatOnHand(hit.on_hand)} {hit.unit_shortform}
-                          </span>
+                          {showStockUi ? (
+                            <span
+                              className={cn(
+                                'shrink-0 tabular-nums text-hint',
+                                zero ? 'text-warning-ink' : 'text-ink-secondary'
+                              )}
+                            >
+                              {formatOnHand(hit.on_hand)} {hit.unit_shortform}
+                            </span>
+                          ) : null}
                         </button>
                       </li>
                     )
@@ -682,15 +715,17 @@ export function SaleCreateClient({
               ) : null}
             </div>
 
-            <label className="flex items-center gap-2 text-hint text-ink-secondary sm:col-span-full">
-              <input
-                type="checkbox"
-                checked={inStockOnly}
-                onChange={(e) => setInStockOnly(e.target.checked)}
-                className="size-3.5"
-              />
-              Csak készleten
-            </label>
+            {showStockUi ? (
+              <label className="flex items-center gap-2 text-hint text-ink-secondary sm:col-span-full">
+                <input
+                  type="checkbox"
+                  checked={inStockOnly}
+                  onChange={(e) => setInStockOnly(e.target.checked)}
+                  className="size-3.5"
+                />
+                Csak készleten
+              </label>
+            ) : null}
 
             {!hasCart ? (
               <p className="rounded-md border border-dashed border-border bg-subtle p-4 text-body text-ink-secondary sm:col-span-full">
@@ -702,9 +737,11 @@ export function SaleCreateClient({
                   <thead>
                     <tr className="border-b border-border bg-subtle text-left text-label text-ink-secondary">
                       <th className="px-2.5 py-2 font-medium">Tétel</th>
-                      <th className="px-2.5 py-2 font-medium text-right">
-                        Készlet
-                      </th>
+                      {showStockUi ? (
+                        <th className="px-2.5 py-2 font-medium text-right">
+                          Készlet
+                        </th>
+                      ) : null}
                       <th className="px-2.5 py-2 font-medium text-right">
                         Qty
                       </th>
@@ -723,6 +760,7 @@ export function SaleCreateClient({
                   <tbody>
                     {lines.map((line) => {
                       const over =
+                        showStockUi &&
                         line.onHand != null &&
                         line.quantity > line.onHand + 0.0001
                       const before = Math.round(
@@ -750,16 +788,18 @@ export function SaleCreateClient({
                               </div>
                             ) : null}
                           </td>
-                          <td
-                            className={cn(
-                              'px-2.5 py-2 text-right tabular-nums',
-                              over ? 'text-warning-ink' : 'text-ink-secondary'
-                            )}
-                          >
-                            {line.onHand == null
-                              ? '…'
-                              : `${formatOnHand(line.onHand)} ${saleUnitLabel(line.kind, line.unitShortform)}`}
-                          </td>
+                          {showStockUi ? (
+                            <td
+                              className={cn(
+                                'px-2.5 py-2 text-right tabular-nums',
+                                over ? 'text-warning-ink' : 'text-ink-secondary'
+                              )}
+                            >
+                              {line.onHand == null
+                                ? '…'
+                                : `${formatOnHand(line.onHand)} ${saleUnitLabel(line.kind, line.unitShortform)}`}
+                            </td>
+                          ) : null}
                           <td className="px-2.5 py-2 text-right">
                             <div className="ml-auto flex items-center justify-end gap-1">
                               <Button
@@ -1005,7 +1045,7 @@ export function SaleCreateClient({
           <SaleTotalsBreakdown
             totals={totals}
             footerHint={
-              overstockLines.length > 0
+              showStockUi && overstockLines.length > 0
                 ? `${overstockLines.length} tétel készlethiányos`
                 : null
             }
@@ -1103,9 +1143,11 @@ export function SaleCreateClient({
 
           {isDeferred ? (
             <p className="rounded-md border border-border bg-subtle px-2.5 py-2 text-center text-hint text-ink-secondary">
-              Utalás → számlázás kötelező · rögzítés után díjbekérő
+              {canInvoice
+                ? 'Utalás → számlázás kötelező · rögzítés után díjbekérő'
+                : 'Utalás → fizetetlen eladás (számlázás külön modul)'}
             </p>
-          ) : (
+          ) : canInvoice ? (
             <Button
               type="button"
               variant={wantBilling ? 'secondary' : 'ghost'}
@@ -1116,7 +1158,7 @@ export function SaleCreateClient({
             >
               {wantBilling ? 'Számlát kér · szerkeszt' : 'Számlát kér'}
             </Button>
-          )}
+          ) : null}
 
           <Button
             type="button"

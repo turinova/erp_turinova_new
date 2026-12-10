@@ -30,7 +30,9 @@ import { MenuSelect } from '@/components/ui/menu-select'
 import {
   APP_PAGES,
   APP_PAGE_CATEGORIES,
+  isUsersManagementLockedForRole,
   PAGE_ACCESS_TEMPLATES,
+  USERS_MANAGEMENT_PAGE_KEY,
   type AppPageCategory,
   type PageAccessTemplateId
 } from '@/lib/permissions/pages'
@@ -135,16 +137,6 @@ export function UsersClient({
           </Button>
         }
       />
-
-      {seats.atLimit ? (
-        <p
-          className="mb-3 max-w-xl rounded-md border border-warning/30 bg-warning-soft p-3 text-body text-ink"
-          role="status"
-        >
-          Nincs több hely ({seats.usedSeats}/{seats.maxSeats}). Bővítéshez
-          írj a supportnak.
-        </p>
-      ) : null}
 
       {serviceRoleMissing ? (
         <p
@@ -481,6 +473,7 @@ function EditMemberDialog({
   const isSelf = user.userId === currentUserId
   const isDisabled = user.status === 'disabled'
   const isOwner = user.role === 'owner'
+  const usersPageLocked = isUsersManagementLockedForRole(role)
 
   useEffect(() => {
     if (!open) return
@@ -500,7 +493,11 @@ function EditMemberDialog({
         setError(result.error)
         setAccess({})
       } else {
-        setAccess(result.map)
+        const map = { ...result.map }
+        if (isUsersManagementLockedForRole(user.role)) {
+          map[USERS_MANAGEMENT_PAGE_KEY] = true
+        }
+        setAccess(map)
         if (result.entitledPages.length > 0) {
           setEntitled(result.entitledPages)
         }
@@ -510,6 +507,15 @@ function EditMemberDialog({
     const id = window.setTimeout(() => cancelRef.current?.focus(), 0)
     return () => window.clearTimeout(id)
   }, [open, user.membershipId, user.role, user.displayName])
+
+  useEffect(() => {
+    if (!usersPageLocked) return
+    setAccess((prev) =>
+      prev[USERS_MANAGEMENT_PAGE_KEY]
+        ? prev
+        : { ...prev, [USERS_MANAGEMENT_PAGE_KEY]: true }
+    )
+  }, [usersPageLocked])
 
   const entitledSet = useMemo(() => new Set(entitled), [entitled])
 
@@ -531,12 +537,19 @@ function EditMemberDialog({
     })).filter((g) => g.pages.length > 0)
   }, [visiblePages])
 
+  function pageAccessLocked(pageKey: string): boolean {
+    return (
+      Boolean(APP_PAGES.find((p) => p.key === pageKey)?.always) ||
+      (pageKey === USERS_MANAGEMENT_PAGE_KEY && usersPageLocked)
+    )
+  }
+
   function setCategoryAccess(category: AppPageCategory, enabled: boolean) {
     const pages = visiblePages.filter((p) => p.category === category)
     setAccess((prev) => {
       const next = { ...prev }
       for (const page of pages) {
-        if (page.always) continue
+        if (pageAccessLocked(page.key)) continue
         next[page.key] = enabled
       }
       return next
@@ -548,7 +561,7 @@ function EditMemberDialog({
     indeterminate: boolean
   } {
     const pages = visiblePages.filter(
-      (p) => p.category === category && !p.always
+      (p) => p.category === category && !pageAccessLocked(p.key)
     )
     if (pages.length === 0) return { checked: true, indeterminate: false }
     const on = pages.filter((p) => access[p.key]).length
@@ -562,8 +575,9 @@ function EditMemberDialog({
     const keys = new Set(PAGE_ACCESS_TEMPLATES[id].keys)
     const next: Record<string, boolean> = { ...access }
     for (const page of visiblePages) {
-      next[page.key] = Boolean(page.always) || keys.has(page.key)
+      next[page.key] = pageAccessLocked(page.key) || keys.has(page.key)
     }
+    if (usersPageLocked) next[USERS_MANAGEMENT_PAGE_KEY] = true
     setAccess(next)
   }
 
@@ -1130,7 +1144,9 @@ function EditMemberDialog({
                   <div className="space-y-4">
                     {byCategory.map((group) => {
                       const toggle = categoryToggleState(group.category)
-                      const toggleable = group.pages.some((p) => !p.always)
+                      const toggleable = group.pages.some(
+                        (p) => !pageAccessLocked(p.key)
+                      )
                       return (
                         <div key={group.category}>
                           <label className="mb-1.5 flex cursor-pointer items-center gap-2">
@@ -1156,18 +1172,20 @@ function EditMemberDialog({
                             </span>
                           </label>
                           <ul className="space-y-1.5 pl-5">
-                            {group.pages.map((page) => (
+                            {group.pages.map((page) => {
+                              const locked = pageAccessLocked(page.key)
+                              return (
                               <li key={page.key}>
                                 <label className="flex cursor-pointer items-center gap-2 text-body text-ink">
                                   <input
                                     type="checkbox"
                                     className="size-3.5 rounded border-border"
-                                    checked={Boolean(access[page.key])}
-                                    disabled={
-                                      Boolean(page.always) ||
-                                      loading ||
-                                      fetching
+                                    checked={
+                                      locked
+                                        ? true
+                                        : Boolean(access[page.key])
                                     }
+                                    disabled={locked || loading || fetching}
                                     onChange={(e) =>
                                       setAccess((prev) => ({
                                         ...prev,
@@ -1176,14 +1194,17 @@ function EditMemberDialog({
                                     }
                                   />
                                   <span>{page.label}</span>
-                                  {page.always ? (
+                                  {locked ? (
                                     <span className="text-hint text-ink-muted">
-                                      (kötelező)
+                                      {page.key === USERS_MANAGEMENT_PAGE_KEY
+                                        ? '(adminnak kötelező)'
+                                        : '(kötelező)'}
                                     </span>
                                   ) : null}
                                 </label>
                               </li>
-                            ))}
+                              )
+                            })}
                           </ul>
                         </div>
                       )

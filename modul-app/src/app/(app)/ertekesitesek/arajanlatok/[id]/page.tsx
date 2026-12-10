@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 
 import { SalesQuoteDetailClient } from '@/components/sales-quotes/sales-quote-detail-client'
 import { getSessionUser } from '@/lib/auth/session'
+import { pathIsAllowed } from '@/lib/permissions/pages'
 import { listActivePaymentMethods } from '@/lib/payment-methods/queries'
 import { getSalesQuote } from '@/lib/sales-quotes/queries'
 import { createClient } from '@/lib/supabase/server'
@@ -28,6 +29,10 @@ export default async function ArajnlatDetailPage({
   if (!user?.tenantId || user.isDevSession) notFound()
 
   const canWrite = Boolean(user.role && user.role !== 'viewer')
+  const canInvoice = pathIsAllowed(
+    '/beallitasok/szamlazas',
+    user.allowedPages ?? []
+  )
   const supabase = await createClient()
   if (!supabase) notFound()
 
@@ -42,6 +47,7 @@ export default async function ArajnlatDetailPage({
       detail={detail}
       paymentMethods={paymentMethods}
       canWrite={canWrite}
+      canInvoice={canInvoice}
     />
   )
 }

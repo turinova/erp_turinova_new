@@ -727,15 +727,37 @@ export async function updateProductAddon(input: {
   return { ok: true, message: 'Add-on frissítve.' }
 }
 
-/** Új tenant create után: default plan + materialize. */
+/** Új tenant create után: default (vagy megadott kulcsú) plan + materialize. */
 export async function assignDefaultPlanAndMaterialize(
   admin: Parameters<typeof materializeTenantEntitlements>[0],
   tenantId: string,
-  actorUserId: string
+  actorUserId: string,
+  planKey?: string
 ): Promise<EntitlementActionResult> {
-  const planId = await getDefaultPlanId(admin)
+  let planId: string | null = null
+  if (planKey) {
+    const { data } = await admin
+      .from('product_plans')
+      .select('id')
+      .eq('key', planKey)
+      .maybeSingle()
+    planId = data?.id ?? null
+    if (!planId) {
+      return { ok: false, message: `Plan nem található: ${planKey}.` }
+    }
+  } else {
+    planId = await getDefaultPlanId(admin)
+    if (!planId) {
+      const { data } = await admin
+        .from('product_plans')
+        .select('id')
+        .eq('key', 'ingyenes')
+        .maybeSingle()
+      planId = data?.id ?? null
+    }
+  }
   if (!planId) {
-    return { ok: false, message: 'Nincs default plan (Bolt).' }
+    return { ok: false, message: 'Nincs default plan (Ingyenes).' }
   }
 
   const { error } = await admin

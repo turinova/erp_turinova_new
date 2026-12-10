@@ -7,8 +7,10 @@ import { getSessionUser, clearSessionSnapshotCookie } from '@/lib/auth/session'
 import {
   ALL_PAGE_KEYS,
   ALWAYS_ALLOWED_PAGE_KEYS,
+  isUsersManagementLockedForRole,
   mergeAlwaysAllowed,
   PAGE_ACCESS_TEMPLATES,
+  USERS_MANAGEMENT_PAGE_KEY,
   type PageAccessTemplateId
 } from '@/lib/permissions/pages'
 import { listPageAccessMap } from '@/lib/permissions/access'
@@ -131,6 +133,13 @@ async function insertPageAccessRows(input: {
     if (
       page_key === '/beallitasok/elofizetes' &&
       input.role === 'owner'
+    ) {
+      can = true
+    }
+    if (
+      page_key === USERS_MANAGEMENT_PAGE_KEY &&
+      isUsersManagementLockedForRole(input.role) &&
+      entitled.has(page_key)
     ) {
       can = true
     }
@@ -288,7 +297,10 @@ export async function createTenantUser(input: {
   if (seats.atLimit) {
     return {
       ok: false,
-      message: `Nincs több hely (${seats.usedSeats}/${seats.maxSeats}). Bővítéshez írj a supportnak.`
+      message:
+        seats.maxSeats === 1
+          ? 'Az Ingyenes csomagban 1 adminisztrátor fér el. Extra felhasználóhoz írj a supportnak.'
+          : `Nincs több hely (${seats.usedSeats}/${seats.maxSeats}). Bővítéshez írj a supportnak.`
     }
   }
 
@@ -442,6 +454,10 @@ export async function updateMembershipPageAccess(input: {
     entitledList.length > 0 ? entitledList : ALL_PAGE_KEYS
   )
 
+  // Szerep frissülhet ugyanebben a dialógusban — a mentett role a DB-beli.
+  // Admin→tag váltás után a UI külön hívja updateMembershipRole-t előbb.
+  const roleForLock = membership.role as string
+
   const rows = ALL_PAGE_KEYS.map((page_key) => {
     const forced = ALWAYS_ALLOWED_PAGE_KEYS.includes(page_key)
     let can =
@@ -455,6 +471,13 @@ export async function updateMembershipPageAccess(input: {
     if (
       page_key === '/beallitasok/elofizetes' &&
       membership.role === 'owner'
+    ) {
+      can = true
+    }
+    if (
+      page_key === USERS_MANAGEMENT_PAGE_KEY &&
+      isUsersManagementLockedForRole(roleForLock) &&
+      entitled.has(page_key)
     ) {
       can = true
     }
@@ -527,6 +550,28 @@ export async function updateMembershipRole(input: {
   if (updateError) {
     console.error('updateMembershipRole', updateError.message)
     return { ok: false, message: 'Nem sikerült frissíteni a szerepet.' }
+  }
+
+  if (isUsersManagementLockedForRole(input.role)) {
+    const entitledList = await listTenantEntitledPageKeys(
+      ctx.supabase,
+      ctx.user.tenantId!
+    )
+    const entitled = new Set(
+      entitledList.length > 0 ? entitledList : ALL_PAGE_KEYS
+    )
+    if (entitled.has(USERS_MANAGEMENT_PAGE_KEY)) {
+      await client.from('tenant_membership_page_access').upsert(
+        {
+          tenant_id: ctx.user.tenantId!,
+          membership_id: input.membershipId,
+          page_key: USERS_MANAGEMENT_PAGE_KEY,
+          can_access: true,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'membership_id,page_key' }
+      )
+    }
   }
 
   await revokeAppSessionForUser(membership.user_id)

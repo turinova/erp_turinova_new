@@ -6,7 +6,7 @@ import {
   chunkDateRanges,
   queryInboundDigests,
   queryOutboundDigests,
-  queryOutboundPaymentMethod
+  queryOutboundInvoiceExtras
 } from '@/lib/nav/osa-client'
 import {
   downloadCashRegisterFiles,
@@ -99,62 +99,69 @@ async function upsertOutboundDigests(
   return { upserted, chunks }
 }
 
-/** Hiányzó payment_method pótlása queryInvoiceData-ból (throttle). */
+/**
+ * Hiányzó payment_method pótlása queryInvoiceData XML-ből (Forgalom KP/kártya).
+ */
 export async function enrichOutboundPaymentMethods(
   supabase: SupabaseClient,
   tenantId: string,
   creds: NavCredentials,
   opts?: { from?: string; to?: string; limit?: number }
 ): Promise<{ updated: number; failed: number }> {
-  const limit = Math.min(120, Math.max(1, opts?.limit ?? 60))
+  const limit = Math.min(120, Math.max(1, opts?.limit ?? 80))
   let q = supabase
     .from('nav_outbound_digests')
-    .select('id, invoice_number, batch_index')
+    .select('id, invoice_number, batch_index, payment_method')
     .eq('tenant_id', tenantId)
     .is('payment_method', null)
     .order('invoice_issue_date', { ascending: false })
     .limit(limit)
-
   if (opts?.from) q = q.gte('invoice_issue_date', opts.from)
   if (opts?.to) q = q.lte('invoice_issue_date', opts.to)
-
   const { data, error } = await q
   if (error) {
     console.warn('[nav-osa] payment_method select', error.message)
     return { updated: 0, failed: 0 }
   }
+  const rows = (data ?? []) as Array<{
+    id: string
+    invoice_number: string
+    batch_index: string | null
+    payment_method: string | null
+  }>
 
   let updated = 0
   let failed = 0
   const now = new Date().toISOString()
 
-  for (const row of data ?? []) {
+  for (const row of rows) {
     try {
-      const method = await queryOutboundPaymentMethod(creds, {
+      const extras = await queryOutboundInvoiceExtras(creds, {
         invoiceNumber: String(row.invoice_number),
         batchIndex: row.batch_index ? String(row.batch_index) : undefined
       })
-      if (!method) {
+      if (!extras) {
         failed += 1
         await new Promise((r) => setTimeout(r, 200))
         continue
       }
+      const patch: Record<string, unknown> = {
+        payment_method_synced_at: now
+      }
+      if (extras.paymentMethod) {
+        patch.payment_method = extras.paymentMethod
+      }
+
       const { error: upErr } = await supabase
         .from('nav_outbound_digests')
-        .update({
-          payment_method: method,
-          payment_method_synced_at: now
-        })
+        .update(patch)
         .eq('id', row.id)
-      if (upErr) {
-        failed += 1
-      } else {
-        updated += 1
-      }
+      if (upErr) failed += 1
+      else updated += 1
     } catch (err) {
       failed += 1
       console.warn(
-        '[nav-osa] payment_method',
+        '[nav-osa] payment_method enrich',
         row.invoice_number,
         err instanceof Error ? err.message : err
       )
@@ -164,7 +171,7 @@ export async function enrichOutboundPaymentMethods(
 
   if (updated || failed) {
     console.info(
-      `[nav-osa] payment_method enrich updated=${updated} failed=${failed}`
+      `[nav-osa] invoice extras enrich updated=${updated} failed=${failed}`
     )
   }
   return { updated, failed }
@@ -373,15 +380,26 @@ export async function syncTenantNav(
         to
       )
       outboundUpserted = out.upserted
-      const pay = await enrichOutboundPaymentMethods(
-        supabase,
-        tenantId,
-        creds,
-        { from, to, limit: 80 }
-      )
-      if (pay.failed > 0 && pay.updated === 0) {
+      let enrichUpdated = 0
+      let enrichFailed = 0
+      for (let round = 0; round < 2; round++) {
+        const pay = await enrichOutboundPaymentMethods(
+          supabase,
+          tenantId,
+          creds,
+          { from, to, limit: 100 }
+        )
+        enrichUpdated += pay.updated
+        enrichFailed += pay.failed
+        if (pay.updated < 100) break
+      }
+      if (enrichFailed > 0 && enrichUpdated === 0) {
         errors.push(
-          `Számla fizetési mód szinkron: ${pay.failed} sikertelen.`
+          `Számla XML részletezés: ${enrichFailed} sikertelen.`
+        )
+      } else if (enrichUpdated > 0) {
+        console.info(
+          `[nav-osa] invoice extras total updated=${enrichUpdated} failed=${enrichFailed}`
         )
       }
       const inn = await upsertInboundDigests(
@@ -522,6 +540,13 @@ export async function backfillOutboundYear(
       from,
       to
     )
+    // Egy kör XML enrich a backlogból — a többi „Frissítés most”-tal fogy (nem bővíti az éves digest ablakot).
+    const enrich = await enrichOutboundPaymentMethods(
+      supabase,
+      tenantId,
+      creds,
+      { limit: 100 }
+    )
     await setNavSyncMeta(supabase, tenantId, {
       last_osa_sync_at: new Date().toISOString(),
       last_error: null,
@@ -533,7 +558,7 @@ export async function backfillOutboundYear(
 
     console.info(
       `[nav-osa] outbound backfill ${year}: ${upserted} upsert, ${withData.length}/${chunks.length} chunk adatos`,
-      { withData, empty }
+      { withData, empty, enrich }
     )
 
     const lines = [
@@ -544,8 +569,11 @@ export async function backfillOutboundYear(
         : 'Adatos: —',
       empty.length
         ? `Üres (NAV 0 digest): ${empty.map((c) => `${c.from}→${c.to}`).join('; ')}`
-        : 'Üres chunk: nincs.'
-    ]
+        : 'Üres chunk: nincs.',
+      enrich.updated
+        ? `XML részletezés (előleg/fizetés): ${enrich.updated} számla.`
+        : null
+    ].filter(Boolean) as string[]
 
     return {
       ok: true,

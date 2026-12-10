@@ -8,7 +8,7 @@ import { loadLegalMarkdown } from '@/lib/legal/load'
 
 export const metadata: Metadata = {
   title: 'Impresszum',
-  description: 'Turinova impresszum — HÍRÖS-ABLAK Kft.',
+  description: 'Turinova impresszum — Mező Dávid egyéni vállalkozó',
   robots: { index: true, follow: true }
 }
 

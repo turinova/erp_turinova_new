@@ -42,7 +42,10 @@ type CompanySettingsFormProps = {
   openingHours: TenantOpeningHours
   googleProfile: TenantGoogleProfile
   shortLinkOrigin: string
-  /** null: nincs Kézi rendelések modul → a szekció nem látszik. */
+  /** Google értékelések oldaljog → cégprofil szekció. */
+  showGoogleProfile?: boolean
+  /** Értékesítés / lapszab ajánlat jog → árajánlat érvényesség. */
+  showQuoteSettings?: boolean
 }
 
 export function CompanySettingsForm({
@@ -51,7 +54,9 @@ export function CompanySettingsForm({
   canWrite,
   openingHours,
   googleProfile,
-  shortLinkOrigin
+  shortLinkOrigin,
+  showGoogleProfile = false,
+  showQuoteSettings = false
 }: CompanySettingsFormProps) {
   const [pending, startTransition] = useTransition()
   const [name, setName] = useState(initial.name)
@@ -60,7 +65,11 @@ export function CompanySettingsForm({
     () => formatPhoneNumber(initial.phone_number ?? '')
   )
   const [website, setWebsite] = useState(initial.website ?? '')
-  const [country, setCountry] = useState(initial.country || 'Magyarország')
+  const [country, setCountry] = useState(() => {
+    const raw = initial.country?.trim()
+    if (!raw || raw.toUpperCase() === 'HU') return 'Magyarország'
+    return raw
+  })
   const [city, setCity] = useState(initial.city ?? '')
   const [postalCode, setPostalCode] = useState(initial.postal_code ?? '')
   const [address, setAddress] = useState(initial.address ?? '')
@@ -126,7 +135,7 @@ export function CompanySettingsForm({
         }
       }
 
-      if (googleProfile.available) {
+      if (showGoogleProfile && googleProfile.available) {
         const googleResult = await updateTenantGoogleProfile({
           reviewUrl: googleReviewUrl
         })
@@ -148,7 +157,11 @@ export function CompanySettingsForm({
     <form onSubmit={handleSubmit} className="space-y-4">
       <PageHeader
         title="Cégadatok"
-        description="A cég megjelenő és számlázási adatai. Az árajánlat PDF ezeket használja."
+        description={
+          showQuoteSettings
+            ? 'A cég megjelenő és számlázási adatai. Az árajánlat PDF ezeket használja.'
+            : 'A cég megjelenő és számlázási adatai.'
+        }
         actions={
           canWrite ? (
             <Button type="submit" disabled={pending} loading={pending}>
@@ -282,11 +295,7 @@ export function CompanySettingsForm({
         </FormField>
       </FormSection>
 
-      <FormSection
-        title="Nyitvatartás"
-        description="A partnerek kezdőlapján jelenik meg („Most nyitva / Zárva”). Ha minden nap zárva, nem jelenik meg."
-        columns={1}
-      >
+      <FormSection title="Nyitvatartás" columns={1}>
         {openingHours.available ? (
           <OpeningHoursEditor
             draft={hoursDraft}
@@ -307,39 +316,41 @@ export function CompanySettingsForm({
         )}
       </FormSection>
 
-      <FormSection
-        title="Google cégprofil"
-        description="Az értékelő linkkel a vevő egy koppintással a Google-értékeléshez jut."
-        columns={1}
-      >
-        {googleProfile.available ? (
-          <GoogleProfileField
-            value={googleReviewUrl}
-            onChange={(v) => {
-              setGoogleReviewUrl(v)
-              if (fieldErrors.googleReviewUrl) {
-                setFieldErrors((prev) => {
-                  const next = { ...prev }
-                  delete next.googleReviewUrl
-                  return next
-                })
-              }
-            }}
-            saved={googleProfile}
-            shortLinkOrigin={shortLinkOrigin}
-            disabled={!canWrite || pending}
-            error={fieldErrors.googleReviewUrl}
-          />
-        ) : (
-          <p className="text-body text-ink-secondary">
-            A Google cégprofilhoz futtasd a{' '}
-            <code className="text-hint">
-              20261003_tenant_company_google_profile.sql
-            </code>{' '}
-            migrációt.
-          </p>
-        )}
-      </FormSection>
+      {showGoogleProfile ? (
+        <FormSection
+          title="Google cégprofil"
+          description="Az értékelő linkkel a vevő egy koppintással a Google-értékeléshez jut."
+          columns={1}
+        >
+          {googleProfile.available ? (
+            <GoogleProfileField
+              value={googleReviewUrl}
+              onChange={(v) => {
+                setGoogleReviewUrl(v)
+                if (fieldErrors.googleReviewUrl) {
+                  setFieldErrors((prev) => {
+                    const next = { ...prev }
+                    delete next.googleReviewUrl
+                    return next
+                  })
+                }
+              }}
+              saved={googleProfile}
+              shortLinkOrigin={shortLinkOrigin}
+              disabled={!canWrite || pending}
+              error={fieldErrors.googleReviewUrl}
+            />
+          ) : (
+            <p className="text-body text-ink-secondary">
+              A Google cégprofilhoz futtasd a{' '}
+              <code className="text-hint">
+                20261003_tenant_company_google_profile.sql
+              </code>{' '}
+              migrációt.
+            </p>
+          )}
+        </FormSection>
+      ) : null}
 
       <FormSection title="Adó- és nyilvántartási adatok" columns={2}>
         <FormField
@@ -390,35 +401,41 @@ export function CompanySettingsForm({
         </FormField>
       </FormSection>
 
-      <FormSection
-        title="Árajánlat"
-        description="PDF keltezéstől számított érvényesség."
-        columns={2}
-      >
-        <FormField
-          label="Érvényesség (nap)"
-          htmlFor="company-quote-validity"
-          required
-          error={fieldErrors.quoteValidityDays}
-          hint="Alapértelmezett: 14 nap (2 hét)."
+      {showQuoteSettings ? (
+        <FormSection
+          title="Árajánlat"
+          description="PDF keltezéstől számított érvényesség."
+          columns={2}
         >
-          <Input
-            id="company-quote-validity"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={365}
-            step={1}
-            value={quoteValidityDays}
-            disabled={!canWrite || pending}
-            onChange={(e) => setQuoteValidityDays(e.target.value)}
-          />
-        </FormField>
-      </FormSection>
+          <FormField
+            label="Érvényesség (nap)"
+            htmlFor="company-quote-validity"
+            required
+            error={fieldErrors.quoteValidityDays}
+            hint="Alapértelmezett: 14 nap (2 hét)."
+          >
+            <Input
+              id="company-quote-validity"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={365}
+              step={1}
+              value={quoteValidityDays}
+              disabled={!canWrite || pending}
+              onChange={(e) => setQuoteValidityDays(e.target.value)}
+            />
+          </FormField>
+        </FormSection>
+      ) : null}
 
       <FormSection
         title="Cég logo"
-        description="Árajánlat PDF fejlécben jelenik meg."
+        description={
+          showQuoteSettings
+            ? 'Árajánlat PDF fejlécben jelenik meg.'
+            : 'A cég megjelenő logója.'
+        }
         columns={2}
       >
         <CompanyLogoField

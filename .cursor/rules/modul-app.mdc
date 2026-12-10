@@ -18,7 +18,7 @@ Mielőtt UI-t, komponenst, listát, űrlapot vagy stílust írsz / módosítasz 
 - **Stílus:** Linear **light** sűrűség + Midday shell-ritmus (`18`) + Flat színek (`02`) — primary Midday charcoal `#18181B`, domain nav tint (idle ikon hue, aktív soft+bar; tilos leaf-rainbow), body ~13.5–14px, gomb default ~32px, topbar ~52px, sidebar ~220px mindig expanded.
 - **Licenc:** saját kód. **Tilos** Midday/Cal/Dub product UI forrás másolása (AGPL). Nincs Midday commercial license igény. Linearnak nincs publikus repo.
 - **UX:** certainty-first (`03`) — egy primary/képernyő, látható sorakciók, ige+tárgy gombok; sidebar mindig expanded.
-- **SaaS:** 1 Vercel + 1 Supabase + shared schema + RLS (`17`); DB-per-tenant csak whale/hybrid.
+- **SaaS:** 1 Vercel + 1 Supabase + shared schema + RLS (`17`); DB-per-tenant csak whale/hybrid. Platform tulajdon / üzemeltető: **Mező Dávid EV** (`69-platform-ownership.md`).
 - **Adat / sebesség:** lista default limit **25**; nincs `select('*')`; URL page/szűrő; kis First Load JS (`05`, `22`, `bench/RESULTS.md`). Session snapshot + lean kereső RPC — ne bontsd vissza (`22`).
 - **Döntések:** primary action jobbra; toast jobb alul; destruktív dialógus default fókusz `Mégse`.
 

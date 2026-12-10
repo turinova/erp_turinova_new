@@ -18,17 +18,17 @@ const TABS: Array<{ key: TabKey; label: string; path: string }> = [
   {
     key: 'month',
     label: BELEPOSZAMLALO_DEMO.tabs.month.label,
-    path: `optinova.hu / belépők / ${DEMO_MONTH.label}`
+    path: `turinova.hu / belépők / ${DEMO_MONTH.label}`
   },
   {
     key: 'weekday',
     label: BELEPOSZAMLALO_DEMO.tabs.weekday.label,
-    path: 'optinova.hu / belépők / hét napja'
+    path: 'turinova.hu / belépők / hét napja'
   },
   {
     key: 'season',
     label: BELEPOSZAMLALO_DEMO.tabs.season.label,
-    path: 'optinova.hu / belépők / szezon'
+    path: 'turinova.hu / belépők / szezon'
   }
 ]
 

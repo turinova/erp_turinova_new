@@ -159,9 +159,22 @@ type Props = {
   feeTypes: FeeTypeListItem[]
   canWrite: boolean
   posConfig: PosTerminalPublicConfig
-  hasLapszabaszat?: boolean
-  /** pda_pos addon — PDA kosár átvétel UI. Ki → gomb nincs. */
+  /** Táblás anyag keresés / chip — lapszab + page entitlement. */
+  canSheet?: boolean
+  /** Szálas / munkalap keresés / chip. */
+  canLinear?: boolean
+  /** pda_pos addon + `/pos/pda` page — PDA gomb. Ki → gomb nincs. */
   hasPdaPos?: boolean
+  /** Készlet oszlop / hiányszöveg / stock-first — csak készlet page joggal. */
+  showStockUi?: boolean
+  /** „Ügyfélrendelés” link zero stocknál. */
+  showCustomerOrderLink?: boolean
+  /** Értékesítés detail / új eladás linkek. */
+  canOpenSales?: boolean
+  /** Kilépés cél (értékesítések vagy home). */
+  exitHref?: string
+  /** Számla a fizetésnél — csak `/beallitasok/szamlazas` joggal. */
+  canInvoice?: boolean
 }
 
 function isCardPaymentMethodName(name: string) {
@@ -233,14 +246,22 @@ export function PosClient({
   feeTypes,
   canWrite,
   posConfig: initialPosConfig,
-  hasLapszabaszat = false,
-  hasPdaPos = false
+  canSheet = false,
+  canLinear = false,
+  hasPdaPos = false,
+  showStockUi = false,
+  showCustomerOrderLink = false,
+  canOpenSales = false,
+  exitHref = '/home',
+  canInvoice = false
 }: Props) {
+  const hasMaterials = canSheet || canLinear
   const router = useRouter()
   const searchParams = useSearchParams()
   const [pending, startTransition] = useTransition()
   const [posConfig, setPosConfig] =
     useState<PosTerminalPublicConfig>(initialPosConfig)
+  const allowInvoiceUi = canInvoice && posConfig.showInvoiceButton
 
   useEffect(() => {
     setPosConfig(initialPosConfig)
@@ -372,9 +393,11 @@ export function PosClient({
   )
 
   const selectedCustomer = customers.find((c) => c.id === customerId)
-  const overstock = lines.filter(
-    (l) => l.onHand != null && l.quantity > l.onHand + 0.0001
-  )
+  const overstock = showStockUi
+    ? lines.filter(
+        (l) => l.onHand != null && l.quantity > l.onHand + 0.0001
+      )
+    : []
 
   const warehouseOptions = useMemo(
     () =>
@@ -946,7 +969,7 @@ export function PosClient({
     setSearchHits([])
     setSelectedSearchIndex(0)
     const sheetCodeQ =
-      hasLapszabaszat &&
+      canSheet &&
       isSheetMachineCodeQuery(q) &&
       searchKind !== 'product' &&
       searchKind !== 'linear_material'
@@ -993,17 +1016,18 @@ export function PosClient({
       }
     }
     const includeMaterials =
-      hasLapszabaszat &&
-      (searchKind === 'sheet_material' ||
-        searchKind === 'linear_material' ||
-        q.length >= 4 ||
-        sheetCodeQ)
+      hasMaterials &&
+      ((searchKind === 'sheet_material' && canSheet) ||
+        (searchKind === 'linear_material' && canLinear) ||
+        ((searchKind === 'all' || searchKind === 'product') &&
+          (q.length >= 4 || sheetCodeQ) &&
+          hasMaterials))
     searchTimer.current = setTimeout(() => {
       const reqId = ++searchReqId.current
       setSearching(true)
       const typeahead = searchPosProductsClient(q, warehouseId, {
         inStockOnly: false,
-        stockFirst,
+        stockFirst: showStockUi ? stockFirst : false,
         kind: searchKind,
         includeMaterials
       })
@@ -1019,7 +1043,13 @@ export function PosClient({
         const exactHit =
           exactRes && exactRes.ok ? exactRes.product : null
         // Odoo-style: hosszú exact → ne fuzzy zaj
-        const merged = mergeExactAndFuzzyHits(q, rows, exactHit)
+        const merged = mergeExactAndFuzzyHits(q, rows, exactHit).filter(
+          (hit) => {
+            if (hit.kind === 'sheet_material') return canSheet
+            if (hit.kind === 'linear_material') return canLinear
+            return true
+          }
+        )
         if (merged.length > 0) {
           setSearchHits(merged)
           setSearchOpen(true)
@@ -1032,7 +1062,31 @@ export function PosClient({
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current)
     }
-  }, [searchQ, warehouseId, stockFirst, searchKind, hasLapszabaszat])
+  }, [
+    searchQ,
+    warehouseId,
+    stockFirst,
+    searchKind,
+    canSheet,
+    canLinear,
+    hasMaterials,
+    showStockUi
+  ])
+
+  useEffect(() => {
+    if (searchKind === 'sheet_material' && !canSheet) setSearchKind('all')
+    else if (searchKind === 'linear_material' && !canLinear) setSearchKind('all')
+    else if (!hasMaterials && searchKind !== 'all' && searchKind !== 'product') {
+      setSearchKind('all')
+    }
+  }, [canSheet, canLinear, hasMaterials, searchKind])
+
+  useEffect(() => {
+    if (allowInvoiceUi) return
+    setWantInvoice(false)
+    setBilling(EMPTY_DOCUMENT_BILLING)
+    setInvoiceOpen(false)
+  }, [allowInvoiceUi])
 
   useEffect(() => {
     setRecentEntries(loadPosRecents(warehouseId || 't', registerId || 'r'))
@@ -1339,6 +1393,7 @@ export function PosClient({
       return
     }
     if (
+      showStockUi &&
       posConfig.stockPolicy === 'block' &&
       overstock.length > 0
     ) {
@@ -1355,7 +1410,8 @@ export function PosClient({
 
   function handleConfirm(confirm: PosConfirmResult) {
     startTransition(async () => {
-      const issueInvoice = wantInvoice && billingHasAny(billing)
+      const issueInvoice =
+        allowInvoiceUi && wantInvoice && billingHasAny(billing)
       const hasCash = confirm.tenders.some((t) => t.kind === 'cash')
       const hasCard = confirm.tenders.some((t) => t.kind === 'card')
       const invoicePay: InvoicePaymentMethod =
@@ -1609,7 +1665,7 @@ export function PosClient({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => router.push('/ertekesitesek')}
+              onClick={() => router.push(exitHref)}
             >
               <LogOut className="size-3.5" aria-hidden />
               Kilépés
@@ -1623,6 +1679,15 @@ export function PosClient({
         />
       </div>
     )
+  }
+
+  const materialSearchChips: Array<{
+    value: 'all' | 'product' | 'sheet_material' | 'linear_material'
+    label: string
+  }> = [{ value: 'all', label: 'Mind' }, { value: 'product', label: 'Termék' }]
+  if (canSheet) materialSearchChips.push({ value: 'sheet_material', label: 'Tábla' })
+  if (canLinear) {
+    materialSearchChips.push({ value: 'linear_material', label: 'Munkalap' })
   }
 
   return (
@@ -1644,10 +1709,16 @@ export function PosClient({
         <PosFeedbackBar
           flash={flash}
           onDismiss={() => setFlash(null)}
-          onOpenSale={(saleId) => router.push(`/ertekesitesek/${saleId}`)}
+          onOpenSale={
+            canOpenSales
+              ? (saleId) => router.push(`/ertekesitesek/${saleId}`)
+              : undefined
+          }
           invoiceRetryPending={invoiceRetryPending}
           onRetryInvoice={
-            flash.kind !== 'error' && flash.invoiceFailed
+            allowInvoiceUi &&
+            flash.kind !== 'error' &&
+            flash.invoiceFailed
               ? () => {
                   const pay = flash.invoicePay ?? 'cash'
                   const saleId = flash.saleId
@@ -1853,7 +1924,7 @@ export function PosClient({
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-body hover:bg-subtle"
                   onClick={() => {
                     setMoreOpen(false)
-                    router.push('/ertekesitesek')
+                    router.push(exitHref)
                   }}
                 >
                   <LogOut className="size-3.5" aria-hidden />
@@ -1929,7 +2000,7 @@ export function PosClient({
                   if (
                     shouldRunBarcodeEnter({
                       q,
-                      hasLapszabaszat,
+                      hasLapszabaszat: canSheet,
                       searchKind
                     })
                   ) {
@@ -1990,39 +2061,34 @@ export function PosClient({
           ) : null}
 
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={stockFirst}
-              className={cn(
-                'rounded-md border text-hint',
-                touch ? 'min-h-11 px-3 py-2' : 'px-2.5 py-1',
-                stockFirst
-                  ? 'border-ink bg-ink text-surface'
-                  : 'border-border bg-surface text-ink-secondary hover:bg-subtle'
-              )}
-              onClick={() => {
-                setStockFirst((v) => {
-                  const next = !v
-                  window.localStorage.setItem(
-                    'modul-pos-stock-first',
-                    next ? '1' : '0'
-                  )
-                  return next
-                })
-              }}
-            >
-              Elöl a készletes
-            </button>
-            {hasLapszabaszat ? (
+            {showStockUi ? (
+              <button
+                type="button"
+                aria-pressed={stockFirst}
+                className={cn(
+                  'rounded-md border text-hint',
+                  touch ? 'min-h-11 px-3 py-2' : 'px-2.5 py-1',
+                  stockFirst
+                    ? 'border-ink bg-ink text-surface'
+                    : 'border-border bg-surface text-ink-secondary hover:bg-subtle'
+                )}
+                onClick={() => {
+                  setStockFirst((v) => {
+                    const next = !v
+                    window.localStorage.setItem(
+                      'modul-pos-stock-first',
+                      next ? '1' : '0'
+                    )
+                    return next
+                  })
+                }}
+              >
+                Elöl a készletes
+              </button>
+            ) : null}
+            {hasMaterials ? (
               <>
-                {(
-                  [
-                    ['all', 'Mind'],
-                    ['product', 'Termék'],
-                    ['sheet_material', 'Tábla'],
-                    ['linear_material', 'Munkalap']
-                  ] as const
-                ).map(([value, label]) => (
+                {materialSearchChips.map(({ value, label }) => (
                   <button
                     key={value}
                     type="button"
@@ -2119,9 +2185,9 @@ export function PosClient({
                             sku={hit.sku}
                             priceLabel={`${formatMoneyFt(gross)} Ft`}
                             imageUrl={hit.image_url}
-                            onHand={hit.on_hand}
+                            onHand={showStockUi ? hit.on_hand : null}
                             unitShortform={hit.unit_shortform}
-                            zeroStock={hit.on_hand <= 0}
+                            zeroStock={showStockUi && hit.on_hand <= 0}
                             flash={flashQuickId === hit.id}
                             onClick={() => {
                               addOrBump(hit, undefined, 'recent')
@@ -2200,9 +2266,9 @@ export function PosClient({
                               sku={hit.sku}
                               priceLabel={`${formatMoneyFt(gross)} Ft`}
                               imageUrl={hit.image_url}
-                              onHand={hit.on_hand}
+                              onHand={showStockUi ? hit.on_hand : null}
                               unitShortform={hit.unit_shortform}
-                              zeroStock={zero}
+                              zeroStock={showStockUi && zero}
                               flash={flashQuickId === hit.id}
                               onClick={() => {
                                 const source: PosScanSource =
@@ -2238,9 +2304,11 @@ export function PosClient({
                 <thead>
                   <tr className="sticky top-0 border-b border-border bg-subtle text-left text-label text-ink-secondary">
                     <th className="px-2.5 py-2 font-medium">Termék</th>
-                    <th className="px-2.5 py-2 font-medium text-right">
-                      Készlet
-                    </th>
+                    {showStockUi ? (
+                      <th className="px-2.5 py-2 font-medium text-right">
+                        Készlet
+                      </th>
+                    ) : null}
                     <th className="px-2.5 py-2 font-medium text-right">
                       Bruttó egységár
                     </th>
@@ -2249,7 +2317,7 @@ export function PosClient({
                 <tbody>
                   {searchHits.map((hit, index) => {
                     const gross = saleItemShelfGross(hit)
-                    const zero = hit.on_hand <= 0
+                    const zero = showStockUi && hit.on_hand <= 0
                     return (
                       <tr
                         key={cartKeyFromHit(hit)}
@@ -2313,7 +2381,9 @@ export function PosClient({
                                     ? `${hit.sku} · Munkalap`
                                     : hit.sku}
                                 {zero ? ' · Nincs készleten' : ''}
-                                {zero && (hit.kind ?? 'product') === 'product' ? (
+                                {zero &&
+                                showCustomerOrderLink &&
+                                (hit.kind ?? 'product') === 'product' ? (
                                   <>
                                     {' · '}
                                     <Link
@@ -2329,15 +2399,20 @@ export function PosClient({
                             </div>
                           </div>
                         </td>
-                        <td
-                          className={cn(
-                            'px-2.5 py-2 text-right tabular-nums',
-                            zero ? 'text-warning-ink' : 'text-ink-secondary'
-                          )}
-                        >
-                          {formatOnHand(hit.on_hand)}{' '}
-                          {saleUnitLabel(hit.kind ?? 'product', hit.unit_shortform)}
-                        </td>
+                        {showStockUi ? (
+                          <td
+                            className={cn(
+                              'px-2.5 py-2 text-right tabular-nums',
+                              zero ? 'text-warning-ink' : 'text-ink-secondary'
+                            )}
+                          >
+                            {formatOnHand(hit.on_hand)}{' '}
+                            {saleUnitLabel(
+                              hit.kind ?? 'product',
+                              hit.unit_shortform
+                            )}
+                          </td>
+                        ) : null}
                         <td className="px-2.5 py-2 text-right font-semibold tabular-nums">
                           {formatMoneyFt(gross)}
                           {hit.kind === 'sheet_material'
@@ -2589,7 +2664,7 @@ export function PosClient({
                         className="flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-body hover:bg-subtle"
                         onClick={() => {
                           setMoreOpen(false)
-                          router.push('/ertekesitesek')
+                          router.push(exitHref)
                         }}
                       >
                         <LogOut className="size-3.5" aria-hidden />
@@ -2617,26 +2692,31 @@ export function PosClient({
                     Termékekhez
                   </Button>
                 ) : null}
-                <p className="mt-2 text-hint text-ink-muted">
-                  Utalásos / fizetetlen eladás az{' '}
-                  <button
-                    type="button"
-                    className="font-medium text-ink underline-offset-2 hover:underline"
-                    onClick={() => router.push('/ertekesitesek/uj')}
-                  >
-                    Értékesítések
-                  </button>{' '}
-                  menüben.
-                </p>
+                {canOpenSales ? (
+                  <p className="mt-2 text-hint text-ink-muted">
+                    Utalásos / fizetetlen eladás az{' '}
+                    <button
+                      type="button"
+                      className="font-medium text-ink underline-offset-2 hover:underline"
+                      onClick={() => router.push('/ertekesitesek/uj')}
+                    >
+                      Értékesítések
+                    </button>{' '}
+                    menüben.
+                  </p>
+                ) : null}
               </div>
             ) : touch ? (
               <div className="space-y-2">
                 {lines.map((line) => {
                   const over =
+                    showStockUi &&
                     line.onHand != null &&
                     line.quantity > line.onHand + 0.0001
                   const zeroStock =
-                    line.onHand != null && line.onHand <= 0
+                    showStockUi &&
+                    line.onHand != null &&
+                    line.onHand <= 0
                   const before = Math.round(
                     line.quantity * line.unitPriceGross
                   )
@@ -2827,10 +2907,13 @@ export function PosClient({
                   <tbody>
                     {lines.map((line) => {
                       const over =
+                        showStockUi &&
                         line.onHand != null &&
                         line.quantity > line.onHand + 0.0001
                       const zeroStock =
-                        line.onHand != null && line.onHand <= 0
+                        showStockUi &&
+                        line.onHand != null &&
+                        line.onHand <= 0
                       const before = Math.round(
                         line.quantity * line.unitPriceGross
                       )
@@ -2886,15 +2969,15 @@ export function PosClient({
                                 <span className="truncate text-hint text-ink-secondary">
                                   {line.sku}
                                 </span>
-                                {zeroStock ? (
+                                {showStockUi && zeroStock ? (
                                   <StatusBadge tone="danger" variant="solid">
                                     Nincs raktáron
                                   </StatusBadge>
-                                ) : over ? (
+                                ) : showStockUi && over ? (
                                   <StatusBadge tone="warning" variant="solid">
                                     Készlethiány
                                   </StatusBadge>
-                                ) : line.onHand != null ? (
+                                ) : showStockUi && line.onHand != null ? (
                                   <span className="text-hint text-ink-muted">
                                     {formatOnHand(line.onHand)}{' '}
                                     {saleUnitLabel(line.kind, line.unitShortform)}
@@ -3231,7 +3314,7 @@ export function PosClient({
 
           {/* Sticky footer */}
           <div className="shrink-0 space-y-2 border-t border-border bg-surface p-3">
-            {wantInvoice && billingHasAny(billing) ? (
+            {allowInvoiceUi && wantInvoice && billingHasAny(billing) ? (
               <button
                 type="button"
                 className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-subtle/50 px-2.5 py-2 text-left text-body hover:bg-subtle"
@@ -3619,6 +3702,8 @@ export function PosClient({
         registerId={registerId || null}
         registers={registers}
         initialSection={settingsSection}
+        showStockUi={showStockUi}
+        canInvoice={canInvoice}
         onSaved={() => {
           setQuickReloadKey((k) => k + 1)
           router.refresh()
@@ -3771,11 +3856,18 @@ export function PosClient({
             setBilling(EMPTY_DOCUMENT_BILLING)
           }
         }}
-        invoice={wantInvoice && billingHasAny(billing)}
-        billing={wantInvoice ? billing : null}
-        showInvoiceOption={posConfig.showInvoiceButton}
-        wantInvoice={wantInvoice}
+        invoice={
+          allowInvoiceUi && wantInvoice && billingHasAny(billing)
+        }
+        billing={allowInvoiceUi && wantInvoice ? billing : null}
+        showInvoiceOption={allowInvoiceUi}
+        wantInvoice={allowInvoiceUi && wantInvoice}
         onWantInvoiceChange={(want) => {
+          if (!allowInvoiceUi) {
+            setWantInvoice(false)
+            setBilling(EMPTY_DOCUMENT_BILLING)
+            return
+          }
           setWantInvoice(want)
           if (!want) {
             setBilling(EMPTY_DOCUMENT_BILLING)
@@ -3786,6 +3878,7 @@ export function PosClient({
           setInvoiceOpen(true)
         }}
         onEditBilling={() => {
+          if (!allowInvoiceUi) return
           const c = customers.find((x) => x.id === customerId)
           if (c) setBilling(billingFromCustomer(c))
           setInvoiceOpen(true)
@@ -3793,6 +3886,7 @@ export function PosClient({
         requireCustomer={posConfig.requireCustomer}
         onQuickCustomer={() => setQuickCustomerOpen(true)}
         overstockCount={overstock.length}
+        showStockUi={showStockUi}
         registerId={registerId || null}
         loading={pending}
         onConfirm={handleConfirm}

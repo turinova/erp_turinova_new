@@ -119,6 +119,22 @@ Ellenőrzés 2026-12-01: előtte `funcCode=ERROR`, `errorCode=FORBIDDEN`, üzene
 
 A NAV **nem dátumra** szűr. A státusz `minAvailableFileNumber` a legkorábbi még kiadható állomány. A spec szerint induláskor ez ~14 nap, és az időszak változhat. 2026-12-01-én a gyakorlatban november 16. a padló: november eleje és október **nem** kérhető le. Régebbi napló a pénztárgépen / forgalmazónál van, vagy NAV PTGADAT-kérésből.
 
+### PTGADAT backfill (éves árbevétel)
+
+A Pénztárgép Portál **PTGADAT** Excelje **napi zárás** (AP, zárás sorszám, dátum, nyugta db, napi bruttó) — nincs KP/kártya, nincs tételes `NYN`.
+
+**Duplikációmentes szabály:** a már syncelt tételes `nav_opg_receipts` napok nyernek. Csak a cutoff **előtti** Budapest-napok mennek be 1 szintetikus sorral / zárás (`receipt_no = PTGADAT-Z{n}`, `pay_cash`/`pay_card` = 0). Árbevétel nézet: `sum_gross÷1,27` így is helyes; Bejött KP/kártya a seedelt napokra nem bontott.
+
+```bash
+python3 modul-app/scripts/generate-ptgadat-opg-seed.py \
+  --xlsx nav-exports/_work/11421386_A00805499_2026_1_12_0000096839.xlsx \
+  --opg-csv /path/to/nav_opg_receipts_rows.csv \
+  --out nav-exports/_work/seed_ptgadat_opg_2026.sql
+# majd futtasd a SQL-t a tenant Supabase-én (SQL editor / psql)
+```
+
+2026 seed (A00805499): cutoff **2026-11-17**, **255** nap, **231 790 274** Ft bruttó; overlap napok kihagyva.
+
 ### Állomány szerkezete
 
 A melléklet ZIP, benne P7B (aláírt). Az XML a `<?xml` és a `</ROWS>` között van (`http://schemas.nav.gov.hu/OPGN/2.0`).
@@ -180,7 +196,7 @@ Kimenő számla nettó + pénztárgép nyugta bruttó **nem** adható össze nye
 - A digest önmagában nem ad fizetési módot; a `<paymentMethod>` a `queryInvoiceData` XML-ből jön → `nav_outbound_digests.payment_method` (sync enrichment + offline backfill: `scripts/backfill-nav-payment-method.mjs`).
 - Egy képernyőn **egy** igazság: a szegmens átírja a hero / éves sáv / trend / tábla oszlopait (certainty-first).
 
-Operatív kép: napi zárás (Bejött) **vagy** kiállított forgalom (Árbevétel) + nap drill-down (`?day=`). Előleg–végszámla dedup és bank/Teya = P2. Könyvelői zárás ettől még külön.
+Operatív kép: napi zárás (Bejött) **vagy** kiállított forgalom (Árbevétel) + nap drill-down (`?day=`). Könyvelői zárás ettől még külön.
 
 ---
 
@@ -191,6 +207,7 @@ Operatív kép: napi zárás (Bejött) **vagy** kiállított forgalom (Árbevét
 | `/beallitasok/nav` | Technikai user + kimenő/bejövő éves feltöltés + Frissítés most (14 nap) |
 | `/penzugy/forgalom` | Szegmens `?view=bejott\|arbevetel`; lean `forgalom_day_totals` RPC (1 év-fetch → hónap slice); nincs napi trend kártya / prior dump; Árbevétel tábla: Árbevétel·KP·Kártya·Átutalás; nap Dialog (`?day=`) |
 | `/penzugy/bejovo` | Bejövő digest riport (év/hó, top beszállító) — **nincs** AP művelet |
+| `/penzugy/kintlevoseg` | ERP AR (kintlévő számlák) + kifizetés |
 | `lib/nav/*` | OSA/OPG kliens, sync, queries (`getForgalomDayDetail`, RPC + raw fallback) |
 | Cron | `GET /api/cron/nav-sync` · Bearer `CRON_SECRET` · vercel ~05:00 UTC · outbound+inbound 14 nap |
 | Táblák | `tenant_nav_settings`, `nav_outbound_digests` (+ `payment_method`), `nav_inbound_digests`, `nav_opg_files`, `nav_opg_receipts` |

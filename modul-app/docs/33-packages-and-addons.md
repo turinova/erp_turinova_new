@@ -5,7 +5,8 @@
 **Teljes funkció×csomag mátrix (CloudERP-mélység):** **[46-csomagok-funkcio-matrix.md](46-csomagok-funkcio-matrix.md)** — route-szintű, edge case-ekkel.  
 **Migráció (legacy):** `20260524_alap_includes_pos_labels.sql`, `20260525_footcounter_price_5000.sql`, `20260526_szamlazas_alap.sql`, `20260922_lapszabaszat_includes_partner_sms.sql`, `20260559_customer_special_orders.sql`, `20260582_pda_pos_addon.sql`
 
-Kapcsolódó: [21](21-platform-ops.md), [23](23-lapszabaszat-addon.md), [29](29-pos-workflow.md), [34](34-jelenlet-addon.md), [39](39-webshop-addon.md), [42](42-ugyfelrendeles.md), [45](45-pda-pos-addon.md).
+Kapcsolódó: [21](21-platform-ops.md), [23](23-lapszabaszat-addon.md), [29](29-pos-workflow.md), [34](34-jelenlet-addon.md), [39](39-webshop-addon.md), [42](42-ugyfelrendeles.md), [45](45-pda-pos-addon.md).  
+**Freemium / publikus Ingyenes belépő (terv):** [70](70-freemium-ingyenes-csomag.md) — örökre 0 Ft mag + addonok; nem helyettesíti a Bolt/Bolt+/Műhely/Pro belső csomagokat.
 
 ---
 

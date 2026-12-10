@@ -76,6 +76,8 @@ type Props = {
   archivedOnly?: boolean
   canWrite: boolean
   canPos?: boolean
+  canMuszakok?: boolean
+  canInvoice?: boolean
 }
 
 function formatDate(iso: string | null) {
@@ -137,7 +139,9 @@ export function SalesListClient({
   shiftId,
   archivedOnly = false,
   canWrite,
-  canPos = false
+  canPos = false,
+  canMuszakok = false,
+  canInvoice = true
 }: Props) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -353,7 +357,7 @@ export function SalesListClient({
               <FileText className="size-3.5" aria-hidden />
               Árajánlatok
             </Button>
-            {canPos ? (
+            {canMuszakok ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -646,7 +650,9 @@ export function SalesListClient({
               <DataTableHeaderCell>Csatorna</DataTableHeaderCell>
               <DataTableHeaderCell align="right">Bruttó (Ft)</DataTableHeaderCell>
               <DataTableHeaderCell>Fizetés</DataTableHeaderCell>
-              <DataTableHeaderCell>Számlázás</DataTableHeaderCell>
+              {canInvoice ? (
+                <DataTableHeaderCell>Számlázás</DataTableHeaderCell>
+              ) : null}
               <DataTableHeaderCell>Állapot</DataTableHeaderCell>
               <DataTableHeaderCell>Dátum</DataTableHeaderCell>
               {canWrite ? (
@@ -746,19 +752,21 @@ export function SalesListClient({
                       ] ?? row.payment_status}
                     </StatusBadge>
                   </DataTableCell>
-                  <DataTableCell>
-                    <StatusBadge
-                      tone={saleInvoiceStatusTone(row.invoice_status)}
-                      variant={
-                        row.invoice_status === 'invoiced' ||
-                        row.invoice_status === 'proforma'
-                          ? 'solid'
-                          : 'soft'
-                      }
-                    >
-                      {SALE_INVOICE_STATUS_LABEL[row.invoice_status]}
-                    </StatusBadge>
-                  </DataTableCell>
+                  {canInvoice ? (
+                    <DataTableCell>
+                      <StatusBadge
+                        tone={saleInvoiceStatusTone(row.invoice_status)}
+                        variant={
+                          row.invoice_status === 'invoiced' ||
+                          row.invoice_status === 'proforma'
+                            ? 'solid'
+                            : 'soft'
+                        }
+                      >
+                        {SALE_INVOICE_STATUS_LABEL[row.invoice_status]}
+                      </StatusBadge>
+                    </DataTableCell>
+                  ) : null}
                   <DataTableCell>
                     <StatusBadge
                       tone={saleStatusTone(row.status as SaleStatus)}

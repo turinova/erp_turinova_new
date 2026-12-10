@@ -151,6 +151,15 @@ export function SalesGlance({
         ? `${sales.openInvoiceCount} számla · ${Math.round((salesCollected / sales.openInvoiceGross) * 100)}% fizetve`
         : `${sales.openInvoiceCount} számla`
 
+  const weekSaleCount = sales.last7Days.reduce((s, d) => s + d.count, 0)
+  const weekGross = sales.last7Days.reduce((s, d) => s + d.gross, 0)
+  const avgBasket =
+    weekSaleCount > 0
+      ? Math.round(weekGross / weekSaleCount)
+      : sales.monthSaleCount > 0
+        ? Math.round(sales.monthGross / sales.monthSaleCount)
+        : 0
+
   const lapszabCollected = lapszabaszat
     ? Math.max(0, lapszabaszat.openOrderGross - lapszabaszat.openDue)
     : 0
@@ -181,7 +190,7 @@ export function SalesGlance({
         <div
           className={cn(
             'grid grid-cols-2 divide-x divide-y divide-border lg:divide-y-0',
-            showLapszab ? 'sm:grid-cols-3' : 'lg:grid-cols-2'
+            showLapszab ? 'sm:grid-cols-3' : 'lg:grid-cols-3'
           )}
         >
           {lapszabaszat ? (
@@ -206,7 +215,30 @@ export function SalesGlance({
                 />
               }
             />
-          ) : null}
+          ) : (
+            <MetricCell
+              label="Mai eladás"
+              value={`${formatMoneyFt(sales.todayGross)} Ft`}
+              href="/ertekesitesek"
+              hint={
+                sales.todaySaleCount === 0
+                  ? 'Még nincs eladás ma'
+                  : `${sales.todaySaleCount} eladás`
+              }
+              hint2="Görbe: elmúlt 7 nap forgalma"
+              emphasize={sales.todaySaleCount > 0 ? 'success' : null}
+              footer={
+                <HomeSalesSparkChart
+                  data={sales.last7Days}
+                  metric="gross"
+                  height={28}
+                  strokeWidth={1.25}
+                  gradientId="homeSalesSpark"
+                  showTooltip={false}
+                />
+              }
+            />
+          )}
 
           {lapszabaszat ? (
             <MetricCell
@@ -226,37 +258,22 @@ export function SalesGlance({
               }
             />
           ) : (
-            <>
-              <MetricCell
-                label="Havi forgalom"
-                value={`${formatMoneyFt(sales.monthGross)} Ft`}
-                href="/ertekesitesek"
-                hint={
-                  sales.monthSaleCount === 0
-                    ? sales.monthLabel
-                    : `${sales.monthLabel} · ${sales.monthSaleCount} eladás`
-                }
-                footer={
-                  <MonthProgressBar
-                    current={sales.monthGross}
-                    prior={sales.priorMonthGross}
-                  />
-                }
-              />
-              <MetricCell
-                label="Kintlévőség"
-                value={`${formatMoneyFt(sales.openDue)} Ft`}
-                href="/ertekesitesek"
-                hint={salesPaidHint}
-                emphasize={sales.openDue > 0 ? 'warning' : null}
-                footer={
-                  <OpenDueStackBar
-                    openDue={sales.openDue}
-                    openInvoiceGross={sales.openInvoiceGross}
-                  />
-                }
-              />
-            </>
+            <MetricCell
+              label="Havi forgalom"
+              value={`${formatMoneyFt(sales.monthGross)} Ft`}
+              href="/ertekesitesek"
+              hint={
+                sales.monthSaleCount === 0
+                  ? sales.monthLabel
+                  : `${sales.monthLabel} · ${sales.monthSaleCount} eladás`
+              }
+              footer={
+                <MonthProgressBar
+                  current={sales.monthGross}
+                  prior={sales.priorMonthGross}
+                />
+              }
+            />
           )}
 
           {lapszabaszat ? (
@@ -273,7 +290,46 @@ export function SalesGlance({
                 />
               }
             />
-          ) : null}
+          ) : sales.openDue > 0 ? (
+            <MetricCell
+              label="Kintlévőség"
+              value={`${formatMoneyFt(sales.openDue)} Ft`}
+              href="/ertekesitesek"
+              hint={salesPaidHint}
+              emphasize="warning"
+              footer={
+                <OpenDueStackBar
+                  openDue={sales.openDue}
+                  openInvoiceGross={sales.openInvoiceGross}
+                />
+              }
+            />
+          ) : (
+            <MetricCell
+              label="Átlag kosár"
+              value={
+                avgBasket > 0 ? `${formatMoneyFt(avgBasket)} Ft` : '—'
+              }
+              href="/ertekesitesek"
+              hint={
+                weekSaleCount > 0
+                  ? `${weekSaleCount} eladás · 7 nap`
+                  : sales.monthSaleCount > 0
+                    ? `${sales.monthSaleCount} eladás · ${sales.monthLabel}`
+                    : 'Még nincs eladás'
+              }
+              hint2="Oszlopok: eladások száma, 7 nap"
+              footer={
+                <WeekBars
+                  data={sales.last7Days.map((d) => ({
+                    label: d.label,
+                    count: d.count
+                  }))}
+                  label={`Elmúlt 7 nap eladásainak száma: ${sales.last7Days.map((d) => d.count).join(', ')}`}
+                />
+              }
+            />
+          )}
         </div>
       </div>
     </section>

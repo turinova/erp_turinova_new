@@ -370,7 +370,14 @@ export async function getDefaultPlanId(
     .select('id')
     .eq('is_default', true)
     .maybeSingle()
-  return data?.id ?? null
+  if (data?.id) return data.id
+
+  const { data: free } = await admin
+    .from('product_plans')
+    .select('id')
+    .eq('key', 'ingyenes')
+    .maybeSingle()
+  return free?.id ?? null
 }
 
 export async function writeEntitlementAudit(

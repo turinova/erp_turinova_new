@@ -117,52 +117,86 @@ export async function getGoogleRatingSummary(
 async function fetchPlaceRating(
   placeId: string,
   apiKey: string
-): Promise<{ rating: number | null; count: number } | null> {
-  const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
-    headers: { 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': 'rating,userRatingCount' },
-    cache: 'no-store'
-  })
+): Promise<
+  | { ok: true; rating: number | null; count: number }
+  | { ok: false; status: number; message: string }
+> {
+  const res = await fetch(
+    `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+    {
+      headers: {
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'rating,userRatingCount'
+      },
+      cache: 'no-store'
+    }
+  )
+  const raw = await res.text()
   if (!res.ok) {
-    console.error('fetchPlaceRating', res.status)
-    return null
+    let message = raw.slice(0, 240)
+    try {
+      const parsed = JSON.parse(raw) as {
+        error?: { message?: string; status?: string }
+      }
+      message =
+        parsed.error?.message ||
+        parsed.error?.status ||
+        `HTTP ${res.status}`
+    } catch {
+      /* keep raw slice */
+    }
+    console.error('fetchPlaceRating', placeId, res.status, message)
+    return { ok: false, status: res.status, message }
   }
-  const body = (await res.json()) as { rating?: number; userRatingCount?: number }
+  const body = JSON.parse(raw) as { rating?: number; userRatingCount?: number }
   return {
+    ok: true,
     rating: typeof body.rating === 'number' ? Math.round(body.rating * 10) / 10 : null,
     count: typeof body.userRatingCount === 'number' ? body.userRatingCount : 0
   }
 }
 
-/** Cron: tenantonként 3 óránként, 7–19 óra között frissít. Kulcs nélkül csendben kimarad. */
-export async function refreshGoogleRatings(admin: SupabaseClient): Promise<{ refreshed: number }> {
+/**
+ * Cron: tenantonként 3 óránként, 7–19 óra között frissít. Kulcs nélkül csendben kimarad.
+ * Csak sikeres Places válasz ír fetched_at-ot — különben a UI hamisan „frissítve”-t mutatna.
+ */
+export async function refreshGoogleRatings(
+  admin: SupabaseClient
+): Promise<{ refreshed: number; failed: number }> {
   const apiKey = process.env.GOOGLE_PLACES_API_KEY
-  if (!apiKey) return { refreshed: 0 }
+  if (!apiKey) return { refreshed: 0, failed: 0 }
   const hour = budapestHour()
-  if (hour < REFRESH_HOUR_FROM || hour >= REFRESH_HOUR_TO) return { refreshed: 0 }
+  if (hour < REFRESH_HOUR_FROM || hour >= REFRESH_HOUR_TO) {
+    return { refreshed: 0, failed: 0 }
+  }
 
   const staleBefore = new Date(Date.now() - REFRESH_MS).toISOString()
   const { data, error } = await admin
     .from('tenant_companies')
     .select('tenant_id, google_place_id')
     .not('google_place_id', 'is', null)
-    .or(`google_rating_fetched_at.is.null,google_rating_fetched_at.lt.${staleBefore}`)
+    .or(
+      `google_rating_fetched_at.is.null,google_rating_fetched_at.lt.${staleBefore}`
+    )
     .limit(REFRESH_BATCH)
   if (error) {
     if (error.code !== '42703') console.error('refreshGoogleRatings', error.message)
-    return { refreshed: 0 }
+    return { refreshed: 0, failed: 0 }
   }
 
   const today = budapestTodayYmd()
   let refreshed = 0
+  let failed = 0
   for (const row of data ?? []) {
     const nowIso = new Date().toISOString()
-    const result = await fetchPlaceRating(row.google_place_id as string, apiKey)
-    if (!result) {
-      // Hibás Place ID se kérdezzen óránként újra.
-      await admin
-        .from('tenant_companies')
-        .update({ google_rating_fetched_at: nowIso })
-        .eq('tenant_id', row.tenant_id)
+    const result = await fetchPlaceRating(
+      row.google_place_id as string,
+      apiKey
+    )
+    if (!result.ok) {
+      failed += 1
+      // Ne írjuk a fetched_at-ot: a topbar „Frissítve” = utolsó sikeres adat.
+      // 403/kulcs hiba esetén a következő cron újra próbál (max 3 óránként / batch).
       continue
     }
     await admin
@@ -174,10 +208,20 @@ export async function refreshGoogleRatings(admin: SupabaseClient): Promise<{ ref
       })
       .eq('tenant_id', row.tenant_id)
     await admin.from('google_rating_snapshots').upsert(
-      { tenant_id: row.tenant_id, ymd: today, rating: result.rating, rating_count: result.count },
+      {
+        tenant_id: row.tenant_id,
+        ymd: today,
+        rating: result.rating,
+        rating_count: result.count
+      },
       { onConflict: 'tenant_id,ymd' }
     )
     refreshed += 1
   }
-  return { refreshed }
+  if (failed > 0) {
+    console.error(
+      `[google-rating] refreshed=${refreshed} failed=${failed} (ellenőrizd GOOGLE_PLACES_API_KEY + Places API New)`
+    )
+  }
+  return { refreshed, failed }
 }

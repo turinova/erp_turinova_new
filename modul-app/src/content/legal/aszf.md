@@ -1,30 +1,32 @@
 # Általános szerződési feltételek
 
-Hatályba lépés: 2026.09.16.
+Hatályba lépés: 2026.12.10. (korábbi: 2026.09.16.)
 
-Jelen dokumentum tartalmazza a HÍRÖS-ABLAK Kereskedelmi és Szolgáltató Korlátolt Felelősségű Társaság (röviden: HÍRÖS-ABLAK Kft., a továbbiakban: „Szolgáltató”) által üzemeltetett **Turinova** elnevezésű szoftverszolgáltatás (a továbbiakban: „Szoftver”) használatára vonatkozó általános szerződési feltételeket (a továbbiakban: „ÁSZF”).
+Jelen dokumentum tartalmazza **Mező Dávid egyéni vállalkozó** (a továbbiakban: „Szolgáltató”) által üzemeltetett **Turinova** elnevezésű szoftverszolgáltatás (a továbbiakban: „Szoftver”) használatára vonatkozó általános szerződési feltételeket (a továbbiakban: „ÁSZF”).
 
 A Szoftver használatához szükséges, jelen ÁSZF-ben nem részletezett technikai tájékoztatást a Szoftver elérhetőségét biztosító honlapokon és a Szoftveren belüli tájékoztatások nyújtják.
 
 Szolgáltató adatai:
 
-- Székhely: 6000 Kecskemét, Mindszenti krt. 10.
-- Cégjegyzékszám: 03-09-104700
-- Adószám: 11421386-2-03
+- Megnevezés: Mező Dávid egyéni vállalkozó
+- Székhely / levelezési cím: 6000 Kecskemét, Mindszenti krt. 10.
+- Adószám: az Impresszumban feltüntetett egyéni vállalkozói adószám
 - E-mail: info@turinova.hu
 - Telefon: +36 30 999 2800
 - Kapcsolattartó: Mező Dávid
-- Web: https://optinova.hu
+- Web: https://turinova.hu
+- Impresszum: https://turinova.hu/impresszum
 
 ## 1. A szerződés tárgya
 
-Szolgáltató felhő alapú, SaaS (Software as a Service) típusú szolgáltatást nyújt **Turinova** néven, amely lapszabászatok, műhelyek és kapcsolódó vállalkozások számára biztosít vállalatirányítási és munkafolyamat-támogató funkciókat — így különösen ügyfél- és anyagtörzs, ajánlat- és rendeléskezelés, gyártástámogatás, kereső, valamint opcionális kiegészítőket (például online asztalos partnerportál, készre jelentés SMS, termékcímke-nyomtatás).
+Szolgáltató felhő alapú, SaaS (Software as a Service) típusú szolgáltatást nyújt **Turinova** néven, amely kereskedelmi és gyártó vállalkozások számára biztosít vállalatirányítási és munkafolyamat-támogató funkciókat — így különösen készlet, beszerzés, pénztár (POS), ügyfél- és terméktörzs, értékesítés, számlázás / pénzügy, valamint opcionális kiegészítőket (például lapszabászat / partnerportál, jelenlét, belépőszámláló, SMS, termékcímke-nyomtatás).
 
 A Szoftver fő elérési felületei:
 
-- tenant (cég) munkatársi felület: https://app.optinova.hu
-- asztalos / partner felület: https://optinova.hu
-- platform üzemeltetői felület: https://admin.optinova.hu (csak Szolgáltató)
+- tenant (cég) munkatársi felület: https://app.turinova.hu (átmenetileg elérhető: https://app.optinova.hu)
+- asztalos / partner felület: https://turinova.hu
+- platform üzemeltetői felület: https://admin.turinova.hu (átmenetileg: https://admin.optinova.hu; csak Szolgáltató)
+- marketing / jogi oldalak: https://turinova.hu
 
 A Szoftver használatát Szolgáltató jogi személyek (ideértve az egyéni vállalkozókat is; a továbbiakban: „Ügyfél”) és az Ügyfél által a Szoftverben erre feljogosított személyek (a továbbiakban: „Felhasználók”) számára biztosítja. Az asztalos partnerportálra regisztráló partnerek a jelen ÁSZF szerinti Felhasználónak minősülnek a partnerfelület használata tekintetében; az Ügyfél (lapszabászat) és a partner közötti üzleti viszonyra a Felek egymás közötti megállapodása irányadó.
 
@@ -39,7 +41,7 @@ Szolgáltató az Ügyfeleknek elkülönített (tenant) környezetet biztosít; m
 
 Ügyfél és Felhasználói jogosultak a regisztrációt / hozzáférés-biztosítást és a díjfizetést követően igénybe venni a Szoftvert.
 
-A Szoftver használata jelenti különösen: felhasználókezelést, törzsadatokat, ajánlat- és rendeléskezelést, valamint az Ügyfél által megrendelt csomagnak és kiegészítőknek megfelelő funkciókat. A részletes funkciókat a https://app.optinova.hu és https://optinova.hu felületek, valamint a Szolgáltató egyéb tájékoztatásai tartalmazzák.
+A Szoftver használata jelenti különösen: felhasználókezelést, törzsadatokat, készlet- és értékesítéskezelést, valamint az Ügyfél által megrendelt csomagnak és kiegészítőknek megfelelő funkciókat. A részletes funkciókat a https://app.turinova.hu és https://turinova.hu felületek, valamint a Szolgáltató egyéb tájékoztatásai tartalmazzák.
 
 Ügyfél köteles:
 
@@ -152,7 +154,7 @@ Megszűnéskor:
 
 ## 8. Személyes adatok — adatfeldolgozás
 
-Felek rögzítik: a Szoftverbe az Ügyfél / Felhasználók által rögzített, ügyfelekre és partnerekre vonatkozó személyes adatok tekintetében az **adatkezelő az Ügyfél**, Szolgáltató **adatfeldolgozó** (GDPR). A részletes tájékoztatást az Adatkezelési tájékoztató tartalmazza: https://optinova.hu/adatkezelesi-tajekoztato
+Felek rögzítik: a Szoftverbe az Ügyfél / Felhasználók által rögzített, ügyfelekre és partnerekre vonatkozó személyes adatok tekintetében az **adatkezelő az Ügyfél**, Szolgáltató **adatfeldolgozó** (GDPR). A részletes tájékoztatást az Adatkezelési tájékoztató tartalmazza: https://turinova.hu/adatkezelesi-tajekoztato
 
 Szolgáltató csak Ügyfél utasításai és a szerződés szerint dolgozza fel az adatokat, titoktartást vállal, és megfelelő technikai-szervezési intézkedéseket alkalmaz.
 

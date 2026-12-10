@@ -8,7 +8,7 @@ import type {
 } from '@/lib/home/chart-queries'
 import type { HomeKpiBundle, SalesDayPoint } from '@/lib/home/kpi-queries'
 
-/** Marketing home mock — minden add-on ON, kitalált de hihető számok. */
+/** Marketing home mock — Bolt-first (lapszab vertical külön landingen). */
 
 const LAST_7: SalesDayPoint[] = [
   { ymd: '2026-03-25', label: 'Sze 25', gross: 2_180_000, count: 68 },
@@ -18,16 +18,6 @@ const LAST_7: SalesDayPoint[] = [
   { ymd: '2026-03-29', label: 'V 29', gross: 0, count: 0 },
   { ymd: '2026-03-30', label: 'H 30', gross: 2_890_000, count: 82 },
   { ymd: '2026-03-31', label: 'K 31', gross: 4_286_500, count: 125 }
-]
-
-const LAPSZAB_7: SalesDayPoint[] = [
-  { ymd: '2026-03-25', label: 'Sze 25', gross: 420_000, count: 2 },
-  { ymd: '2026-03-26', label: 'Cs 26', gross: 0, count: 0 },
-  { ymd: '2026-03-27', label: 'P 27', gross: 910_000, count: 3 },
-  { ymd: '2026-03-28', label: 'Szo 28', gross: 180_000, count: 1 },
-  { ymd: '2026-03-29', label: 'V 29', gross: 0, count: 0 },
-  { ymd: '2026-03-30', label: 'H 30', gross: 650_000, count: 2 },
-  { ymd: '2026-03-31', label: 'K 31', gross: 1_842_000, count: 7 }
 ]
 
 function hourlyIn(): number[] {
@@ -95,30 +85,7 @@ export const HOME_DASHBOARD_FIXTURE = {
       awayNames: ['Nagy Péter'],
       lateNames: ['Kovács Anna', 'Szabó Gábor']
     },
-    lapszabaszat: {
-      todayGross: 1_842_000,
-      todayCount: 7,
-      last7Days: LAPSZAB_7,
-      monthGross: 28_400_000,
-      monthCount: 112,
-      priorMonthGross: 25_900_000,
-      monthLabel: 'November',
-      openDue: 680_000,
-      openOrderGross: 1_150_000,
-      openOrderCount: 4,
-      sameDayLastWeekCount: 5,
-      sameDayLastWeekLabel: 'Cs',
-      oldestUnpaidDays: 9,
-      ready: { total: 12, fresh: 7, mid: 3, old: 2, noSms: 1 },
-      finishedToday: 6,
-      finishedTodayGross: 742_000,
-      finishedTypical: 8,
-      finishedTypicalByNow: 3,
-      collectedToday: 1_120_000,
-      lateCount: 0,
-      lateNotStarted: 0,
-      priorMonthRangeLabel: 'okt. 1–26.'
-    },
+    lapszabaszat: null,
     boltYesterday: null
   } satisfies HomeKpiBundle,
 

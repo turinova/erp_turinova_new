@@ -1,24 +1,25 @@
 # Adatkezelési tájékoztató
 
-Utolsó frissítés: 2026.09.16.
+Utolsó frissítés: 2026.12.10.
 
 ## Általános adatkezelési tájékoztató
 
 ### Miért készítettük ezt a tájékoztatót?
 
-Az Turinova (https://optinova.hu, https://app.optinova.hu) több célból kezel személyes adatokat, és ezt az érintettek jogainak tiszteletben tartásával, valamint a vonatkozó jogszabályok — különösen a GDPR (2016/679 EU rendelet) és az Infotv. — teljesítésével kívánja tenni.
+A Turinova (https://turinova.hu, https://app.turinova.hu) több célból kezel személyes adatokat, és ezt az érintettek jogainak tiszteletben tartásával, valamint a vonatkozó jogszabályok — különösen a GDPR (2016/679 EU rendelet) és az Infotv. — teljesítésével kívánja tenni.
 
 ### Ki kezeli a személyes adatokat?
 
-A személyes adatokat az Turinova szolgáltatás üzemeltetője kezeli:
+A személyes adatokat a Turinova szolgáltatás üzemeltetője kezeli:
 
-**HÍRÖS-ABLAK Kereskedelmi és Szolgáltató Korlátolt Felelősségű Társaság** (HÍRÖS-ABLAK Kft.)
+**Mező Dávid egyéni vállalkozó**
 
 - Postai cím: 6000 Kecskemét, Mindszenti krt. 10.
 - E-mail: info@turinova.hu
 - Telefon: +36 30 999 2800
 - Kapcsolattartó: Mező Dávid
-- Web: https://optinova.hu
+- Web: https://turinova.hu
+- Impresszum: https://turinova.hu/impresszum
 
 ### Milyen elveket tartunk fontosnak?
 
@@ -46,8 +47,8 @@ Hatóságok megkeresésére a jogszabályok szerint adatot szolgáltatunk.
 
 ### Kinek az adatait kezeljük?
 
-- Tenant (cég) munkatársai (Felhasználók) az app.optinova.hu felületen,
-- asztalos / partner fiókot létrehozó természetes személyek az optinova.hu partnerfelületen,
+- Tenant (cég) munkatársai (Felhasználók) az app.turinova.hu felületen,
+- asztalos / partner fiókot létrehozó természetes személyek a turinova.hu partnerfelületen,
 - kapcsolattartók (név, e-mail, telefon), ha megadják.
 
 ### Milyen adatokat kezelünk?
@@ -82,7 +83,7 @@ A fenti szolgáltatók megfelelő garanciákat nyújtanak (ideértve az EU–USA
 
 ### Szerepek
 
-Az Ügyfél (lapszabászat / tenant) által a Szoftverbe rögzített ügyfelek, partnerek és kapcsolódó személyes adatok tekintetében **adatkezelő az Ügyfél**. A HÍRÖS-ABLAK Kft. (Turinova) **adatfeldolgozó**, az ÁSZF adatfeldolgozási fejezete szerint.
+Az Ügyfél (tenant) által a Szoftverbe rögzített ügyfelek, partnerek és kapcsolódó személyes adatok tekintetében **adatkezelő az Ügyfél**. A Szolgáltató (Mező Dávid EV / Turinova) **adatfeldolgozó**, az ÁSZF adatfeldolgozási fejezete szerint.
 
 ### SMS (készre jelentés)
 
@@ -119,7 +120,7 @@ A számla kiállítását követő 8 év.
 
 ### Adatfeldolgozó
 
-számlázz.hu (KBOSS.hu Kft.); külső könyvelő a HÍRÖS-ABLAK Kft. megbízásából (általános megjelölés).
+számlázz.hu (KBOSS.hu Kft.); külső könyvelő a Szolgáltató megbízásából (általános megjelölés).
 
 ---
 
@@ -128,4 +129,5 @@ számlázz.hu (KBOSS.hu Kft.); külső könyvelő a HÍRÖS-ABLAK Kft. megbízá
 E-mail: info@turinova.hu  
 Telefon: +36 30 999 2800  
 Kapcsolattartó: Mező Dávid  
-Cím: 6000 Kecskemét, Mindszenti krt. 10.
+Cím: 6000 Kecskemét, Mindszenti krt. 10.  
+Impresszum: https://turinova.hu/impresszum

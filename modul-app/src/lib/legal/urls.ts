@@ -1,11 +1,11 @@
 /**
- * Jogi dokumentumok — forrásigazság: optinova.hu (env-felülírható).
+ * Jogi dokumentumok — forrásigazság: turinova.hu (env-felülírható).
  * Staff app és partner portál ugyanazokat a linkeket használja.
  */
 
-const DEFAULT_ASZF = 'https://optinova.hu/aszf'
-const DEFAULT_PRIVACY = 'https://optinova.hu/adatkezelesi-tajekoztato'
-const DEFAULT_IMPRESSUM = 'https://optinova.hu/impresszum'
+const DEFAULT_ASZF = 'https://turinova.hu/aszf'
+const DEFAULT_PRIVACY = 'https://turinova.hu/adatkezelesi-tajekoztato'
+const DEFAULT_IMPRESSUM = 'https://turinova.hu/impresszum'
 
 function trimUrl(raw: string | undefined, fallback: string): string {
   const v = raw?.trim()

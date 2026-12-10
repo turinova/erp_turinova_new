@@ -6,7 +6,6 @@ import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/patterns/confirm-dialog'
 import { PhoneInput } from '@/components/patterns/phone-input'
-import { MonthlyBillSummary } from '@/components/billing/monthly-bill-summary'
 import { formatPhoneNumber, HU_PHONE_EXAMPLE } from '@/lib/customers/parse'
 import {
   DataTable,
@@ -46,13 +45,11 @@ import {
   platformAddTenantMember,
   platformRemoveTenantMember,
   platformSetMembershipDisabled,
-  refreshTenantOnboardingFlags,
   resetTenantUserPassword,
   revokeTenantSessions,
   revokeUserSessions,
   closePlatformTenant,
   purgePlatformTenant,
-  seedDemoMasterData,
   sendTenantUserAuthEmail,
   stopTenantAccess,
   updatePlatformTenantStatus,
@@ -62,12 +59,8 @@ import {
 import type { PlatformAuditRow } from '@/lib/platform/audit'
 import { startImpersonation } from '@/lib/platform/impersonation'
 import {
-  ONBOARDING_STEPS,
   TENANT_STATUS_LABEL,
-  onboardingNextStep,
-  onboardingProgress,
-  tenantStatusTone,
-  type OnboardingFlags
+  tenantStatusTone
 } from '@/lib/platform/onboarding'
 import type {
   PlatformCompanySnapshot,
@@ -75,7 +68,6 @@ import type {
   PlatformTenantMember
 } from '@/lib/platform/queries'
 import type { TenantReportMetrics } from '@/lib/platform/tenant-report-queries'
-import type { MonthlyBillEstimate } from '@/lib/billing/estimate'
 import { TenantReportPanel } from '@/components/platform/tenant-report-panel'
 import type { TenantStatus } from '@/lib/supabase/database.types'
 import { usePlatformHref } from '@/lib/platform/use-platform-href'
@@ -103,7 +95,7 @@ const AUDIT_LABELS: Record<string, string> = {
   'user.member_remove': 'Tag eltávolítva'
 }
 
-/** Lean ops: Riport · Üzem · Emberek · Eszközök · Haladó */
+/** Lean ops: Riport · Előfizetés · Felhasználók · Eszközök · Haladó */
 type TabId = 'report' | 'ops' | 'people' | 'devices' | 'advanced'
 
 type Props = {
@@ -121,38 +113,34 @@ type Props = {
     contact_phone: string | null
     contact_email: string | null
   }
-  onboarding: OnboardingFlags | null
   kpis: PlatformTenantKpis
   members: PlatformTenantMember[]
   company: PlatformCompanySnapshot
   auditRows: PlatformAuditRow[]
-  monthlyBill?: MonthlyBillEstimate | null
   planLabel?: string | null
-  /** Plan + add-on entitlements (eszközök nélkül). */
+  /** Mag + Extrák + Plan váltás (Előfizetés tab). */
   entitlementsSlot?: ReactNode
+  /** Nyers feature override (Haladó tab). */
+  featureOverridesSlot?: ReactNode
   /** Jelenlét / footcounter eszköz panelek. */
   devicesSlot?: ReactNode
   /** Műhely / lapszab — partner ops link megjelenik. */
   showPartnerOps?: boolean
-  /** Van-e már demó törzs (units+payment+fee+manufacturer). */
-  hasDemoMaster?: boolean
   /** Tenant Riport metrikák (első tab). */
   report: TenantReportMetrics
 }
 
 export function TenantDetailClient({
   tenant,
-  onboarding,
   kpis,
   members,
   company,
   auditRows,
-  monthlyBill,
   planLabel,
   entitlementsSlot,
+  featureOverridesSlot,
   devicesSlot,
   showPartnerOps = false,
-  hasDemoMaster = false,
   report
 }: Props) {
   const router = useRouter()
@@ -176,8 +164,6 @@ export function TenantDetailClient({
   const [impersonateTarget, setImpersonateTarget] =
     useState<PlatformTenantMember | null>(null)
   const [impersonateLoading, setImpersonateLoading] = useState(false)
-  const [demoSeedOpen, setDemoSeedOpen] = useState(false)
-  const [demoSeedLoading, setDemoSeedLoading] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
   const [closeLoading, setCloseLoading] = useState(false)
   const [purgeOpen, setPurgeOpen] = useState(false)
@@ -215,10 +201,6 @@ export function TenantDetailClient({
   const [addLoading, setAddLoading] = useState(false)
   const [removeTarget, setRemoveTarget] =
     useState<PlatformTenantMember | null>(null)
-
-  const progress = onboardingProgress(onboarding)
-  const nextStep = onboardingNextStep(onboarding)
-  const stuck = progress.percent < 100 && kpis.daysSinceCreated >= 7
 
   const primaryMember =
     members.find((m) => m.roleKey === 'owner' && m.status === 'active' && !m.banned) ??
@@ -272,12 +254,7 @@ export function TenantDetailClient({
                       : `Hamarosan lejár (${accessUntilLabel}).`,
                   tab: 'ops' as TabId
                 }
-              : stuck
-                ? {
-                    text: `Onboarding ${progress.percent}% — ${kpis.daysSinceCreated} napja.`,
-                    tab: 'advanced' as TabId
-                  }
-                : null
+              : null
 
   function personLabel(m: PlatformTenantMember) {
     return m.displayName?.trim() || m.email
@@ -403,18 +380,6 @@ export function TenantDetailClient({
     })
   }
 
-  function handleRefreshOnboarding() {
-    startTransition(async () => {
-      const result = await refreshTenantOnboardingFlags(tenant.id)
-      if (!result.ok) {
-        toast.error(result.message)
-        return
-      }
-      toast.success('Onboarding frissítve.')
-      router.refresh()
-    })
-  }
-
   async function handleConfirmReset() {
     if (!resetTarget) return
     setResetLoading(true)
@@ -512,22 +477,6 @@ export function TenantDetailClient({
       toast.error('Hiányzó handoff URL.')
     } finally {
       setImpersonateLoading(false)
-    }
-  }
-
-  async function handleConfirmDemoSeed() {
-    setDemoSeedLoading(true)
-    try {
-      const result = await seedDemoMasterData({ tenantId: tenant.id })
-      if (!result.ok) {
-        toast.error(result.message)
-        return
-      }
-      toast.success(result.message ?? 'Demó törzs kész.')
-      setDemoSeedOpen(false)
-      router.refresh()
-    } finally {
-      setDemoSeedLoading(false)
     }
   }
 
@@ -648,8 +597,8 @@ export function TenantDetailClient({
 
   const tabs: Array<{ id: TabId; label: string }> = [
     { id: 'report', label: 'Riport' },
-    { id: 'ops', label: 'Üzem' },
-    { id: 'people', label: 'Emberek' },
+    { id: 'ops', label: 'Előfizetés' },
+    { id: 'people', label: 'Felhasználók' },
     { id: 'devices', label: 'Eszközök' },
     { id: 'advanced', label: 'Haladó' }
   ]
@@ -681,7 +630,7 @@ export function TenantDetailClient({
             variant="secondary"
             onClick={() => setTab('people')}
           >
-            Emberek
+            Felhasználók
           </Button>
           <Button
             type="button"
@@ -699,8 +648,8 @@ export function TenantDetailClient({
 
       {!primaryMember ? (
         <p className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-body text-warning-ink">
-          Nincs beléphető user — add hozzá az Emberek tabon, aztán lépj be mint
-          ő.
+          Nincs beléphető user — add hozzá a Felhasználók tabon, aztán lépj be
+          mint ő.
         </p>
       ) : null}
 
@@ -752,16 +701,14 @@ export function TenantDetailClient({
                 </p>
               </div>
               <div className="min-w-0 px-3 py-3">
-                <p className="truncate text-hint text-ink-secondary">Díj (hó)</p>
-                <p className="mt-1 text-[1.15rem] font-semibold tabular-nums text-ink">
-                  {monthlyBill
-                    ? new Intl.NumberFormat('hu-HU', {
-                        maximumFractionDigits: 0
-                      }).format(Math.round(monthlyBill.totalHuf))
-                    : '—'}{' '}
-                  <span className="text-hint font-normal text-ink-muted">
-                    Ft
-                  </span>
+                <p className="truncate text-hint text-ink-secondary">
+                  Hozzáférés
+                </p>
+                <p className="mt-1 truncate text-[1.15rem] font-semibold text-ink">
+                  {accessUntilLabel ?? '—'}
+                </p>
+                <p className="mt-1 truncate text-hint text-ink-muted">
+                  {accessMeta.opsLabel}
                 </p>
               </div>
               <button
@@ -769,7 +716,9 @@ export function TenantDetailClient({
                 className="block min-w-0 px-3 py-3 text-left hover:bg-subtle"
                 onClick={() => setTab('people')}
               >
-                <p className="truncate text-hint text-ink-secondary">Emberek</p>
+                <p className="truncate text-hint text-ink-secondary">
+                  Felhasználók
+                </p>
                 <p className="mt-1 text-[1.15rem] font-semibold tabular-nums text-ink">
                   {kpis.memberCount}
                 </p>
@@ -811,33 +760,21 @@ export function TenantDetailClient({
           ) : null}
 
           <section className="space-y-3">
-            <div className="rounded-md border border-border bg-surface p-4">
-              <h2 className="text-body font-semibold text-ink">Csomag</h2>
-              <p className="mt-1 text-hint text-ink-secondary">
-                Plan váltás bundelt add-onokkal. Eszközök külön tabon.
-              </p>
-            </div>
             {entitlementsSlot ?? (
-              <p className="text-body text-ink-secondary">Nincs csomag panel.</p>
+              <p className="text-body text-ink-secondary">
+                Nincs előfizetés panel.
+              </p>
             )}
           </section>
 
           <section className="space-y-4 rounded-md border border-border bg-surface p-4">
             <div>
-              <h2 className="text-body font-semibold text-ink">Előfizetés</h2>
+              <h2 className="text-body font-semibold text-ink">Hozzáférés</h2>
               <p className="mt-1 text-hint text-ink-secondary">
-                Fizetés és hozzáférés csak innen — a cég oldalon nincs
-                self-serve. A státuszt a dátum számolja.
+                Hozzáférés csak innen — a cég oldalon nincs self-serve. A
+                státuszt a dátum számolja. Árak később.
               </p>
             </div>
-
-            {monthlyBill ? (
-              <MonthlyBillSummary
-                estimate={monthlyBill}
-                variant="platform"
-                footnote="Fix = plan + à la carte add-on. Bundel skip. SMS usage. Nettó."
-              />
-            ) : null}
 
             <div className="flex flex-col gap-3 rounded-md border border-border bg-subtle/50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
@@ -1060,7 +997,7 @@ export function TenantDetailClient({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-body font-semibold text-ink">
-                Emberek ({members.length})
+                Felhasználók ({members.length})
               </h2>
               <p className="text-hint text-ink-secondary">{seatsLabel}</p>
             </div>
@@ -1264,6 +1201,8 @@ export function TenantDetailClient({
 
       {tab === 'advanced' ? (
         <div className="space-y-4">
+          {featureOverridesSlot ?? null}
+
           <section className="rounded-md border border-border bg-surface p-4">
             <h2 className="mb-3 text-body font-semibold text-ink">
               Cég és helyek
@@ -1328,71 +1267,6 @@ export function TenantDetailClient({
                 Helyek mentése
               </Button>
             </div>
-          </section>
-
-          <section className="rounded-md border border-border bg-surface p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-body font-semibold text-ink">Demó adatok</h2>
-                <p className="mt-1 text-hint text-ink-secondary">
-                  {hasDemoMaster
-                    ? 'Törzs + katalógus már feltöltve.'
-                    : 'Feltölti a demó törzset és a katalógust.'}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={hasDemoMaster || demoSeedLoading}
-                onClick={() => setDemoSeedOpen(true)}
-              >
-                {hasDemoMaster ? 'Már feltöltve' : 'Demó adatok feltöltése'}
-              </Button>
-            </div>
-          </section>
-
-          <section className="rounded-md border border-border bg-surface p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-body font-semibold text-ink">Onboarding</h2>
-                <p className="text-hint text-ink-secondary">
-                  {progress.done}/{progress.total} · {progress.percent}%
-                  {nextStep ? ` · Következő: ${nextStep}` : ''}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={pending}
-                onClick={handleRefreshOnboarding}
-              >
-                Állapot frissítése
-              </Button>
-            </div>
-            {progress.percent < 100 ? (
-              <ul className="space-y-1.5">
-                {ONBOARDING_STEPS.map((step) => {
-                  const raw = onboarding?.[step.key]
-                  const done =
-                    step.key === 'first_login_at' ? Boolean(raw) : raw === true
-                  return (
-                    <li
-                      key={step.key}
-                      className="flex items-center justify-between gap-2 text-body"
-                    >
-                      <span className="text-ink">{step.label}</span>
-                      <StatusBadge tone={done ? 'success' : 'neutral'}>
-                        {done ? 'Kész' : 'Hiányzik'}
-                      </StatusBadge>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <p className="text-body text-success-ink">Onboarding kész.</p>
-            )}
           </section>
 
           <section className="rounded-md border border-border bg-surface p-4">
@@ -1603,18 +1477,6 @@ export function TenantDetailClient({
         cancelLabel="Mégse"
         loading={impersonateLoading}
         onConfirm={() => void handleConfirmImpersonate()}
-      />
-
-      <ConfirmDialog
-        open={demoSeedOpen}
-        onOpenChange={setDemoSeedOpen}
-        title="Demó adatok feltöltése?"
-        description="Törzs (Kecskemét + logo, HR…) és katalógus (2 tábla, 2 él, 2 munkalap, 3 termék + képek). Ami már megvan, kihagyja."
-        confirmLabel="Feltöltés"
-        cancelLabel="Mégse"
-        variant="primary"
-        loading={demoSeedLoading}
-        onConfirm={() => void handleConfirmDemoSeed()}
       />
 
       <ConfirmDialog

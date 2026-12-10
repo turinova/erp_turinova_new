@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     default: 'Turinova',
     template: '%s · Turinova'
   },
-  description: 'Turinova — lapszabászat és műhely',
+  description: 'Turinova — bolti ERP: pult, készlet, beszerzés, pénzügy',
   icons: {
     icon: [
       { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },

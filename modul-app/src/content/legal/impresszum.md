@@ -1,26 +1,26 @@
 # Impresszum
 
-Hatályos: 2026.09.16.
+Hatályos: 2026.12.10.
 
 ## Szolgáltató
 
-**HÍRÖS-ABLAK Kereskedelmi és Szolgáltató Korlátolt Felelősségű Társaság**  
-Rövid név: HÍRÖS-ABLAK Kft.
+**Mező Dávid egyéni vállalkozó**  
+Rövid megjelölés: Mező Dávid EV
 
-Székhely: 6000 Kecskemét, Mindszenti krt. 10.  
-Cégjegyzékszám: 03-09-104700  
-Adószám: 11421386-2-03
+Székhely / levelezési cím: 6000 Kecskemét, Mindszenti krt. 10.  
+Adószám: *pótlás alatt — egyéni vállalkozói adószám (nem a korábbi Kft. adószáma)*  
+Nyilvántartási szám: *ha van, pótlás alatt*
 
 ## Kapcsolat (Turinova)
 
 Kapcsolattartó: Mező Dávid  
 Telefon: +36 30 999 2800  
 E-mail: info@turinova.hu  
-Web: https://optinova.hu
+Web: https://turinova.hu
 
 ## Tárhely / üzemeltetés
 
-Az Turinova webes szolgáltatás (alkalmazás) üzemeltetése:  
+A Turinova webes szolgáltatás (alkalmazás) üzemeltetése:  
 **Vercel Inc.** — https://vercel.com — adatvédelmi tájékoztató: https://vercel.com/legal/privacy-policy
 
 Adatbázis-szolgáltatás:  
@@ -28,5 +28,5 @@ Adatbázis-szolgáltatás:
 
 ## Jogi dokumentumok
 
-- Általános szerződési feltételek: https://optinova.hu/aszf
-- Adatkezelési tájékoztató: https://optinova.hu/adatkezelesi-tajekoztato
+- Általános szerződési feltételek: https://turinova.hu/aszf
+- Adatkezelési tájékoztató: https://turinova.hu/adatkezelesi-tajekoztato

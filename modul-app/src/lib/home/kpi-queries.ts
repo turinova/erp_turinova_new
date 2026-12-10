@@ -799,7 +799,11 @@ export async function getHomeLapszabaszatKpis(
 export async function getHomeKpiBundle(
   supabase: SupabaseClient,
   tenantId: string,
-  opts: { includeJelenlet: boolean; includeLapszabaszat: boolean }
+  opts: {
+    includeJelenlet: boolean
+    includeLapszabaszat: boolean
+    includeBoltYesterday: boolean
+  }
 ): Promise<HomeKpiBundle> {
   const [sales, jelenlet, lapszabaszat, boltYesterday] = await Promise.all([
     getHomeSalesKpis(supabase, tenantId),
@@ -809,7 +813,9 @@ export async function getHomeKpiBundle(
     opts.includeLapszabaszat
       ? getHomeLapszabaszatKpis(supabase, tenantId)
       : Promise.resolve(null),
-    getHomeBoltYesterdayKpis(supabase, tenantId)
+    opts.includeBoltYesterday
+      ? getHomeBoltYesterdayKpis(supabase, tenantId)
+      : Promise.resolve(null)
   ])
   return { sales, jelenlet, lapszabaszat, boltYesterday }
 }

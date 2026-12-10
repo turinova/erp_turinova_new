@@ -15,12 +15,23 @@ export default async function FizetesiModokPage() {
 
   let rows: Awaited<ReturnType<typeof listPaymentMethods>> = []
   let loadError: string | null = null
+  let showPartnerVisibility = false
 
   if (user?.tenantId && !user.isDevSession) {
     const supabase = await createClient()
     if (supabase) {
       try {
-        rows = await listPaymentMethods(supabase, user.tenantId)
+        const [methods, partnerEnt] = await Promise.all([
+          listPaymentMethods(supabase, user.tenantId),
+          supabase
+            .from('tenant_entitlements')
+            .select('feature_key')
+            .eq('tenant_id', user.tenantId)
+            .eq('feature_key', 'partner_orders')
+            .maybeSingle()
+        ])
+        rows = methods
+        showPartnerVisibility = Boolean(partnerEnt.data)
       } catch (err) {
         loadError =
           err instanceof Error
@@ -56,5 +67,11 @@ export default async function FizetesiModokPage() {
     )
   }
 
-  return <PaymentMethodsClient initialRows={rows} canWrite={canWrite} />
+  return (
+    <PaymentMethodsClient
+      initialRows={rows}
+      canWrite={canWrite}
+      showPartnerVisibility={showPartnerVisibility}
+    />
+  )
 }

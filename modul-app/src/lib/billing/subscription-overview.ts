@@ -8,9 +8,9 @@ import {
 } from '@/lib/billing/access'
 import { currentUtcYearMonth } from '@/lib/billing/estimate'
 import {
-  filterSubscriptionExtras,
+  buildSubscriptionModules,
   normalizePlanKey,
-  type SubscriptionExtra
+  tenantMagLabels
 } from '@/lib/billing/plan-subscription-copy'
 import type { PlanKey } from '@/lib/platform/plan-bundles'
 
@@ -18,8 +18,6 @@ export type SmsUsageSummary = {
   year: number
   month: number
   sentCount: number
-  unitPriceHuf: number
-  estimatedCostHuf: number
 }
 
 export type TenantSubscriptionOverview = {
@@ -28,11 +26,13 @@ export type TenantSubscriptionOverview = {
   derivedStatus: DerivedAccessStatus
   planKey: PlanKey | null
   planName: string | null
-  /** Planen kívüli bekapcsolt extras (à la carte). */
-  extras: SubscriptionExtra[]
+  /** Hero chip-sor: mag + aktív modulok (max 10). */
+  heroChips: string[]
   /** Aktuális hónap SMS — ha az SMS entitlement él. */
   smsUsage: SmsUsageSummary | null
 }
+
+const HERO_CHIP_LIMIT = 10
 
 export async function getTenantSubscriptionOverview(
   supabase: SupabaseClient,
@@ -56,16 +56,15 @@ export async function getTenantSubscriptionOverview(
       .maybeSingle(),
     supabase
       .from('product_addons')
-      .select('id, key, name')
-      .eq('active', true)
-      .order('name', { ascending: true }),
+      .select('id, key')
+      .eq('active', true),
     supabase
       .from('tenant_addons')
       .select('addon_id')
       .eq('tenant_id', tenantId),
     supabase
       .from('product_addons')
-      .select('id, price_unit_huf')
+      .select('id')
       .eq('key', 'quote_ready_sms')
       .maybeSingle(),
     supabase
@@ -87,18 +86,21 @@ export async function getTenantSubscriptionOverview(
   const enabledIds = new Set(
     (enabledRows ?? []).map((r) => r.addon_id as string)
   )
+  const enabledKeys = new Set(
+    (catalog ?? [])
+      .filter((a) => enabledIds.has(a.id as string))
+      .map((a) => a.key as string)
+  )
 
-  const enabledAddons = (catalog ?? [])
-    .filter((a) => enabledIds.has(a.id as string))
-    .map((a) => ({
-      key: a.key as string,
-      name: a.name as string
-    }))
+  const modules = buildSubscriptionModules({ planKey, enabledKeys })
+  const activeModuleNames = modules
+    .filter((m) => m.status === 'active' || m.status === 'included')
+    .map((m) => m.name)
 
-  const extras = filterSubscriptionExtras({
-    planKey,
-    enabled: enabledAddons
-  })
+  const heroChips = [
+    ...tenantMagLabels(),
+    ...activeModuleNames
+  ].slice(0, HERO_CHIP_LIMIT)
 
   const accessUntil = toDateOnly(tenant?.access_until as string | null)
   const accessSource = parseAccessSource(
@@ -111,8 +113,6 @@ export async function getTenantSubscriptionOverview(
 
   const smsEnabled =
     smsAddon?.id != null && enabledIds.has(smsAddon.id as string)
-  const unitPriceHuf = Number(smsAddon?.price_unit_huf) || 89
-  const sentCount = smsCount ?? 0
 
   return {
     accessUntil,
@@ -120,14 +120,12 @@ export async function getTenantSubscriptionOverview(
     derivedStatus,
     planKey,
     planName: planRow?.name ?? null,
-    extras,
+    heroChips,
     smsUsage: smsEnabled
       ? {
           year: ym.year,
           month: ym.month,
-          sentCount,
-          unitPriceHuf,
-          estimatedCostHuf: sentCount * unitPriceHuf
+          sentCount: smsCount ?? 0
         }
       : null
   }

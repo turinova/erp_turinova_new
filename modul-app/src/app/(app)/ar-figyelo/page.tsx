@@ -21,7 +21,10 @@ export const metadata: Metadata = {
   title: 'Ár figyelő'
 }
 
-type SearchParams = Promise<{ tab?: string; page?: string }>
+type SearchParams = Promise<{
+  tab?: string
+  page?: string
+}>
 
 export default async function ArFigyeloPage({
   searchParams
@@ -92,6 +95,7 @@ export default async function ArFigyeloPage({
     let unmapped: UnmappedRow[] = []
     let logRows: LogRow[] = []
     let total = 0
+
     if (tab === 'changes') {
       const res = await listPriceChanges(supabase, tenantId, { page })
       changes = res.rows
@@ -118,7 +122,8 @@ export default async function ArFigyeloPage({
         lastRun.invoices
       } számla`
     } else if (watchedSuppliers.length > 0) {
-      lastRunHint = 'Még nem futott ellenőrzés — nyomd meg a „Számlák ellenőrzése” gombot.'
+      lastRunHint =
+        'Még nem futott ellenőrzés — nyomd meg a „Számlák ellenőrzése” gombot.'
     }
 
     return (
@@ -137,12 +142,9 @@ export default async function ArFigyeloPage({
     )
   } catch (err) {
     return (
-      <div className="space-y-3">
-        <h1 className="text-h1 text-ink">Ár figyelő</h1>
-        <p className="text-body text-danger-ink" role="alert">
-          {err instanceof Error ? err.message : 'Betöltés sikertelen.'}
-        </p>
-      </div>
+      <p className="text-body text-danger-ink" role="alert">
+        {err instanceof Error ? err.message : 'Betöltés sikertelen.'}
+      </p>
     )
   }
 }

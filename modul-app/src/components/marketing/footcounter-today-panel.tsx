@@ -105,7 +105,7 @@ export function FootcounterTodayPanel({ className }: { className?: string }) {
 
   return (
     <AppFrame
-      path="optinova.hu / belépők"
+      path="turinova.hu / belépők"
       className={className}
       badge="Mintaadat"
     >

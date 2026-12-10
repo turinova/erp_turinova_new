@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { getSessionUser } from '@/lib/auth/session'
+import { pathIsAllowed } from '@/lib/permissions/pages'
 import {
   getInvoicePdfBuffer,
   issueInvoiceFromSale,
@@ -260,6 +261,9 @@ export async function createSaleInvoiceAction(input: {
 }): Promise<InvoiceActionResult> {
   const ctx = await requireWritableTenant()
   if (!ctx.ok) return { ok: false, message: ctx.message }
+  if (!pathIsAllowed('/beallitasok/szamlazas', ctx.user.allowedPages)) {
+    return { ok: false, message: 'Nincs számlázás jogosultság.' }
+  }
 
   const result = await issueInvoiceFromSale(
     ctx.supabase,
@@ -293,6 +297,9 @@ export async function previewSaleInvoiceAction(input: {
 > {
   const ctx = await requireWritableTenant()
   if (!ctx.ok) return { ok: false, message: ctx.message }
+  if (!pathIsAllowed('/beallitasok/szamlazas', ctx.user.allowedPages)) {
+    return { ok: false, message: 'Nincs számlázás jogosultság.' }
+  }
 
   return previewSaleInvoice(ctx.supabase, ctx.user.tenantId!, {
     ...input,
@@ -453,6 +460,9 @@ export async function queryTaxpayerAction(
   const user = await getSessionUser()
   if (!user?.tenantId || user.isDevSession) {
     return { ok: false, message: 'Nincs munkamenet.' }
+  }
+  if (!pathIsAllowed('/beallitasok/szamlazas', user.allowedPages)) {
+    return { ok: false, message: 'Nincs számlázás jogosultság.' }
   }
   const supabase = await createClient()
   if (!supabase) return { ok: false, message: 'Nincs adatbázis kapcsolat.' }

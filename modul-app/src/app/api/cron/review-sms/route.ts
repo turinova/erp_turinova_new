@@ -20,5 +20,9 @@ export async function GET(request: NextRequest) {
     processReviewThankSmsQueue(admin),
     refreshGoogleRatings(admin)
   ])
-  return NextResponse.json({ ...result, ratingsRefreshed: rating.refreshed })
+  return NextResponse.json({
+    ...result,
+    ratingsRefreshed: rating.refreshed,
+    ratingsFailed: rating.failed
+  })
 }

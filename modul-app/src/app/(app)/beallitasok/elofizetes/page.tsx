@@ -61,7 +61,7 @@ export default async function SubscriptionPage() {
           accessUntil={overview.accessUntil}
           planKey={overview.planKey}
           planName={overview.planName}
-          extras={overview.extras}
+          heroChips={overview.heroChips}
           smsUsage={overview.smsUsage}
         />
       </div>

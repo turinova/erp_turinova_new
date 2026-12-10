@@ -141,8 +141,8 @@ export function HomeDashboardMockup({ className }: { className?: string }) {
               <FakeLink className="ml-auto">Összes →</FakeLink>
             </div>
             <div className="rounded-md border border-border bg-surface">
-              <div className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0">
-                <div className="col-span-2 px-3 py-3 sm:col-span-3 lg:col-span-2">
+              <div className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-2 lg:grid-cols-4 lg:divide-y-0">
+                <div className="col-span-2 px-3 py-3 lg:col-span-1">
                   <p className="text-hint text-ink-secondary">Mai forgalom</p>
                   <p className="mt-1 text-[1.5rem] font-semibold tabular-nums leading-none tracking-tight text-ink">
                     {formatMoneyFt(sales.todayGross)} Ft
@@ -155,21 +155,6 @@ export function HomeDashboardMockup({ className }: { className?: string }) {
                   </div>
                 </div>
                 <MetricCell
-                  label="Mai lapszabászat"
-                  value={`${formatMoneyFt(f.kpis.lapszabaszat!.todayGross)} Ft`}
-                  hint={`${f.kpis.lapszabaszat!.todayCount} megrendelés`}
-                  emphasize="success"
-                  footer={
-                    <MarketingSalesSpark
-                      data={f.kpis.lapszabaszat!.last7Days.map((d) => ({
-                        ...d
-                      }))}
-                      height={28}
-                      gradientId="mktLapszabSpark"
-                    />
-                  }
-                />
-                <MetricCell
                   label="Havi forgalom"
                   value={`${formatMoneyFt(sales.monthGross)} Ft`}
                   hint={`${sales.monthLabel} · ${sales.monthSaleCount} eladás`}
@@ -181,7 +166,7 @@ export function HomeDashboardMockup({ className }: { className?: string }) {
                   }
                 />
                 <MetricCell
-                  label="Eladás kintlévő"
+                  label="Kintlévő számlák"
                   value={`${formatMoneyFt(sales.openDue)} Ft`}
                   hint={`${sales.openInvoiceCount} számla`}
                   emphasize="warning"
@@ -193,16 +178,10 @@ export function HomeDashboardMockup({ className }: { className?: string }) {
                   }
                 />
                 <MetricCell
-                  label="Lapszab. kintlévő"
-                  value={`${formatMoneyFt(f.kpis.lapszabaszat!.openDue)} Ft`}
-                  hint={`${f.kpis.lapszabaszat!.openOrderCount} megrendelés`}
-                  emphasize="warning"
-                  footer={
-                    <OpenDueRing
-                      openDue={f.kpis.lapszabaszat!.openDue}
-                      openInvoiceGross={f.kpis.lapszabaszat!.openOrderGross}
-                    />
-                  }
+                  label="Mai visszáru"
+                  value={`${formatMoneyFt(sales.todayReturnGross)} Ft`}
+                  hint={`${sales.todayReturnCount} tétel`}
+                  emphasize={sales.todayReturnCount > 0 ? 'warning' : null}
                 />
               </div>
             </div>

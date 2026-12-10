@@ -16,6 +16,7 @@ import { ProductLabelPrintDialog } from '@/components/labels/product-label-print
 import { AccessoryProcurementStockSection } from '@/components/accessories/accessory-procurement-stock-section'
 import { AccessoryImagesField } from '@/components/accessories/accessory-images-field'
 import { AccessoryShopCard } from '@/components/accessories/accessory-shop-card'
+import type { MaterialSupplierMapRow } from '@/lib/ar-figyelo/material-maps'
 import { FormField } from '@/components/patterns/form-field'
 import { FormSection } from '@/components/patterns/form-section'
 import { PageHeaderWithNav as PageHeader } from '@/components/patterns/page-header-with-nav'
@@ -71,6 +72,8 @@ type AccessoryFormProps = {
   deferredStockSection?: ReactNode
   /** Suspense slot — ha megadva, a sync shop card helyett ez jelenik meg. */
   deferredShopSection?: ReactNode
+  supplierMaps?: MaterialSupplierMapRow[]
+  supplierMapOptions?: Array<{ id: string; name: string }>
 }
 
 function defaultUnitId(units: AccessoryUnitOption[]): string {
@@ -96,7 +99,9 @@ export function AccessoryForm({
   shopStatus = null,
   defaultBarcodeInternal = null,
   deferredStockSection = null,
-  deferredShopSection = null
+  deferredShopSection = null,
+  supplierMaps = [],
+  supplierMapOptions = []
 }: AccessoryFormProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -774,20 +779,6 @@ export function AccessoryForm({
             error={fieldErrors.imageUrl || fieldErrors.webGallery}
           />
         </FormSection>
-
-        {mode === 'edit' && deferredStockSection
-          ? deferredStockSection
-          : mode === 'edit' && procurementStock && initial ? (
-              <AccessoryProcurementStockSection
-                stock={procurementStock}
-                accessoryId={initial.id}
-                unitShortform={
-                  units.find((u) => u.id === unitId)?.shortform ??
-                  initial?.unit_shortform ??
-                  'db'
-                }
-              />
-            ) : null}
 
         {deferredShopSection
           ? deferredShopSection

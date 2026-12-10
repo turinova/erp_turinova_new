@@ -606,7 +606,7 @@ export async function partnerRegisterAction(
     ) {
       return {
         error:
-          'Ez az email már foglalt. Ha céges fiókod van, az app.optinova.hu-n lépj be. Ha asztalos vagy, a turinova.hu-n jelentkezz be.'
+          'Ez az email már foglalt. Ha céges fiókod van, a céges belépésen lépj be. Ha asztalos vagy, a turinova.hu-n jelentkezz be.'
       }
     }
     if (msg.includes('rate limit') || msg.includes('email rate')) {
@@ -633,7 +633,7 @@ export async function partnerRegisterAction(
     if ((memRows?.length ?? 0) > 0) {
       return {
         error:
-          'Ez az email céges (tenant) fiókhoz tartozik. Partner regisztráció nem lehetséges, lépj be az app.optinova.hu-n (céges felület).'
+          'Ez az email céges (tenant) fiókhoz tartozik. Partner regisztráció nem lehetséges — használd a céges belépést.'
       }
     }
 
@@ -658,7 +658,7 @@ export async function partnerRegisterAction(
   if (!data.session && identities.length === 0) {
     return {
       error:
-        'Ez az email már foglalt. Ha céges fiókod van, az app.optinova.hu-n lépj be. Ha asztalos vagy, a turinova.hu-n jelentkezz be.'
+        'Ez az email már foglalt. Ha céges fiókod van, a céges belépésen lépj be. Ha asztalos vagy, a turinova.hu-n jelentkezz be.'
     }
   }
 

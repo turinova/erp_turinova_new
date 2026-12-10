@@ -36,11 +36,14 @@ import type { PaymentMethodListItem } from '@/lib/payment-methods/queries'
 type PaymentMethodsClientProps = {
   initialRows: PaymentMethodListItem[]
   canWrite: boolean
+  /** Partner portál addon (`partner_orders`) — különben nincs „Partner is választhatja”. */
+  showPartnerVisibility?: boolean
 }
 
 export function PaymentMethodsClient({
   initialRows,
-  canWrite
+  canWrite,
+  showPartnerVisibility = false
 }: PaymentMethodsClientProps) {
   const [editRow, setEditRow] = useState<PaymentMethodListItem | null>(null)
   const [comment, setComment] = useState('')
@@ -78,7 +81,9 @@ export function PaymentMethodsClient({
         comment,
         active,
         isDefault,
-        partnerVisible
+        partnerVisible: showPartnerVisibility
+          ? partnerVisible
+          : editRow.partner_visible
       })
       if (!result.ok) {
         setFieldErrors(result.fieldErrors ?? {})
@@ -125,7 +130,7 @@ export function PaymentMethodsClient({
     <div>
       <PageHeader
         title="Fizetési módok"
-        description="Fix lista. Kapcsold be, amit használsz. Az alapértelmezett mód a választólistákban elöl jelenik meg."
+        description="Fix lista — új mód nem adható hozzá. Kapcsold be, amit használsz. Az alapértelmezett a választólistákban elöl jelenik meg."
       />
 
       {initialRows.length === 0 ? (
@@ -142,7 +147,9 @@ export function PaymentMethodsClient({
             <DataTableRow>
               <DataTableHeaderCell>Név</DataTableHeaderCell>
               <DataTableHeaderCell>Megjegyzés</DataTableHeaderCell>
-              <DataTableHeaderCell>Partner portál</DataTableHeaderCell>
+              {showPartnerVisibility ? (
+                <DataTableHeaderCell>Partner portál</DataTableHeaderCell>
+              ) : null}
               <DataTableHeaderCell>Állapot</DataTableHeaderCell>
               <DataTableHeaderCell className="w-[1%] whitespace-nowrap text-right">
                 Műveletek
@@ -168,9 +175,11 @@ export function PaymentMethodsClient({
                   <DataTableCell className="max-w-[280px] truncate text-ink-secondary">
                     {row.comment || 'Nincs'}
                   </DataTableCell>
-                  <DataTableCell className="text-ink-secondary">
-                    {row.partner_visible ? 'Választható' : 'Rejtett'}
-                  </DataTableCell>
+                  {showPartnerVisibility ? (
+                    <DataTableCell className="text-ink-secondary">
+                      {row.partner_visible ? 'Választható' : 'Rejtett'}
+                    </DataTableCell>
+                  ) : null}
                   <DataTableCell>
                     <StatusBadge tone={row.active ? 'success' : 'neutral'}>
                       {row.active ? 'Aktív' : 'Kikapcsolva'}
@@ -249,7 +258,11 @@ export function PaymentMethodsClient({
             <FormField
               label="Megjegyzés"
               htmlFor="payment-method-comment"
-              hint="A partner is látja beküldéskor. Ide írhatod például a bankszámlaszámot."
+              hint={
+                showPartnerVisibility
+                  ? 'A partner is látja beküldéskor. Ide írhatod például a bankszámlaszámot.'
+                  : 'Például bankszámlaszám átutaláshoz.'
+              }
               error={fieldErrors.comment}
             >
               <Textarea
@@ -283,14 +296,16 @@ export function PaymentMethodsClient({
               </p>
             ) : null}
 
-            <Switch
-              id="payment-method-partner"
-              checked={partnerVisible}
-              disabled={pending}
-              onCheckedChange={setPartnerVisible}
-              label="Partner is választhatja"
-              description="Megjelenik a partner portálon beküldéskor, ha aktív."
-            />
+            {showPartnerVisibility ? (
+              <Switch
+                id="payment-method-partner"
+                checked={partnerVisible}
+                disabled={pending}
+                onCheckedChange={setPartnerVisible}
+                label="Partner is választhatja"
+                description="Megjelenik a partner portálon beküldéskor, ha aktív."
+              />
+            ) : null}
 
             <Switch
               id="payment-method-default"

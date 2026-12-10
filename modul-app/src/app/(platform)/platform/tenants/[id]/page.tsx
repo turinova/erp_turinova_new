@@ -6,10 +6,9 @@ import { FootcounterDevicesPanel } from '@/components/platform/footcounter-devic
 import { PlatformJelenletDevicesPanel } from '@/components/platform/jelenlet-devices-panel'
 import { TenantDetailClient } from '@/components/platform/tenant-detail-client'
 import { TenantEntitlementsPanel } from '@/components/platform/tenant-entitlements-panel'
-import { estimateTenantMonthlyBill } from '@/lib/billing/estimate'
+import { TenantFeatureOverridesPanel } from '@/components/platform/tenant-feature-overrides-panel'
 import { listTenantPlatformAudit } from '@/lib/platform/audit'
 import { requirePlatformAdmin } from '@/lib/platform/auth'
-import { tenantHasDemoMasterData } from '@/lib/platform/demo-seed'
 import {
   listProductPlans,
   getTenantEntitlementState
@@ -65,20 +64,16 @@ export default async function PlatformTenantDetailPage({
     plans,
     auditRows,
     tenantsHref,
-    monthlyBill,
     fcDevices,
     jlDevices,
-    hasDemoMaster,
     report
   ] = await Promise.all([
     getTenantEntitlementState(ctx.admin, id),
     listProductPlans(ctx.admin),
     listTenantPlatformAudit(ctx.admin, id),
     ph('/tenants'),
-    estimateTenantMonthlyBill(ctx.admin, id),
     listFootcounterDevicesForTenant(ctx.admin, id),
     listJelenletDevicesForTenant(ctx.admin, id),
-    tenantHasDemoMasterData(ctx.admin, id),
     getTenantReportMetrics(ctx.admin, id, {
       view: sp.view,
       period: sp.period
@@ -103,14 +98,11 @@ export default async function PlatformTenantDetailPage({
       </Link>
       <TenantDetailClient
         tenant={detail.tenant}
-        onboarding={detail.onboarding}
         kpis={detail.kpis}
         members={detail.members}
         company={detail.company}
         auditRows={auditRows}
-        monthlyBill={monthlyBill}
         planLabel={entitlements.plan?.name ?? null}
-        hasDemoMaster={hasDemoMaster}
         showPartnerOps={showPartnerOps}
         report={report}
         entitlementsSlot={
@@ -120,6 +112,11 @@ export default async function PlatformTenantDetailPage({
             currentPlanId={entitlements.plan?.id ?? null}
             entitledCount={entitlements.entitledKeys.length}
             addons={entitlements.addons}
+          />
+        }
+        featureOverridesSlot={
+          <TenantFeatureOverridesPanel
+            tenantId={id}
             features={entitlements.features}
           />
         }

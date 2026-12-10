@@ -7,6 +7,7 @@ import { getSessionUser } from '@/lib/auth/session'
 import { listCustomersForSelect } from '@/lib/customers/queries'
 import { listInvoicesForSale } from '@/lib/invoicing/queries'
 import { getInvoiceSettings, hasAgentKey } from '@/lib/invoicing/settings'
+import { pathIsAllowed } from '@/lib/permissions/pages'
 import { listActivePaymentMethods } from '@/lib/payment-methods/queries'
 import { getSale } from '@/lib/sales/queries'
 import { createClient } from '@/lib/supabase/server'
@@ -37,6 +38,11 @@ export default async function ErtekesitesDetailPage({
   if (!user?.tenantId || user.isDevSession) notFound()
 
   const canWrite = Boolean(user.role && user.role !== 'viewer')
+  const pages = user.allowedPages ?? []
+  const showStockUi =
+    pathIsAllowed('/keszlet/nyito', pages) ||
+    pathIsAllowed('/keszlet/mozgasok', pages)
+  const canInvoice = pathIsAllowed('/beallitasok/szamlazas', pages)
   const supabase = await createClient()
   if (!supabase) notFound()
 
@@ -44,8 +50,12 @@ export default async function ErtekesitesDetailPage({
     await Promise.all([
       getSale(supabase, user.tenantId, id),
       listActivePaymentMethods(supabase, user.tenantId),
-      listInvoicesForSale(supabase, user.tenantId, id).catch(() => []),
-      getInvoiceSettings(supabase, user.tenantId).catch(() => null),
+      canInvoice
+        ? listInvoicesForSale(supabase, user.tenantId, id).catch(() => [])
+        : Promise.resolve([]),
+      canInvoice
+        ? getInvoiceSettings(supabase, user.tenantId).catch(() => null)
+        : Promise.resolve(null),
       listCustomersForSelect(supabase, user.tenantId).catch(() => [])
     ])
   if (!detail) notFound()
@@ -59,6 +69,8 @@ export default async function ErtekesitesDetailPage({
         invoices={invoices}
         hasAgentKey={hasAgentKey(settings)}
         customerSeed={customerSeed}
+        canInvoice={canInvoice}
+        showStockUi={showStockUi}
       />
     </Suspense>
   )

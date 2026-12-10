@@ -36,6 +36,9 @@ type TabKey = 'adatok' | 'eladasok' | 'lapszabaszat'
 type Props = {
   customer: CustomerDetail
   canWrite: boolean
+  showSmsNotification?: boolean
+  showReviewSms?: boolean
+  enableTaxpayerLookup?: boolean
   canOpenSales: boolean
   canOpenLapszab: boolean
   canOpenOpti: boolean
@@ -90,6 +93,9 @@ function clearLapszabParams(sp: URLSearchParams) {
 export function CustomerDetailClient({
   customer,
   canWrite,
+  showSmsNotification = false,
+  showReviewSms = false,
+  enableTaxpayerLookup = false,
   canOpenSales,
   canOpenLapszab,
   canOpenOpti,
@@ -173,7 +179,14 @@ export function CustomerDetailClient({
       </div>
 
       {active === 'adatok' ? (
-        <CustomerForm mode="edit" initial={customer} canWrite={canWrite} />
+        <CustomerForm
+          mode="edit"
+          initial={customer}
+          canWrite={canWrite}
+          showSmsNotification={showSmsNotification}
+          showReviewSms={showReviewSms}
+          enableTaxpayerLookup={enableTaxpayerLookup}
+        />
       ) : active === 'eladasok' ? (
         sales && salesSummary ? (
           <div className="pb-10">

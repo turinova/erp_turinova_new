@@ -48,10 +48,10 @@ export const HOSTING_PROVIDER: LegalParty = {
 }
 
 export const PLATFORM_OPERATOR: LegalParty = {
-  name: 'HÍRÖS-ABLAK Kft. (Turinova)',
+  name: 'Mező Dávid egyéni vállalkozó (Turinova)',
   address: '6000 Kecskemét, Mindszenti krt. 10.',
   email: 'info@turinova.hu',
-  website: 'https://optinova.hu'
+  website: 'https://turinova.hu'
 }
 
 export const PLATFORM_PROCESSORS: LegalProcessor[] = [

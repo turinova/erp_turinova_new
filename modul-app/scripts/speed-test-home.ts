@@ -87,6 +87,7 @@ async function resolveFlags(
       hasFootcounter: true,
       hasLapszabaszat: true,
       hasJelenlet: true,
+      hasBoltYesterday: true,
       hasPartnerOrders: true
     }
   }
@@ -97,7 +98,13 @@ async function resolveFlags(
       tenantHasJelenlet(supabase, tenantId),
       tenantHasPartnerOrders(supabase, tenantId)
     ])
-  return { hasFootcounter, hasLapszabaszat, hasJelenlet, hasPartnerOrders }
+  return {
+    hasFootcounter,
+    hasLapszabaszat,
+    hasJelenlet,
+    hasBoltYesterday: true,
+    hasPartnerOrders
+  }
 }
 
 /** Legacy page.tsx waterfall (pre-perf): entitlements → kpis → charts → foot → inbox. */
@@ -120,7 +127,8 @@ async function loadWaterfall(
 
   const kpis = await getHomeKpiBundle(supabase, tenantId, {
     includeJelenlet: flags.hasJelenlet,
-    includeLapszabaszat: flags.hasLapszabaszat
+    includeLapszabaszat: flags.hasLapszabaszat,
+    includeBoltYesterday: flags.hasBoltYesterday
   })
 
   let charts = null

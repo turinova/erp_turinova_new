@@ -167,17 +167,26 @@ export default async function EditUgyfelPage({
   if (!user?.tenantId || user.isDevSession) notFound()
 
   const canWrite = Boolean(user.role && user.role !== 'viewer')
-  const canOpenSales = pathIsAllowed('/ertekesitesek', user.allowedPages)
+  const pages = user.allowedPages
+  const canOpenSales = pathIsAllowed('/ertekesitesek', pages)
+  const showSmsNotification = pathIsAllowed('/beallitasok/sms', pages)
+  const showReviewSms = pathIsAllowed(
+    '/beallitasok/google-ertekelesek',
+    pages
+  )
+  const enableTaxpayerLookup = pathIsAllowed(
+    '/beallitasok/szamlazas',
+    pages
+  )
   const supabase = await createClient()
   if (!supabase) notFound()
 
   const hasLapszabaszat = await tenantHasLapszabaszat(supabase, user.tenantId)
   const canOpenLapszab =
     hasLapszabaszat &&
-    (pathIsAllowed('/ajanlatok', user.allowedPages) ||
-      pathIsAllowed('/megrendelesek', user.allowedPages))
-  const canOpenOpti =
-    hasLapszabaszat && pathIsAllowed('/opti', user.allowedPages)
+    (pathIsAllowed('/ajanlatok', pages) ||
+      pathIsAllowed('/megrendelesek', pages))
+  const canOpenOpti = hasLapszabaszat && pathIsAllowed('/opti', pages)
 
   const customer = await getCustomer(supabase, user.tenantId, id)
   if (!customer) notFound()
@@ -309,6 +318,9 @@ export default async function EditUgyfelPage({
     <CustomerDetailClient
       customer={customer}
       canWrite={canWrite}
+      showSmsNotification={showSmsNotification}
+      showReviewSms={showReviewSms}
+      enableTaxpayerLookup={enableTaxpayerLookup}
       canOpenSales={canOpenSales}
       canOpenLapszab={canOpenLapszab}
       canOpenOpti={canOpenOpti}

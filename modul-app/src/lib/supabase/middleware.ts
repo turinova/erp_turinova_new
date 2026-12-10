@@ -310,6 +310,7 @@ async function handleSession(request: NextRequest) {
     (surface !== 'platform' && isPublicMarketingPath(pathname)) ||
     ((surface === 'staff' || surface === 'platform') &&
       pathname === '/login') ||
+    (surface === 'staff' && pathname === '/register') ||
     pathname === '/auth/confirm' ||
     pathname.startsWith('/auth/confirm/') ||
     pathname === '/auth/session-bootstrap' ||
@@ -766,7 +767,8 @@ async function handleSession(request: NextRequest) {
       pathname === '/partner/register' ||
       pathname === '/partner/elfelejtett-jelszo' ||
       pathname === STAFF_LOGIN_PATH ||
-      pathname === STAFF_LOGIN_ON_PARTNER_HOST)
+      pathname === STAFF_LOGIN_ON_PARTNER_HOST ||
+      pathname === '/register')
   ) {
     if (hasStaffMembership && !isPartnerUser) {
       return redirectTo(request, '/home')

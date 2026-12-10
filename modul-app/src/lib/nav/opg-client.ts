@@ -47,7 +47,7 @@ function soapEnvelope(creds: NavCredentials, rootName: string, inner: string): s
       </com:user>
       <api:software>
         <api:softwareId>${escapeXml(softwareId)}</api:softwareId>
-        <api:softwareName>Optinova</api:softwareName>
+        <api:softwareName>Turinova</api:softwareName>
         <api:softwareOperation>ONLINE_SERVICE</api:softwareOperation>
         <api:softwareMainVersion>1.0</api:softwareMainVersion>
         <api:softwareDevName>Turinova</api:softwareDevName>

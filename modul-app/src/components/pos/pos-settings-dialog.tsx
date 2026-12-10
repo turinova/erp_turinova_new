@@ -59,6 +59,10 @@ type Props = {
   registers: PosRegister[]
   /** Megnyitáskor ezt a szekciót mutatja (pl. gyors termék empty CTA). */
   initialSection?: SectionId
+  /** Készlethiány policy — csak készlet page joggal. */
+  showStockUi?: boolean
+  /** „Számla a fizetésnél” — csak számlázás page joggal. */
+  canInvoice?: boolean
 }
 
 const SECTIONS: Array<{ id: SectionId; label: string; hint: string }> = [
@@ -117,13 +121,16 @@ export function PosSettingsDialog({
   onSaved,
   registerId,
   registers,
-  initialSection
+  initialSection,
+  showStockUi = false,
+  canInvoice = false
 }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   const [section, setSection] = useState<SectionId>('pay')
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [canWrite, setCanWrite] = useState(true)
+  const [canConfigureTeya, setCanConfigureTeya] = useState(false)
 
   const [provider, setProvider] = useState<PosCardProvider>('manual')
   const [teyaEnv, setTeyaEnv] = useState<TeyaEnv>('production')
@@ -221,7 +228,13 @@ export function PosSettingsDialog({
         return
       }
       setCanWrite(r.canWrite)
+      setCanConfigureTeya(r.canConfigureTeya)
       applySettings(r.settings)
+      if (!r.canConfigureTeya && r.settings.card_provider !== 'teya') {
+        setProvider(
+          r.settings.card_provider === 'none' ? 'none' : 'manual'
+        )
+      }
       window.setTimeout(() => cancelRef.current?.focus(), 0)
     })
     return () => {
@@ -466,7 +479,7 @@ export function PosSettingsDialog({
         defaultPayMode: preservedDefaultPayMode.current,
         stockPolicy,
         maxDiscountPercent: maxDiscount,
-        showInvoiceButton: showInvoice,
+        showInvoiceButton: canInvoice ? showInvoice : false,
         requireCustomer,
         searchBarcodeOnly,
         allowPosQuickCreate,
@@ -672,22 +685,24 @@ export function PosSettingsDialog({
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <FormField
-                        label="Készlethiány"
-                        htmlFor="pos-stock"
-                        hint="Ha többet adnál el, mint ami van a raktárban."
-                      >
-                        <MenuSelect
-                          id="pos-stock"
-                          value={stockPolicy}
-                          options={stockOptions}
-                          allowEmpty={false}
-                          disabled={!canWrite || pending}
-                          onChange={(v) =>
-                            setStockPolicy(v as PosStockPolicy)
-                          }
-                        />
-                      </FormField>
+                      {showStockUi ? (
+                        <FormField
+                          label="Készlethiány"
+                          htmlFor="pos-stock"
+                          hint="Ha többet adnál el, mint ami van a raktárban."
+                        >
+                          <MenuSelect
+                            id="pos-stock"
+                            value={stockPolicy}
+                            options={stockOptions}
+                            allowEmpty={false}
+                            disabled={!canWrite || pending}
+                            onChange={(v) =>
+                              setStockPolicy(v as PosStockPolicy)
+                            }
+                          />
+                        </FormField>
+                      ) : null}
 
                       <FormField
                         label="Legnagyobb kedvezmény (%)"
@@ -715,24 +730,26 @@ export function PosSettingsDialog({
                     </div>
 
                     <div className="space-y-2 rounded-md border border-border bg-surface p-3">
-                      <label className="flex items-start gap-2.5 text-body text-ink">
-                        <input
-                          type="checkbox"
-                          className="mt-0.5 size-4 rounded border-border"
-                          checked={showInvoice}
-                          disabled={!canWrite || pending}
-                          onChange={(e) => setShowInvoice(e.target.checked)}
-                        />
-                        <span>
-                          <span className="font-medium">
-                            Számla a fizetésnél
+                      {canInvoice ? (
+                        <label className="flex items-start gap-2.5 text-body text-ink">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 size-4 rounded border-border"
+                            checked={showInvoice}
+                            disabled={!canWrite || pending}
+                            onChange={(e) => setShowInvoice(e.target.checked)}
+                          />
+                          <span>
+                            <span className="font-medium">
+                              Számla a fizetésnél
+                            </span>
+                            <span className="mt-0.5 block text-hint text-ink-secondary">
+                              A fizetés ablakban megjelenik a „Számlát kérek”
+                              kapcsoló.
+                            </span>
                           </span>
-                          <span className="mt-0.5 block text-hint text-ink-secondary">
-                            A fizetés ablakban megjelenik a „Számlát kérek”
-                            kapcsoló.
-                          </span>
-                        </span>
-                      </label>
+                        </label>
+                      ) : null}
                       <label className="flex items-start gap-2.5 text-body text-ink">
                         <input
                           type="checkbox"
@@ -839,6 +856,62 @@ export function PosSettingsDialog({
                       </p>
                     </div>
 
+                    {!canConfigureTeya ? (
+                      <div className="space-y-3 rounded-md border border-border bg-subtle/50 px-3 py-3">
+                        <p className="text-body text-ink">
+                          A gép automatikus indítása (Teya) ehhez a csomaghoz
+                          még nem elérhető. Kártyánál kézzel indítod a
+                          terminált, itt csak megerősíted.
+                        </p>
+                        <div
+                          className="space-y-1.5"
+                          role="radiogroup"
+                          aria-label="Kártyagép típusa"
+                        >
+                          {PROVIDER_OPTIONS.filter(
+                            (opt) =>
+                              opt.value === 'manual' || opt.value === 'none'
+                          ).map((opt) => {
+                            const selected = provider === opt.value
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                disabled={!canWrite || pending}
+                                onClick={() => {
+                                  setProvider(opt.value)
+                                  setError(null)
+                                  setMessage(null)
+                                }}
+                                className={cn(
+                                  'flex w-full flex-col items-start rounded-md border px-3 py-2.5 text-left transition-colors',
+                                  selected
+                                    ? 'border-ink bg-subtle'
+                                    : 'border-border bg-surface hover:bg-subtle/60',
+                                  (!canWrite || pending) && 'opacity-60'
+                                )}
+                              >
+                                <span className="text-body font-medium text-ink">
+                                  {opt.title}
+                                </span>
+                                <span className="text-hint text-ink-secondary">
+                                  {opt.hint}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                        <a
+                          href={`mailto:info@turinova.hu?subject=${encodeURIComponent('POS Teya terminál — érdekel')}`}
+                          className="inline-flex text-[13px] font-medium text-ink underline-offset-2 hover:underline"
+                        >
+                          Érdekel a Teya automatikus indítás →
+                        </a>
+                      </div>
+                    ) : (
+                      <>
                     <div
                       className="space-y-1.5"
                       role="radiogroup"
@@ -1050,6 +1123,8 @@ export function PosSettingsDialog({
                         ) : null}
                       </div>
                     ) : null}
+                      </>
+                    )}
                   </section>
                 ) : null}
 
@@ -1450,6 +1525,7 @@ export function PosSettingsDialog({
             Mégse
           </Button>
           {section === 'card' &&
+          canConfigureTeya &&
           provider === 'teya' &&
           !loadError &&
           !loading ? (

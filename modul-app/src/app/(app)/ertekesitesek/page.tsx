@@ -5,6 +5,7 @@ import { getSessionUser } from '@/lib/auth/session'
 import { saleInvoiceListStatus } from '@/lib/invoicing/invoice-rules'
 import { listInvoicePeersForSources } from '@/lib/invoicing/queries'
 import type { InvoiceListItem } from '@/lib/invoicing/types'
+import { pathIsAllowed } from '@/lib/permissions/pages'
 import {
   parseSaleListPeriod,
   saleListPeriodRange,
@@ -63,7 +64,10 @@ export default async function ErtekesitesekPage({
 
   const user = await getSessionUser()
   const canWrite = Boolean(user?.role && user.role !== 'viewer')
-  const canPos = Boolean(user?.allowedPages.includes('/pos'))
+  const pages = user?.allowedPages ?? []
+  const canPos = pathIsAllowed('/pos', pages)
+  const canMuszakok = pathIsAllowed('/ertekesitesek/muszakok', pages)
+  const canInvoice = pathIsAllowed('/beallitasok/szamlazas', pages)
 
   let result: SaleListResult = { rows: [], total: 0, page: 1, limit: 25 }
   let loadError: string | null = null
@@ -85,7 +89,7 @@ export default async function ErtekesitesekPage({
           archivedOnly
         })
 
-        if (result.rows.length > 0) {
+        if (canInvoice && result.rows.length > 0) {
           const peers = await listInvoicePeersForSources(
             supabase,
             user.tenantId,
@@ -161,6 +165,8 @@ export default async function ErtekesitesekPage({
       archivedOnly={archivedOnly}
       canWrite={canWrite}
       canPos={canPos}
+      canMuszakok={canMuszakok}
+      canInvoice={canInvoice}
     />
   )
 }

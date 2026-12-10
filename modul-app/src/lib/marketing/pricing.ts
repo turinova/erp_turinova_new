@@ -120,7 +120,6 @@ export type MarketingAddonKey = keyof typeof MARKETING_PRICING.addons
 export const SUPPORT_PHONE_DISPLAY = '+36 30 999 2800'
 export const SUPPORT_PHONE_E164 = '+36309992800'
 export const SUPPORT_EMAIL = 'info@turinova.hu'
-export const COMPANY_LINE = 'HÍRÖS-ABLAK Kft. · 6000 Kecskemét, Mindszenti krt. 10.'
 
 /**
  * A hu-HU Intl locale csak 2+ jegyű bal oldali csoportnál rak ezres

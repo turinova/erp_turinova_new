@@ -2,7 +2,8 @@
 
 **Státusz:** Fa-Feri + ER-FA + Forest **táblás** v1 él. Árat soha nem írunk át magunktól. AI párosítás **nincs**.  
 **Migráció:** `20261044_price_watch.sql` + `20261045_price_watch_multi_supplier.sql` (manuális).  
-**Kapcsolat:** [48](48-nav-inbound-ap.md) · [66](66-nav-osa-opg-lekerdezes.md)
+**Kapcsolat:** [48](48-nav-inbound-ap.md) · [66](66-nav-osa-opg-lekerdezes.md)  
+**Soft készlet:** [archiválva — 68](68-soft-keszlet-archived.md)
 
 ## Egy mondat
 
@@ -44,7 +45,8 @@ Elfogadás = „ezt a beszállítói árat teszem törzsnek” (egy `purchase_pr
 ## Adat
 
 `price_watch_rules` · `price_watch_maps` · `price_watch_lines` · `price_watch_changes` · `price_watch_log` · `price_watch_runs`  
-Megmarad: `suppliers.price_watch`, `nav_inbound_digests`.
+Megmarad: `suppliers.price_watch`, `nav_inbound_digests`.  
+`soft_sheet_movements` tábla a DB-ben megvan, de **élő soft flow nincs** — [68](68-soft-keszlet-archived.md).
 
 ## Skálázás (később)
 

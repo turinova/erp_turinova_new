@@ -547,6 +547,8 @@ export async function cancelQuoteAction(
     }
   }
 
+  // Soft OUT reverse archiválva — docs/68-soft-keszlet-archived.md
+
   revalidatePath(LIST_PATH)
   revalidatePath(`${LIST_PATH}/${quoteId}`)
   revalidatePath('/megrendelesek')

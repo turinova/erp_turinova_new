@@ -27,7 +27,7 @@ function softwareBlock(taxNumber: string): string {
   const id = `HU${taxNumber}OPTINV01`.slice(0, 30)
   return `<software>
     <softwareId>${escapeXml(id)}</softwareId>
-    <softwareName>Optinova</softwareName>
+    <softwareName>Turinova</softwareName>
     <softwareOperation>ONLINE_SERVICE</softwareOperation>
     <softwareMainVersion>1.0</softwareMainVersion>
     <softwareDevName>Turinova</softwareDevName>
@@ -351,6 +351,19 @@ export function parseInvoicePaymentMethod(
   return normalizeNavPaymentMethod(findFirstText(invoiceXml, 'paymentMethod'))
 }
 
+export type OutboundInvoiceExtras = {
+  paymentMethod: string | null
+}
+
+/** Egy queryInvoiceData XML → fizetési mód. */
+export function parseOutboundInvoiceExtras(
+  invoiceXml: string
+): OutboundInvoiceExtras {
+  return {
+    paymentMethod: parseInvoicePaymentMethod(invoiceXml)
+  }
+}
+
 async function fetchOutboundInvoiceXml(
   creds: NavCredentials,
   opts: { invoiceNumber: string; batchIndex?: string }
@@ -418,9 +431,18 @@ export async function queryOutboundPaymentMethod(
   creds: NavCredentials,
   opts: { invoiceNumber: string; batchIndex?: string }
 ): Promise<string | null> {
+  const extras = await queryOutboundInvoiceExtras(creds, opts)
+  return extras?.paymentMethod ?? null
+}
+
+/** Kimenő számla XML: fizetési mód. */
+export async function queryOutboundInvoiceExtras(
+  creds: NavCredentials,
+  opts: { invoiceNumber: string; batchIndex?: string }
+): Promise<OutboundInvoiceExtras | null> {
   const invoiceXml = await fetchOutboundInvoiceXml(creds, opts)
   if (!invoiceXml) return null
-  return parseInvoicePaymentMethod(invoiceXml)
+  return parseOutboundInvoiceExtras(invoiceXml)
 }
 
 /** Auth smoke test: 1 napos digest (ma). */

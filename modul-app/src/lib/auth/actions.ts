@@ -196,7 +196,7 @@ export async function loginAction(
         await supabase.auth.signOut()
         return {
           error:
-            'Ez a belépés csak platform operátoroknak szól (admin.optinova.hu).'
+            'Ez a belépés csak platform operátoroknak szól.'
         }
       }
       const snap = await signSessionSnapshotAfterLogin({

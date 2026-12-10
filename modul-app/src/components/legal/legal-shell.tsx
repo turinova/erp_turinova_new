@@ -167,7 +167,6 @@ export function LegalShell({
               priority
             />
           </Link>
-          <p className="text-[12px] text-ink-muted">HÍRÖS-ABLAK Kft.</p>
         </div>
       </header>
 
@@ -201,9 +200,12 @@ export function LegalShell({
             info@turinova.hu
           </a>
           {' · '}
-          +36 30 999 2800
-          {' · '}
-          6000 Kecskemét, Mindszenti krt. 10.
+          <Link
+            href="/impresszum"
+            className="underline underline-offset-2 hover:text-ink"
+          >
+            Impresszum
+          </Link>
         </p>
       </div>
     </main>

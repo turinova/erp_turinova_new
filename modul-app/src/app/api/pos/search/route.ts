@@ -119,18 +119,25 @@ export async function GET(request: Request) {
 
   const tenantId = authResult.auth.tenantId
 
+  let canSheet = false
+  let canLinear = false
   if (
     includeMaterials ||
     kind === 'sheet_material' ||
     kind === 'linear_material'
   ) {
-    const { tenantHasLapszabaszat } = await import(
-      '@/lib/lapszabaszat/entitlement'
+    const { resolvePosMaterialAccess } = await import(
+      '@/lib/pos/material-access'
     )
-    includeMaterials = await tenantHasLapszabaszat(supabase, tenantId)
+    const access = await resolvePosMaterialAccess(supabase, tenantId)
+    canSheet = access.canSheet
+    canLinear = access.canLinear
+    includeMaterials = canSheet || canLinear
     if (
-      !includeMaterials &&
-      (kind === 'sheet_material' || kind === 'linear_material')
+      (kind === 'sheet_material' && !canSheet) ||
+      (kind === 'linear_material' && !canLinear) ||
+      (!includeMaterials &&
+        (kind === 'sheet_material' || kind === 'linear_material'))
     ) {
       const totalMs = Math.round(performance.now() - totalStart)
       return NextResponse.json(
@@ -167,13 +174,20 @@ export async function GET(request: Request) {
 
   const queryStart = performance.now()
   try {
-    const rows = await searchProductsForSale(
+    let rows = await searchProductsForSale(
       supabase,
       tenantId,
       q,
       warehouseId,
       { inStockOnly, stockFirst, limit, kind, includeMaterials }
     )
+    if (includeMaterials) {
+      rows = rows.filter((r) => {
+        if (r.kind === 'sheet_material') return canSheet
+        if (r.kind === 'linear_material') return canLinear
+        return true
+      })
+    }
     const queryMs = Math.round(performance.now() - queryStart)
     const totalMs = Math.round(performance.now() - totalStart)
     return NextResponse.json(

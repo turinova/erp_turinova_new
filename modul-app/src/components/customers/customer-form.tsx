@@ -31,6 +31,12 @@ type CustomerFormProps = {
   mode: 'create' | 'edit'
   initial?: CustomerDetail | null
   canWrite: boolean
+  /** SMS értesítés switch — csak ha van `/beallitasok/sms` (quote_ready_sms). */
+  showSmsNotification?: boolean
+  /** Értékelés-kérő SMS — csak ha van `/beallitasok/google-ertekelesek`. */
+  showReviewSms?: boolean
+  /** Adószám → Számlázz autofill — csak ha van `/beallitasok/szamlazas`. */
+  enableTaxpayerLookup?: boolean
 }
 
 function billingFromInitial(
@@ -49,7 +55,14 @@ function billingFromInitial(
   }
 }
 
-export function CustomerForm({ mode, initial, canWrite }: CustomerFormProps) {
+export function CustomerForm({
+  mode,
+  initial,
+  canWrite,
+  showSmsNotification = false,
+  showReviewSms = false,
+  enableTaxpayerLookup = false
+}: CustomerFormProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
 
@@ -58,15 +71,17 @@ export function CustomerForm({ mode, initial, canWrite }: CustomerFormProps) {
   const [mobile, setMobile] = useState(
     () => formatPhoneNumber(initial?.mobile ?? '')
   )
-  const [smsNotification, setSmsNotification] = useState(
-    mode === 'edit'
-      ? Boolean(initial?.sms_notification)
-      : true
-  )
-  const consentAvailable = mode === 'create' || initial?.review_sms_consent != null
-  const [reviewSmsConsent, setReviewSmsConsent] = useState(
-    mode === 'edit' ? Boolean(initial?.review_sms_consent) : true
-  )
+  const [smsNotification, setSmsNotification] = useState(() => {
+    if (!showSmsNotification) return false
+    return mode === 'edit' ? Boolean(initial?.sms_notification) : true
+  })
+  const consentAvailable =
+    showReviewSms &&
+    (mode === 'create' || initial?.review_sms_consent != null)
+  const [reviewSmsConsent, setReviewSmsConsent] = useState(() => {
+    if (!showReviewSms) return false
+    return mode === 'edit' ? Boolean(initial?.review_sms_consent) : true
+  })
   const [isFavorite, setIsFavorite] = useState(
     Boolean(initial?.is_favorite)
   )
@@ -85,8 +100,16 @@ export function CustomerForm({ mode, initial, canWrite }: CustomerFormProps) {
         name,
         email,
         mobile,
-        smsNotification,
-        reviewSmsConsent: consentAvailable ? reviewSmsConsent : undefined,
+        smsNotification: showSmsNotification
+          ? smsNotification
+          : Boolean(initial?.sms_notification),
+        reviewSmsConsent: showReviewSms
+          ? consentAvailable
+            ? reviewSmsConsent
+            : undefined
+          : mode === 'create'
+            ? false
+            : undefined,
         isFavorite,
         billingName: billing.billingName,
         billingCountry: billing.billingCountry,
@@ -194,15 +217,17 @@ export function CustomerForm({ mode, initial, canWrite }: CustomerFormProps) {
           </FormField>
 
           <div className="sm:col-span-2 space-y-3">
-            <Switch
-              id="customer-sms"
-              checked={smsNotification}
-              disabled={!canWrite}
-              onCheckedChange={setSmsNotification}
-              label="SMS értesítés"
-              description="Készre állításkor SMS küldhető, ha a cégnek van SMS add-onja."
-            />
-            {consentAvailable ? (
+            {showSmsNotification ? (
+              <Switch
+                id="customer-sms"
+                checked={smsNotification}
+                disabled={!canWrite}
+                onCheckedChange={setSmsNotification}
+                label="SMS értesítés"
+                description="Készre állításkor SMS küldhető, ha a cégnek van SMS add-onja."
+              />
+            ) : null}
+            {showReviewSms && consentAvailable ? (
               <Switch
                 id="customer-review-sms"
                 checked={reviewSmsConsent}
@@ -225,7 +250,11 @@ export function CustomerForm({ mode, initial, canWrite }: CustomerFormProps) {
 
         <FormSection
           title="Számlázás"
-          description="Adószám kitöltése után automatikus cégadat (Számlázz / NAV)."
+          description={
+            enableTaxpayerLookup
+              ? 'Adószám kitöltése után automatikus cégadat (Számlázz / NAV).'
+              : 'Számlázási adatok az ügyféltörzsben.'
+          }
           columns={1}
         >
           <DocumentBillingFields
@@ -233,8 +262,12 @@ export function CustomerForm({ mode, initial, canWrite }: CustomerFormProps) {
             onChange={setBilling}
             disabled={!canWrite || pending}
             idPrefix="customer-bill"
-            enableTaxpayerLookup={canWrite}
-            hint="Az ügyféltörzsben tárolódik. Adószám → automatikus név és cím."
+            enableTaxpayerLookup={canWrite && enableTaxpayerLookup}
+            hint={
+              enableTaxpayerLookup
+                ? 'Az ügyféltörzsben tárolódik. Adószám → automatikus név és cím.'
+                : 'Az ügyféltörzsben tárolódik.'
+            }
           />
           {fieldErrors.billingName ||
           fieldErrors.billingTaxNumber ||

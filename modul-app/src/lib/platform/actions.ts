@@ -145,7 +145,12 @@ export async function createPlatformTenant(input: {
     const { assignDefaultPlanAndMaterialize } = await import(
       '@/lib/platform/entitlement-actions'
     )
-    await assignDefaultPlanAndMaterialize(admin, tenantId, ctx.user.id)
+    await assignDefaultPlanAndMaterialize(
+      admin,
+      tenantId,
+      ctx.user.id,
+      'ingyenes'
+    )
   } catch (e) {
     console.error('createPlatformTenant entitlements', e)
   }

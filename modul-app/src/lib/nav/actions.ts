@@ -27,6 +27,7 @@ function revalidateNavPaths() {
   revalidatePath('/beallitasok/nav')
   revalidatePath('/penzugy/forgalom')
   revalidatePath('/penzugy/bejovo')
+  revalidatePath('/penzugy/kintlevoseg')
   revalidatePath('/penzugy')
 }
 

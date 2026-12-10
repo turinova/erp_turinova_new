@@ -5,7 +5,6 @@ import {
   CalendarDays,
   ChevronDown,
   CreditCard,
-  Factory,
   Home,
   PanelLeftClose,
   Scale,
@@ -18,8 +17,6 @@ import {
   Wallet,
   Warehouse,
   Banknote,
-  ScanBarcode,
-  ScanSearch,
   ClipboardList,
   Receipt,
   CircleDollarSign,
@@ -51,7 +48,7 @@ type NavSection = {
   items: NavItem[]
 }
 
-/** Sorrend / címkék ≈ `navigation.ts` mainNavSections (marketing demo; Webshop szekció nélkül). */
+/** Bolt-first marketing demo — nincs Opti / Scanner / Lapszab (azok a vertical landingen). */
 const MOCK_NAV: NavSection[] = [
   {
     label: null,
@@ -63,8 +60,6 @@ const MOCK_NAV: NavSection[] = [
     label: 'Pult',
     items: [
       { kind: 'link', label: 'Kereső', icon: Search, accent: 'cyan' },
-      { kind: 'link', label: 'Opti', icon: ScanSearch, accent: 'violet' },
-      { kind: 'link', label: 'Scanner', icon: ScanBarcode, accent: 'amber' },
       { kind: 'link', label: 'POS', icon: Banknote, accent: 'emerald' },
       { kind: 'link', label: 'Belépők', icon: UsersRound, accent: 'rose' }
     ]
@@ -90,12 +85,6 @@ const MOCK_NAV: NavSection[] = [
         icon: ShoppingCart,
         accent: 'teal'
       }
-    ]
-  },
-  {
-    label: 'Gyártás',
-    items: [
-      { kind: 'group', label: 'Lapszabászat', icon: Factory, accent: 'emerald' }
     ]
   },
   {

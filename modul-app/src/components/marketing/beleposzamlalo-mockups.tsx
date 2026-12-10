@@ -365,7 +365,7 @@ export function SeasonChart({ className }: { className?: string }) {
 
 export function WeatherImpactMockup({ className }: { className?: string }) {
   return (
-    <AppFrame path="optinova.hu / belépők / időjárás" className={className}>
+    <AppFrame path="turinova.hu / belépők / időjárás" className={className}>
       <CardTitle
         title="Látogatottság időjárás szerint"
         sub={`${DEMO_MONTH.label} · csak a nyitvatartási időben`}

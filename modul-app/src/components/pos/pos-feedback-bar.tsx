@@ -41,7 +41,7 @@ export type PosFlash = PosFlashError | PosFlashSale
 type Props = {
   flash: PosFlash
   onDismiss: () => void
-  onOpenSale: (saleId: string) => void
+  onOpenSale?: (saleId: string) => void
   invoiceRetryPending?: boolean
   onRetryInvoice?: () => void
 }
@@ -188,14 +188,16 @@ export function PosFeedbackBar({
               PDF
             </a>
           ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => onOpenSale(flash.saleId)}
-          >
-            Megnyitás
-          </Button>
+          {onOpenSale ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => onOpenSale(flash.saleId)}
+            >
+              Megnyitás
+            </Button>
+          ) : null}
           <button
             type="button"
             className="shrink-0 rounded p-0.5 hover:bg-black/5"

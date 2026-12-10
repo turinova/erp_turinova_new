@@ -19,10 +19,15 @@ import type { FootcounterHomeSlim } from '@/lib/footcounter/types'
 import { JELENLET_PAGE_KEYS } from '@/lib/jelenlet/types'
 import { LAPSZABASZAT_PAGE_KEYS } from '@/lib/lapszabaszat/types'
 
+/** Home „Tegnapi bolt” — NAV/OPG forgalom; Ingyenesben nincs. */
+export const HOME_BOLT_YESTERDAY_PAGE = '/penzugy/forgalom' as const
+
 export type HomeFeatureFlags = {
   hasFootcounter: boolean
   hasLapszabaszat: boolean
   hasJelenlet: boolean
+  /** `/penzugy/forgalom` — különben ne mutassuk az üres „Tegnapi bolt” blokkot. */
+  hasBoltYesterday: boolean
   hasPartnerOrders: boolean
 }
 
@@ -43,12 +48,14 @@ export function homeFlagsFromSessionPages(pages: Iterable<string>): HomeFeatureF
   const hasJelenlet = JELENLET_PAGE_KEYS.some((p) => set.has(p))
   const hasFootcounter = set.has(FOOTCOUNTER_PAGE)
   const hasLapszabaszat = LAPSZABASZAT_PAGE_KEYS.some((p) => set.has(p))
+  const hasBoltYesterday = set.has(HOME_BOLT_YESTERDAY_PAGE)
   // Partner feature ritkán page_key — üres inbox query olcsó, ne hagyjuk ki.
   const hasPartnerOrders = true
   return {
     hasFootcounter,
     hasLapszabaszat,
     hasJelenlet,
+    hasBoltYesterday,
     hasPartnerOrders
   }
 }
@@ -68,7 +75,8 @@ export async function loadHomePagePayload(
     await Promise.all([
       getHomeKpiBundle(supabase, tenantId, {
         includeJelenlet: flags.hasJelenlet,
-        includeLapszabaszat: flags.hasLapszabaszat
+        includeLapszabaszat: flags.hasLapszabaszat,
+        includeBoltYesterday: flags.hasBoltYesterday
       }),
       wantCharts
         ? getHomePageData(supabase, tenantId, 0).catch((err) => {

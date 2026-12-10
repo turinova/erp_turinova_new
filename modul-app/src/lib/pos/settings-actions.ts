@@ -14,6 +14,7 @@ import {
   type TenantPosSettings,
   type TeyaEnv
 } from '@/lib/pos/settings-types'
+import { resolvePosTeyaConfigureGate } from '@/lib/pos/teya-gate'
 import {
   cancelTeyaPaymentRequest,
   createTeyaPaymentRequest,
@@ -57,7 +58,12 @@ function credsFromSettings(s: {
 }
 
 export async function loadPosSettingsAction(): Promise<
-  | { ok: true; settings: TenantPosSettings; canWrite: boolean }
+  | {
+      ok: true
+      settings: TenantPosSettings
+      canWrite: boolean
+      canConfigureTeya: boolean
+    }
   | { ok: false; message: string }
 > {
   const user = await getSessionUser()
@@ -69,10 +75,16 @@ export async function loadPosSettingsAction(): Promise<
 
   try {
     const settings = await getOrCreatePosSettings(supabase, user.tenantId)
+    const gate = await resolvePosTeyaConfigureGate(
+      supabase,
+      user.tenantId,
+      settings.card_provider
+    )
     return {
       ok: true,
       settings,
-      canWrite: Boolean(user.role && user.role !== 'viewer')
+      canWrite: Boolean(user.role && user.role !== 'viewer'),
+      canConfigureTeya: gate.canConfigure
     }
   } catch (err) {
     return {
@@ -132,6 +144,24 @@ export async function savePosSettingsAction(input: {
     ctx.user.tenantId!
   )
 
+  const gate = await resolvePosTeyaConfigureGate(
+    ctx.supabase,
+    ctx.user.tenantId!,
+    existing.card_provider
+  )
+
+  let cardProvider = input.cardProvider
+  if (!gate.canConfigure && cardProvider === 'teya') {
+    return {
+      ok: false,
+      message:
+        'A Teya automatikus indítás ehhez a csomaghoz nem elérhető. Válassz kézi terminált, vagy jelezd a supportnak.'
+    }
+  }
+  if (!gate.canConfigure && cardProvider !== 'manual' && cardProvider !== 'none') {
+    cardProvider = 'manual'
+  }
+
   const secret =
     input.teyaClientSecret.trim() || existing.teya_client_secret?.trim() || null
 
@@ -167,7 +197,7 @@ export async function savePosSettingsAction(input: {
     Math.max(0, Math.round(Number(input.maxDiscountPercent) || 0))
   )
 
-  if (input.cardProvider === 'teya') {
+  if (cardProvider === 'teya') {
     if (!input.teyaStoreId.trim()) {
       return { ok: false, message: 'A Teya üzlet azonosító kötelező.' }
     }
@@ -186,7 +216,7 @@ export async function savePosSettingsAction(input: {
   }
 
   const payload = {
-    card_provider: input.cardProvider,
+    card_provider: cardProvider,
     teya_env: input.teyaEnv,
     teya_store_id: input.teyaStoreId.trim() || null,
     teya_terminal_id: input.teyaTerminalId.trim() || null,
@@ -321,6 +351,18 @@ export async function testPosTeyaConnectionAction(): Promise<PosSettingsActionRe
   if (!supabase) return { ok: false, message: 'Nincs adatbázis kapcsolat.' }
 
   const settings = await getOrCreatePosSettings(supabase, user.tenantId)
+  const gate = await resolvePosTeyaConfigureGate(
+    supabase,
+    user.tenantId,
+    settings.card_provider
+  )
+  if (!gate.canConfigure) {
+    return {
+      ok: false,
+      message:
+        'A Teya automatikus indítás ehhez a csomaghoz nem elérhető.'
+    }
+  }
   const creds = credsFromSettings(settings)
   if (!creds) {
     return {

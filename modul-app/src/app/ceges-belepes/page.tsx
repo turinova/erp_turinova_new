@@ -24,7 +24,7 @@ export default async function TenantLoginPage({
     <AuthMosaicShell
       variant="staff"
       title="Céges belépés"
-      description="Tenant felület · app.optinova.hu. Csak céges (staff) fiók."
+      description="Turinova céges felület. Csak staff (tenant) fiók."
       homeHref="/"
     >
       <SessionKickBanner reason={params.reason} />

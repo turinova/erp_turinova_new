@@ -164,6 +164,8 @@ type Props = {
   invoices?: InvoiceListItem[]
   hasAgentKey?: boolean
   customerSeed?: OptiCustomerOption[]
+  canInvoice?: boolean
+  showStockUi?: boolean
 }
 
 export function SaleDetailClient({
@@ -172,7 +174,9 @@ export function SaleDetailClient({
   canWrite,
   invoices = [],
   hasAgentKey = false,
-  customerSeed = []
+  customerSeed = [],
+  canInvoice = true,
+  showStockUi = true
 }: Props) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -231,6 +235,7 @@ export function SaleDetailClient({
   const isUnpaidLike =
     detail.payment_status === 'unpaid' || detail.payment_status === 'partial'
   const needsProformaCta =
+    canInvoice &&
     canWrite &&
     detail.status !== 'cancelled' &&
     !detail.archived_at &&
@@ -256,6 +261,7 @@ export function SaleDetailClient({
     [detail, invoices]
   )
   const canIssueInvoiceDoc =
+    canInvoice &&
     canWrite &&
     detail.status !== 'cancelled' &&
     !detail.archived_at &&
@@ -267,11 +273,12 @@ export function SaleDetailClient({
   type NextStep = 'fulfill' | 'proforma' | 'pay' | 'final' | null
   const nextStep: NextStep = needsProformaCta
     ? 'proforma'
-    : hasProforma && canRecordPayment
+    : canRecordPayment && (hasProforma || !canInvoice)
       ? 'pay'
       : canFulfill
         ? 'fulfill'
-        : detail.payment_status === 'paid' &&
+        : canInvoice &&
+            detail.payment_status === 'paid' &&
             !isConfirmed &&
             !hasFinalInvoice &&
             invoiceKind.options.some((o) => o.value === 'normal')
@@ -290,6 +297,7 @@ export function SaleDetailClient({
   }
 
   const canReturn =
+    showStockUi &&
     canWrite &&
     !detail.archived_at &&
     canStartSaleReturn(detail.status as SaleStatus) &&
@@ -338,7 +346,12 @@ export function SaleDetailClient({
       return
     }
     const issue = searchParams.get('issue')
-    if (issue && canWrite && detail.status !== 'cancelled') {
+    if (
+      canInvoice &&
+      issue &&
+      canWrite &&
+      detail.status !== 'cancelled'
+    ) {
       // Végszámla csak ha már teljesítve
       if (issue === 'normal' && isConfirmed) {
         setFulfillOpen(true)
@@ -366,6 +379,7 @@ export function SaleDetailClient({
     canReturn,
     canFulfill,
     canWrite,
+    canInvoice,
     detail.id,
     detail.status,
     detail.payment_status,
@@ -557,11 +571,15 @@ export function SaleDetailClient({
       {nextStep === 'pay' ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-subtle px-3 py-2.5">
           <p className="text-body text-ink-secondary">
-            Van díjbekérő — ha megérkezett az utalás, rögzítsd a fizetést
-            {isConfirmed
-              ? ', majd add át az árut'
-              : ', majd állíts ki végszámlát'}
-            . Előlegszámla a Bizonylatoknál.
+            {canInvoice && hasProforma
+              ? `Van díjbekérő — ha megérkezett az utalás, rögzítsd a fizetést${
+                  isConfirmed
+                    ? ', majd add át az árut'
+                    : ', majd állíts ki végszámlát'
+                }. Előlegszámla a Bizonylatoknál.`
+              : isConfirmed
+                ? 'Fizetetlen eladás — rögzítsd a fizetést, majd add át az árut.'
+                : 'Fizetetlen eladás — rögzítsd a fizetést.'}
           </p>
           <Button
             type="button"
@@ -577,8 +595,9 @@ export function SaleDetailClient({
       {nextStep === 'fulfill' ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/35 bg-warning-soft px-3 py-2.5">
           <p className="text-body text-warning-ink">
-            Fizetés megérkezett — add át az árut. A készlet ekkor csökken
-            {hasProforma ? ', utána jön a végszámla' : ''}.
+            Fizetés megérkezett — add át az árut
+            {showStockUi ? '. A készlet ekkor csökken' : ''}
+            {canInvoice && hasProforma ? ', utána jön a végszámla' : ''}.
           </p>
           <Button type="button" size="sm" onClick={() => setFulfillOpen(true)}>
             Áru átadása
@@ -929,7 +948,7 @@ export function SaleDetailClient({
                 <span className="mt-0.5 block">Befizetések →</span>
               )}
             </a>
-            {canWrite && detail.status !== 'cancelled' ? (
+            {canInvoice && canWrite && detail.status !== 'cancelled' ? (
               <a
                 href="#bizonylatok"
                 className="block rounded-md border border-border px-2.5 py-2 text-hint text-ink-secondary underline-offset-2 hover:bg-subtle hover:text-ink hover:underline"
@@ -951,34 +970,38 @@ export function SaleDetailClient({
         onVoidPayment={setVoidPayment}
       />
 
-      <SourceInvoicesSection
-        invoices={invoices}
-        canWrite={canWrite}
-        hasAgentKey={hasAgentKey}
-        listHref="/szamlak"
-        listLinkLabel="Összes számla"
-        hint="Díjbekérő, előleg, számla — ezen az eladáson"
-        showEmptyCta={canIssueInvoiceDoc}
-        showHeaderCta={canIssueInvoiceDoc}
-        emptyCtaLabel={invoiceCtaLabel}
-        onEmptyCta={() => openInvoiceFlow(invoiceKind.defaultKind)}
-      />
+      {canInvoice ? (
+        <SourceInvoicesSection
+          invoices={invoices}
+          canWrite={canWrite}
+          hasAgentKey={hasAgentKey}
+          listHref="/szamlak"
+          listLinkLabel="Összes számla"
+          hint="Díjbekérő, előleg, számla — ezen az eladáson"
+          showEmptyCta={canIssueInvoiceDoc}
+          showHeaderCta={canIssueInvoiceDoc}
+          emptyCtaLabel={invoiceCtaLabel}
+          onEmptyCta={() => openInvoiceFlow(invoiceKind.defaultKind)}
+        />
+      ) : null}
 
-      <p className="text-hint text-ink-secondary">
-        <Link
-          href="/keszlet/mozgasok?sourceType=sale"
-          className="underline-offset-2 hover:underline"
-        >
-          Kapcsolódó készletmozgások
-        </Link>
-        {' · '}
-        <Link
-          href="/keszlet/mozgasok?sourceType=sale_return"
-          className="underline-offset-2 hover:underline"
-        >
-          Visszáru mozgások
-        </Link>
-      </p>
+      {showStockUi ? (
+        <p className="text-hint text-ink-secondary">
+          <Link
+            href="/keszlet/mozgasok?sourceType=sale"
+            className="underline-offset-2 hover:underline"
+          >
+            Kapcsolódó készletmozgások
+          </Link>
+          {' · '}
+          <Link
+            href="/keszlet/mozgasok?sourceType=sale_return"
+            className="underline-offset-2 hover:underline"
+          >
+            Visszáru mozgások
+          </Link>
+        </p>
+      ) : null}
 
       {canReturn ? (
         <SaleReturnDialog
@@ -1011,7 +1034,7 @@ export function SaleDetailClient({
         />
       ) : null}
 
-      {canWrite ? (
+      {canInvoice && canWrite ? (
         <InvoiceIssueDialog
           open={invoiceOpen}
           onOpenChange={(open) => {
@@ -1071,7 +1094,9 @@ export function SaleDetailClient({
           }
         }}
         title="Áru átadása"
-        description={`${detail.sale_number} — a készlet most csökken. Ez után az eladás „Teljesítve” lesz.`}
+        description={`${detail.sale_number} —${
+          showStockUi ? ' a készlet most csökken. ' : ' '
+        }Ez után az eladás „Teljesítve” lesz.`}
         confirmLabel="Áru átadása"
         cancelLabel="Mégse"
         variant="primary"
@@ -1083,11 +1108,14 @@ export function SaleDetailClient({
               toast.error(result.message)
               return
             }
-            toast.success('Áru átadva — készlet csökkent.')
+            toast.success(
+              showStockUi ? 'Áru átadva — készlet csökkent.' : 'Áru átadva.'
+            )
             setFulfillOpen(false)
             const wantInvoice =
-              openInvoiceAfterFulfill ||
-              (hasProforma && detail.payment_status === 'paid')
+              canInvoice &&
+              (openInvoiceAfterFulfill ||
+                (hasProforma && detail.payment_status === 'paid'))
             setOpenInvoiceAfterFulfill(false)
             if (wantInvoice) {
               router.push(`/ertekesitesek/${detail.id}?issue=normal`)
