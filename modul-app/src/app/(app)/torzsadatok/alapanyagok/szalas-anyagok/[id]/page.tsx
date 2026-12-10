@@ -3,7 +3,6 @@ import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 
 import { LinearMaterialForm } from '@/components/linear-materials/linear-material-form'
-import { listMapsForMaterial } from '@/lib/ar-figyelo/material-maps'
 import { getSessionUser } from '@/lib/auth/session'
 import { tenantHasBeszerzes } from '@/lib/beszerzes/entitlement'
 import {
@@ -13,7 +12,6 @@ import {
 } from '@/lib/linear-materials/queries'
 import { namedEntityTabTitle } from '@/lib/seo/tab-titles'
 import { getLinearProcurementStock } from '@/lib/stock/material-panel'
-import { listActiveSuppliersForSelect } from '@/lib/suppliers/queries'
 import { createClient } from '@/lib/supabase/server'
 
 type Params = Promise<{ id: string }>
@@ -52,22 +50,11 @@ export default async function EditSzalasAnyagPage({
   const supabase = await createClient()
   if (!supabase) notFound()
 
-  const [
-    row,
-    manufacturers,
-    taxRates,
-    hasBeszerzes,
-    supplierMaps,
-    supplierOptions
-  ] = await Promise.all([
+  const [row, manufacturers, taxRates, hasBeszerzes] = await Promise.all([
     getLinearMaterial(supabase, user.tenantId, id),
     listManufacturerOptions(supabase, user.tenantId),
     listTaxRateOptions(supabase, user.tenantId),
-    tenantHasBeszerzes(supabase, user.tenantId),
-    listMapsForMaterial(supabase, user.tenantId, 'linear', id).catch(
-      () => []
-    ),
-    listActiveSuppliersForSelect(supabase, user.tenantId).catch(() => [])
+    tenantHasBeszerzes(supabase, user.tenantId)
   ])
 
   if (!row) notFound()
@@ -95,11 +82,6 @@ export default async function EditSzalasAnyagPage({
         taxRates={taxRates}
         canWrite={canWrite}
         procurementStock={procurementStock}
-        supplierMaps={supplierMaps}
-        supplierOptions={supplierOptions.map((s) => ({
-          id: s.id,
-          name: s.name
-        }))}
       />
     </Suspense>
   )

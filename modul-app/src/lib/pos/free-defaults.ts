@@ -93,7 +93,11 @@ export async function seedFreePosQuickItems(
   const { error: insErr } = await admin.from('pos_quick_items').insert(rows)
   if (insErr) {
     if (insErr.message.includes('pos_label')) {
-      const legacy = rows.map(({ pos_label: _p, ...rest }) => rest)
+      const legacy = rows.map((row) => ({
+        tenant_id: row.tenant_id,
+        accessory_id: row.accessory_id,
+        sort_order: row.sort_order
+      }))
       const { error: legacyErr } = await admin
         .from('pos_quick_items')
         .insert(legacy)
