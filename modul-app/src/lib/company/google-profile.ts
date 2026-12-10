@@ -154,3 +154,25 @@ export function isLinkPreviewAgent(userAgent: string | null | undefined): boolea
 export function googleReviewShortPath(code: string): string {
   return `/g/${encodeURIComponent(code)}`
 }
+
+const CUSTOMER_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** SMS köszönő link `c` paramétere: csak UUID, kisbetűsen. */
+export function parseGoogleReviewCustomerParam(
+  raw: string | null | undefined
+): string | null {
+  const v = (raw ?? '').trim()
+  if (!CUSTOMER_UUID_RE.test(v)) return null
+  return v.toLowerCase()
+}
+
+/** Köszönő SMS rövid link: forrás sms, vevő a `c` paraméterben. */
+export function googleReviewThankSmsUrl(
+  origin: string,
+  code: string,
+  customerId: string
+): string {
+  const base = origin.replace(/\/+$/, '')
+  return `${base}${googleReviewShortPath(code)}?s=sms&c=${customerId}`
+}

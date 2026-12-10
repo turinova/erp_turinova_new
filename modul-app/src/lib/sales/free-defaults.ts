@@ -28,8 +28,7 @@ function vatSplit(gross: number) {
   return {
     totalNet,
     totalVat: totalGross - totalNet,
-    totalGross,
-    unitNet: Math.round(totalGross / 1.27)
+    totalGross
   }
 }
 
@@ -106,8 +105,8 @@ async function insertPaidSale(
     return {
       ...l,
       sort: i,
-      unitNet: Math.round(l.acc.price_gross / 1.27),
-      ...split
+      ...split,
+      unitNet: Math.round(l.acc.price_gross / 1.27)
     }
   })
   const totalGross = prepared.reduce((s, l) => s + l.totalGross, 0)
@@ -197,8 +196,8 @@ async function insertQuote(
     return {
       ...l,
       sort: i,
-      unitNet: Math.round(l.acc.price_gross / 1.27),
-      ...split
+      ...split,
+      unitNet: Math.round(l.acc.price_gross / 1.27)
     }
   })
   const totalGross = prepared.reduce((s, l) => s + l.totalGross, 0)
