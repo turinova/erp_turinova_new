@@ -170,7 +170,8 @@ export function formatMaterialQty(
 ): string {
   const multi = line.wasteMulti || 1
   const displaySqm = multi > 0 ? line.chargedSqm / multi : line.chargedSqm
-  if (format === 'm2_only') return `${displaySqm.toFixed(2)} m²`
+  // ASCII "m2" — hőnyomtató ROM gyakran nincs ² glif (CP852 0xFD), elromlik.
+  if (format === 'm2_only') return `${displaySqm.toFixed(2)} m2`
   if (format === 'boards_only') return `${line.boardsCharged} db`
-  return `${displaySqm.toFixed(2)} m² / ${line.boardsCharged} db`
+  return `${displaySqm.toFixed(2)} m2 / ${line.boardsCharged} db`
 }

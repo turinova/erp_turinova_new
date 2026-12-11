@@ -121,7 +121,8 @@ const CP852: Record<string, number> = {
   '—': 0x2d,
   '–': 0x2d,
   '…': 0x2e,
-  '²': 0xfd
+  // Xprinter PC852 ROM: ² (0xFD) gyakran üres/hibás → sima "2"
+  '²': 0x32
 }
 
 function encodeCp852(input: string): Uint8Array {
