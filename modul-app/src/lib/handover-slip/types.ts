@@ -4,12 +4,16 @@ export type HandoverSlipCopies = 0 | 1 | 2
 export type HandoverSlipSingleKind = 'customer' | 'original'
 export type HandoverSlipQtyFormat = 'm2_db' | 'm2_only' | 'boards_only'
 export type HandoverSlipCopyType = 'original' | 'customer'
+/** ESC/POS ESC t n: pc852→18, pc850→2 (Epson + Xprinter ugyanaz a tábla). */
+export type HandoverSlipEscposCodePage = 'pc852' | 'pc850'
 
 export type HandoverSlipSettings = {
   enabled: boolean
   copies: HandoverSlipCopies
   singleCopyKind: HandoverSlipSingleKind
   paperWidthMm: 58 | 80
+  /** Hőnyomtató karaktertábla — default PC852 (n=18). */
+  escposCodePage: HandoverSlipEscposCodePage
   autoOnHandover: boolean
   askBeforePrint: boolean
   showCompanyLogo: boolean
@@ -40,6 +44,7 @@ export const DEFAULT_HANDOVER_SLIP_SETTINGS: HandoverSlipSettings = {
   copies: 2,
   singleCopyKind: 'customer',
   paperWidthMm: 80,
+  escposCodePage: 'pc852',
   autoOnHandover: true,
   askBeforePrint: false,
   showCompanyLogo: true,

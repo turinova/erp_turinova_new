@@ -1,7 +1,7 @@
 # 43 — Átvételi blokk (hőnyomtató, Opti)
 
 **Route:** `/beallitasok/atveteli-blokk`  
-**Migráció:** `20260565_handover_slip_settings.sql`  
+**Migráció:** `20260565_handover_slip_settings.sql`, `20260600_handover_slip_escpos_code_page.sql`  
 **Kapcsolat:** [23](23-lapszabaszat-addon.md), [37](37-lapszabaszat-quote-workflow.md)
 
 ---
@@ -27,7 +27,7 @@
 
 Tábla: `tenant_handover_slip_settings` (1 sor / tenant).
 
-Fő mezők: `enabled`, `copies` (0|1|2), `single_copy_kind` (`customer` default ha 1), `auto_on_handover`, fejléc/tételek/jogi kapcsolók (`show_edge`, `show_services`, …), `legal_text`, `gate_line_text`, `customer_copy_label`.
+Fő mezők: `enabled`, `copies` (0|1|2), `single_copy_kind` (`customer` default ha 1), `auto_on_handover`, `escpos_code_page` (`pc852`|`pc850`), fejléc/tételek/jogi kapcsolók (`show_edge`, `show_services`, …), `legal_text`, `gate_line_text`, `customer_copy_label`.
 
 UI: bal kapcsolók, jobb **80 mm preview** (Üzleti / Vevői tab), primary **Mentés**, secondary **Teszt blokk nyomtatása**.
 
@@ -42,6 +42,8 @@ UI: bal kapcsolók, jobb **80 mm preview** (Üzleti / Vevői tab), primary **Men
 | Browser fallback | `lib/handover-slip/browser-print.ts` |
 | Orchestrator | `lib/handover-slip/print.ts` |
 | Payload | `prepareHandoverSlipPrint(quoteId)` |
+
+**Kódlap (ékezetek):** a szöveg CP852 bájtokkal megy. `ESC t n` — Epson TM és Xprinter ugyanaz: **n=18 = PC852**, **n=2 = PC850**. Default `escpos_code_page=pc852` (n=18). A korábbi n=2 + CP852 párosítás kínai/hibás glifeket adott Xprinteren (és Epsonon is rossz tábla volt). Fallback: `pc850` → n=2.
 
 **Wire:** `HandoverDialog`, `ScannerHandoverDialog` — USB request a gomb clickjén (user gesture), majd átadás, majd print.
 

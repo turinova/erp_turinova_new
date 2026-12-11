@@ -64,6 +64,10 @@ export async function saveHandoverSlipSettingsAction(
     return { ok: false, message: 'A jogi szöveg nem lehet üres.' }
   }
 
+  if (input.escposCodePage !== 'pc852' && input.escposCodePage !== 'pc850') {
+    return { ok: false, message: 'Érvénytelen nyomtató kódlap.' }
+  }
+
   const { error } = await ctx.supabase
     .from('tenant_handover_slip_settings')
     .upsert(settingsToDbRow(tenantId, input), { onConflict: 'tenant_id' })

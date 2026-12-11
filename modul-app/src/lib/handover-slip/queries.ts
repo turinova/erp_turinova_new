@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   DEFAULT_HANDOVER_SLIP_SETTINGS,
   type HandoverSlipCopies,
+  type HandoverSlipEscposCodePage,
   type HandoverSlipQtyFormat,
   type HandoverSlipSettings,
   type HandoverSlipSingleKind
@@ -13,6 +14,7 @@ type DbRow = {
   copies: number
   single_copy_kind: string
   paper_width_mm: number
+  escpos_code_page?: string | null
   auto_on_handover: boolean
   ask_before_print: boolean
   show_company_logo: boolean
@@ -52,12 +54,17 @@ function asQty(v: string): HandoverSlipQtyFormat {
   return 'm2_db'
 }
 
+function asEscposCodePage(v: string | null | undefined): HandoverSlipEscposCodePage {
+  return v === 'pc850' ? 'pc850' : 'pc852'
+}
+
 export function mapHandoverSlipSettings(row: DbRow): HandoverSlipSettings {
   return {
     enabled: Boolean(row.enabled),
     copies: asCopies(Number(row.copies)),
     singleCopyKind: asSingle(row.single_copy_kind),
     paperWidthMm: row.paper_width_mm === 58 ? 58 : 80,
+    escposCodePage: asEscposCodePage(row.escpos_code_page),
     autoOnHandover: Boolean(row.auto_on_handover),
     askBeforePrint: Boolean(row.ask_before_print),
     showCompanyLogo: Boolean(row.show_company_logo),
@@ -97,6 +104,7 @@ export function settingsToDbRow(
     copies: s.copies,
     single_copy_kind: s.singleCopyKind,
     paper_width_mm: s.paperWidthMm,
+    escpos_code_page: s.escposCodePage,
     auto_on_handover: s.autoOnHandover,
     ask_before_print: s.askBeforePrint,
     show_company_logo: s.showCompanyLogo,
@@ -125,7 +133,7 @@ export function settingsToDbRow(
 }
 
 const SELECT_COLS = `
-  enabled, copies, single_copy_kind, paper_width_mm,
+  enabled, copies, single_copy_kind, paper_width_mm, escpos_code_page,
   auto_on_handover, ask_before_print,
   show_company_logo, show_company_address, show_company_phone,
   show_company_email, show_tax_number,

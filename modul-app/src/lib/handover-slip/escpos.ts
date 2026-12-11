@@ -32,8 +32,14 @@ function size(w: 1 | 2, h: 1 | 2): string {
   return GS + '!' + String.fromCharCode(n)
 }
 
-function codePage852(): string {
-  return ESC + 't' + String.fromCharCode(2)
+/**
+ * ESC t n — karaktertábla index.
+ * Epson TM + Xprinter: n=18 → PC852 Latin 2, n=2 → PC850 Multilingual.
+ * A payload CP852 bájtokkal megy → default 18. Régi PC850 fallback: 2.
+ */
+function selectCodePage(page: HandoverSlipSettings['escposCodePage']): string {
+  const n = page === 'pc850' ? 2 : 18
+  return ESC + 't' + String.fromCharCode(n)
 }
 
 function text(s: string): string {
@@ -168,7 +174,7 @@ export function generateHandoverEscPos(
 ): Uint8Array {
   let c = ''
   c += init()
-  c += codePage852()
+  c += selectCodePage(settings.escposCodePage ?? 'pc852')
   c += align(1)
   c += thick()
   c += size(2, 2)

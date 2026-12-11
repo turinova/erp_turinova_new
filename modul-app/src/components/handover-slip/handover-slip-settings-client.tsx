@@ -191,6 +191,33 @@ export function HandoverSlipSettingsClient({
               disabled={disabled || !settings.enabled}
               onChange={(v) => patch({ autoOnHandover: v })}
             />
+            <FormField
+              label="Nyomtató kódlap (ékezetek)"
+              htmlFor="hs-codepage"
+              hint="Epson és Xprinter: PC852. Ha a régi Epson kínaiul ír, hagyd PC852-n; csak ha a PC850 kell, válts."
+            >
+              <MenuSelect
+                id="hs-codepage"
+                value={settings.escposCodePage}
+                disabled={disabled}
+                allowEmpty={false}
+                options={[
+                  {
+                    value: 'pc852',
+                    label: 'PC852 Latin 2 (ajánlott — Epson / Xprinter)'
+                  },
+                  {
+                    value: 'pc850',
+                    label: 'PC850 Multilingual (régi fallback)'
+                  }
+                ]}
+                onChange={(v) =>
+                  patch({
+                    escposCodePage: v as 'pc852' | 'pc850'
+                  })
+                }
+              />
+            </FormField>
           </FormSection>
 
           <FormSection title="Fejléc" columns={1}>
