@@ -126,7 +126,7 @@ export function ManualOrdersListClient({
         <Input
           value={qDraft}
           onChange={(e) => setQDraft(e.target.value)}
-          placeholder="Vevő, telefon, KR-szám… (Enter)"
+          placeholder="Vevő, telefon, KR-szám, termék, cikkszám… (Enter)"
           className="h-8 pl-8 pr-8"
           aria-label="Keresés a kézi rendelésekben"
         />

@@ -38,21 +38,43 @@ function numOrNull(v: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/**
+ * Rendelés ID-k: vevő / KR / telefon VAGY tétel név / SKU.
+ * Üres tömb = nincs találat.
+ */
 async function orderIdsMatching(
   supabase: SupabaseClient,
   tenantId: string,
   term: string
 ): Promise<string[]> {
-  const { data } = await supabase
-    .from('manual_orders')
-    .select('id')
-    .eq('tenant_id', tenantId)
-    .is('deleted_at', null)
-    .or(
-      `order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_mobile.ilike.%${term}%`
-    )
-    .limit(200)
-  return (data ?? []).map((r) => r.id as string)
+  const [ordersRes, itemsRes] = await Promise.all([
+    supabase
+      .from('manual_orders')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .is('deleted_at', null)
+      .or(
+        `order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_mobile.ilike.%${term}%`
+      )
+      .limit(200),
+    supabase
+      .from('manual_order_items')
+      .select('order_id')
+      .eq('tenant_id', tenantId)
+      .is('deleted_at', null)
+      .neq('status', 'torolve')
+      .or(`name.ilike.%${term}%,sku.ilike.%${term}%`)
+      .limit(300)
+  ])
+
+  const ids = new Set<string>()
+  for (const r of ordersRes.data ?? []) {
+    if (r.id) ids.add(r.id as string)
+  }
+  for (const r of itemsRes.data ?? []) {
+    if (r.order_id) ids.add(r.order_id as string)
+  }
+  return [...ids]
 }
 
 // ---------------------------------------------------------------------------
@@ -89,11 +111,6 @@ export async function listManualOrders(
     .is('deleted_at', null)
 
   if (status !== 'mind') query = query.eq('status', status)
-  if (term) {
-    query = query.or(
-      `order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_mobile.ilike.%${term}%`
-    )
-  }
 
   const countQuery = (s: MoItemStatus | 'mind') => {
     let q = supabase
@@ -104,8 +121,21 @@ export async function listManualOrders(
     if (s !== 'mind') q = q.eq('status', s)
     return q
   }
-
   const keys = [...MO_ITEM_STATUSES, 'mind'] as const
+
+  const matchedIds = term ? await orderIdsMatching(supabase, tenantId, term) : null
+  if (matchedIds && matchedIds.length === 0) {
+    const countRes = await Promise.all(keys.map((k) => countQuery(k)))
+    return {
+      rows: [],
+      total: 0,
+      counts: Object.fromEntries(
+        keys.map((k, i) => [k, countRes[i].count ?? 0])
+      ) as Record<MoItemStatus | 'mind', number>
+    }
+  }
+  if (matchedIds) query = query.in('id', matchedIds)
+
   const [res, ...countRes] = await Promise.all([
     query.order('created_at', { ascending: false }).range(from, from + MO_PAGE_SIZE - 1),
     ...keys.map((k) => countQuery(k))
@@ -703,6 +733,9 @@ export async function searchManualOrders(
   const term = cleanTerm(q)
   if (term.length < 2) return []
 
+  const matchedIds = await orderIdsMatching(supabase, tenantId, term)
+  if (matchedIds.length === 0) return []
+
   const { data, error } = await supabase
     .from('manual_orders')
     .select(
@@ -711,9 +744,7 @@ export async function searchManualOrders(
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
     .neq('status', 'torolve')
-    .or(
-      `order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_mobile.ilike.%${term}%`
-    )
+    .in('id', matchedIds)
     .order('created_at', { ascending: false })
     .limit(limit)
 

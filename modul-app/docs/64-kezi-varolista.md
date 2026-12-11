@@ -22,7 +22,7 @@ Következő lépés (fix szabály, `moNextAction`): Nyitott → Megrendelve → 
 
 | Útvonal | Layout |
 | --- | --- |
-| `/kezi-rendelesek` | Lista: státusz chipek számmal, keresés (URL), 25/oldal, „Új rendelés” jobbra fent. |
+| `/kezi-rendelesek` | Lista: státusz chipek számmal, keresés (URL: vevő / telefon / KR / **termék név / SKU**), 25/oldal, „Új rendelés” jobbra fent. |
 | `/kezi-rendelesek/uj` | 9+3: bal Vevő + Tételek (egy kereső: katalógus vagy szabad tétel), jobb sticky összesítő + előleg. Alsó sticky `FormActionBar`: Mégse · Mentés, már megrendeltem · **Mentés** (Ctrl/⌘+Enter). Beszállító minden tételen kötelező. |
 | `/kezi-rendelesek/[id]` | Lapszabászat quote minta: fejléc + stepper; bal 9: vevő/rendelés kártyák, tételtábla kijelöléssel; jobb 3 sticky: `DueAmountCard` (Átvételkor fizet), Műveletek (1 primary = következő lépés, a többi secondary, letiltva + látható ok), Info. Alul teljes szélességben: Előleg és befizetések (`#elolegek`), Értesítések, Napló. Mobilon `DueAmountBar`. |
 | `/kezi-varolista` | Nézet chipek (Megrendelni / Úton / Átvehető │ Átadva / Törölve / Mind), keresés + beszállító szűrő, beszállítónként csoport „Rendelési szöveg” + „Mind …” gombbal. Kijelöléskor alsó sticky sáv: műveletek `n/összes` érvényes darabszámmal. |
