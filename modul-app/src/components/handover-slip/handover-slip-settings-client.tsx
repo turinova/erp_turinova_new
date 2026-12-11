@@ -138,7 +138,7 @@ export function HandoverSlipSettingsClient({
         ) : null}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
         <div className="space-y-4">
           <FormSection title="Általános" columns={1}>
             <ToggleRow

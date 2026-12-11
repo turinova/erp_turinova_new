@@ -29,7 +29,7 @@ Tábla: `tenant_handover_slip_settings` (1 sor / tenant).
 
 Fő mezők: `enabled`, `copies` (0|1|2), `single_copy_kind` (`customer` default ha 1), `auto_on_handover`, `escpos_code_page` (`pc852`|`pc850`), fejléc/tételek/jogi kapcsolók (`show_edge`, `show_services`, …), `legal_text`, `gate_line_text`, `customer_copy_label`.
 
-UI: bal kapcsolók, jobb **80 mm preview** (Üzleti / Vevői tab), primary **Mentés**, secondary **Teszt blokk nyomtatása**.
+UI: bal kapcsolók, jobb **80 mm preview** (Üzleti / Vevői tab), primary **Mentés**, secondary **Teszt blokk nyomtatása**. Az előnézet az **ESC/POS layout mirrorja** (`escpos.ts` / WebUSB) — nem a browser fallback.
 
 ---
 
@@ -48,6 +48,8 @@ UI: bal kapcsolók, jobb **80 mm preview** (Üzleti / Vevői tab), primary **Men
 **Wire:** `HandoverDialog`, `ScannerHandoverDialog` — USB request a gomb clickjén (user gesture), majd átadás, majd print.
 
 Print hiba **nem** rollbackeli a `finished` státuszt.
+
+**Sűrűség:** aláírás `feed(1)`, barcode `GS h 64`, cut `GS V 65 n=1`, felesleges `feed` a fejléc/jogi/barcode körül elhagyva — kevesebb papír, korábbi vágás.
 
 **2 példány:** `original` (aláírás + kapu szöveg) + `customer` (vevői felirat).  
 **1 példány:** default **vevői**.

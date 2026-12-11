@@ -70,8 +70,9 @@ function thick(): string {
   return '='.repeat(PAPER_WIDTH) + LF
 }
 
+/** Partial cut; n = feed units before cut (kis n = kevesebb papír). */
 function cut(): string {
-  return GS + 'V' + String.fromCharCode(65) + String.fromCharCode(3)
+  return GS + 'V' + String.fromCharCode(65) + String.fromCharCode(1)
 }
 
 function row(left: string, right: string): string {
@@ -205,7 +206,6 @@ export function generateHandoverEscPos(
     c += size(1, 1)
   }
   c += thick()
-  c += feed(1)
 
   if (settings.showCompanyLogo === false) {
     /* logo ESC/POS: skip in MVP */
@@ -241,7 +241,6 @@ export function generateHandoverEscPos(
     c += text(`Adószám: ${data.company.taxNumber}`)
   }
 
-  c += feed(1)
   c += align(0)
   c += dashed()
 
@@ -303,7 +302,6 @@ export function generateHandoverEscPos(
     for (const line of wrapLegal(settings.legalText)) {
       c += text(line)
     }
-    c += feed(1)
   }
 
   if (
@@ -317,28 +315,15 @@ export function generateHandoverEscPos(
       c += text(line)
     }
     c += bold(false)
-    c += feed(1)
-  }
-
-  if (settings.showPrintDatetime) {
-    const now = new Date()
-    const d = now.toLocaleDateString('hu-HU')
-    const t = now.toLocaleTimeString('hu-HU', {
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-    c += align(1)
-    c += text(`Nyomtatva: ${d} ${t}`)
-    c += feed(1)
   }
 
   if (copyType === 'original' && settings.showSignatures) {
     c += align(0)
     c += text('Ügyfél aláírása:')
-    c += feed(3)
+    c += feed(1)
     c += dashed()
     c += text('Átadó munkatárs neve:')
-    c += feed(3)
+    c += feed(1)
     c += dashed()
   }
 
@@ -347,13 +332,12 @@ export function generateHandoverEscPos(
   }
 
   if (settings.showBarcode && data.barcode?.trim()) {
-    c += feed(1)
     c += align(1)
     const barcodeText = data.barcode.trim()
     const bytes = new TextEncoder().encode(barcodeText)
-    c += GS + 'h' + String.fromCharCode(80)
+    c += GS + 'h' + String.fromCharCode(64)
     c += GS + 'w' + String.fromCharCode(2)
-    c += GS + 'H' + String.fromCharCode(0)
+    c += GS + 'H' + String.fromCharCode(0) // nincs HRI szöveg
     c +=
       GS +
       String.fromCharCode(0x6b) +
@@ -363,11 +347,18 @@ export function generateHandoverEscPos(
       c += String.fromCharCode(bytes[i])
     }
     c += '\x00'
-    c += feed(1)
-    c += text(barcodeText)
-    c += feed(2)
-  } else {
-    c += feed(2)
+  }
+
+  // Nyomtatva a vonalkód alatt (vagy a blokk végén, ha nincs barcode)
+  if (settings.showPrintDatetime) {
+    const now = new Date()
+    const d = now.toLocaleDateString('hu-HU')
+    const t = now.toLocaleTimeString('hu-HU', {
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+    c += align(1)
+    c += text(`Nyomtatva: ${d} ${t}`)
   }
 
   c += cut()

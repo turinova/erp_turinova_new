@@ -159,8 +159,8 @@ export function sampleHandoverSlipData(): HandoverSlipData {
       }
     ],
     services: [{ name: 'Szabás', quantity: 18.5, unit: 'm' }],
-    feeLines: [],
-    accessoryLines: []
+    feeLines: [{ name: 'Fuvardíj', qty: 1 }],
+    accessoryLines: [{ name: 'Élzáró tekercs', qty: 2 }]
   }
 }
 
