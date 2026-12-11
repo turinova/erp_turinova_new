@@ -43,7 +43,7 @@ UI: bal kapcsolók, jobb **80 mm preview** (Üzleti / Vevői tab), primary **Men
 | Orchestrator | `lib/handover-slip/print.ts` |
 | Payload | `prepareHandoverSlipPrint(quoteId)` |
 
-**Kódlap (ékezetek):** a szöveg CP852 bájtokkal megy. `ESC t n` — Epson TM és Xprinter ugyanaz: **n=18 = PC852**, **n=2 = PC850**. Default `escpos_code_page=pc852` (n=18). A korábbi n=2 + CP852 párosítás kínai/hibás glifeket adott Xprinteren (és Epsonon is rossz tábla volt). Fallback: `pc850` → n=2.
+**Kódlap (ékezetek):** a szöveg CP852 bájtokkal megy. Sorrend: `ESC @` → **`FS .` (汉字 mód ki)** → `ESC t n`. Xprinter CJK firmware power-on/reset után automatikusan kínai módban van; nélküle a 0x80+ bájtok GBK pároknak látszanak → kínai glifek. `ESC t n` — Epson + Xprinter: **n=18 = PC852**, **n=2 = PC850**. Default `escpos_code_page=pc852`. Fallback: `pc850` → n=2.
 
 **Wire:** `HandoverDialog`, `ScannerHandoverDialog` — USB request a gomb clickjén (user gesture), majd átadás, majd print.
 

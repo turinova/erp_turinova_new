@@ -11,12 +11,23 @@ import type {
 } from '@/lib/handover-slip/types'
 
 const ESC = '\x1B'
+const FS = '\x1C'
 const GS = '\x1D'
 const LF = '\x0A'
 const PAPER_WIDTH = 48
 
 function init(): string {
   return ESC + '@'
+}
+
+/**
+ * FS . — kínai/Kanji mód ki.
+ * Xprinter (芯烨) CJK firmware: power-on + ESC @ után automatikusan
+ * 汉字 mód — a 0x80+ CP852 bájtokat GBK pároknak veszi → kínai glifek.
+ * Nyugati Epsonon a parancs tipikusan no-op / csak CJK modelleken él.
+ */
+function cancelChineseMode(): string {
+  return FS + '.'
 }
 
 function align(a: 0 | 1 | 2): string {
@@ -36,6 +47,7 @@ function size(w: 1 | 2, h: 1 | 2): string {
  * ESC t n — karaktertábla index.
  * Epson TM + Xprinter: n=18 → PC852 Latin 2, n=2 → PC850 Multilingual.
  * A payload CP852 bájtokkal megy → default 18. Régi PC850 fallback: 2.
+ * Csak FS . után hatásos, ha a gép kínai módban indult.
  */
 function selectCodePage(page: HandoverSlipSettings['escposCodePage']): string {
   const n = page === 'pc850' ? 2 : 18
@@ -174,6 +186,7 @@ export function generateHandoverEscPos(
 ): Uint8Array {
   let c = ''
   c += init()
+  c += cancelChineseMode()
   c += selectCodePage(settings.escposCodePage ?? 'pc852')
   c += align(1)
   c += thick()
