@@ -25,6 +25,7 @@ import {
 import { priceCheckMessage } from '@/lib/quotes/partner-price-check'
 import { runPartnerQuotePriceCheck } from '@/lib/quotes/partner-price-check-load'
 import { allocatePartnerQuoteNumber } from '@/lib/quotes/partner-quote-number'
+import { syncPartnerOnlineDiscountAfterOptiPersist } from '@/lib/quotes/partner-online-discount'
 import { persistOptiQuoteChildren } from '@/lib/quotes/persist-opti-quote'
 import { normalizeProjectName } from '@/lib/quotes/project-name'
 import { assertQuoteReady, quotePricingMode } from '@/lib/quotes/snapshot'
@@ -244,6 +245,19 @@ export async function savePartnerOptiQuote(
   })
   if (!persisted.ok) {
     return { ok: false, message: persisted.message }
+  }
+
+  const admin = createServiceClient()
+  const discountDb = admin ?? supabase
+  const discount = await syncPartnerOnlineDiscountAfterOptiPersist({
+    supabase: discountDb,
+    tenantId,
+    quoteId,
+    source: 'portal',
+    lapszabaszatGross: Math.round(input.quote.grand_total_gross)
+  })
+  if (!discount.ok) {
+    return { ok: false, message: discount.message }
   }
 
   revalidatePartnerPaths(

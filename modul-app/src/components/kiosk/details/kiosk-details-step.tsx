@@ -4,6 +4,7 @@ import { AlertCircle, Info } from 'lucide-react'
 import { useId, useMemo, useState, type CSSProperties } from 'react'
 
 import { CartPanelThumb } from '@/components/kiosk/cart/cart-panel-thumb'
+import { KioskDiscountPriceBlock } from '@/components/kiosk/kiosk-discount-price-block'
 import { KioskSection } from '@/components/kiosk/details/kiosk-section'
 import type { KioskSectionState } from '@/components/kiosk/details/kiosk-section'
 import { PhoneInput } from '@/components/patterns/phone-input'
@@ -95,6 +96,8 @@ export function KioskDetailsStep({
   cart,
   sheets,
   totalGross,
+  discountGross = 0,
+  discountPercent = null,
   onChange,
   onEditCart
 }: {
@@ -102,6 +105,8 @@ export function KioskDetailsStep({
   cart: KioskCartLine[]
   sheets: DetailsSheet[]
   totalGross: number
+  discountGross?: number
+  discountPercent?: number | null
   onChange: (g: KioskGuest) => void
   onEditCart: () => void
 }) {
@@ -493,6 +498,8 @@ export function KioskDetailsStep({
             cart={cart}
             sheets={sheets}
             totalGross={totalGross}
+            discountGross={discountGross}
+            discountPercent={discountPercent}
             onEditCart={onEditCart}
           />
           <div className="flex gap-3 rounded-xl border border-border bg-surface px-4 py-3.5">
@@ -566,11 +573,15 @@ function OrderReceipt({
   cart,
   sheets,
   totalGross,
+  discountGross,
+  discountPercent,
   onEditCart
 }: {
   cart: KioskCartLine[]
   sheets: DetailsSheet[]
   totalGross: number
+  discountGross: number
+  discountPercent: number | null
   onEditCart: () => void
 }) {
   const groups = useMemo(() => {
@@ -645,17 +656,30 @@ function OrderReceipt({
       </div>
 
       <div className="space-y-3 border-t-2 border-ink px-6 py-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <div>
-            <p className="text-[18px] font-semibold text-ink">Összesen</p>
-            <p className="text-[16px] text-ink-secondary">
-              Bruttó · fizetés a pultnál
+        {discountGross > 0 && totalGross > 0 ? (
+          <KioskDiscountPriceBlock
+            totalGross={totalGross}
+            discountGross={discountGross}
+            discountPercent={discountPercent}
+          />
+        ) : (
+          <div className="flex items-baseline justify-between gap-3">
+            <div>
+              <p className="text-[18px] font-semibold text-ink">Összesen</p>
+              <p className="text-[16px] text-ink-secondary">
+                Bruttó · fizetés a pultnál
+              </p>
+            </div>
+            <p className="text-[44px] font-semibold tabular-nums leading-none text-success-ink md:text-[48px]">
+              {totalGross > 0 ? formatHuf(totalGross) : '—'}
             </p>
           </div>
-          <p className="text-[44px] font-semibold tabular-nums leading-none text-success-ink md:text-[48px]">
-            {totalGross > 0 ? formatHuf(totalGross) : '—'}
+        )}
+        {discountGross > 0 ? (
+          <p className="text-[16px] text-ink-secondary">
+            Bruttó · fizetés a pultnál
           </p>
-        </div>
+        ) : null}
         <Button
           type="button"
           variant="secondary"

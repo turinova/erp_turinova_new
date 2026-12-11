@@ -10,6 +10,10 @@ import {
   type KioskSheetOption
 } from '@/lib/kiosk/settings-types'
 import {
+  DEFAULT_KIOSK_DISCOUNT,
+  kioskDiscountFromRow
+} from '@/lib/quotes/kiosk-discount'
+import {
   formatEdgeMaterialLabel,
   listOptiEdgeMaterials,
   listOptiSheetMaterials
@@ -24,6 +28,10 @@ type DbRow = {
   max_qty_per_line: number
   idle_warn_sec: number
   idle_reset_sec: number
+  kiosk_discount_enabled?: boolean | null
+  kiosk_discount_mode?: string | null
+  kiosk_discount_percent?: number | string | null
+  kiosk_discount_fixed_gross?: number | string | null
 }
 
 export function mapKioskSettings(row: DbRow): KioskSettings {
@@ -43,11 +51,15 @@ export function mapKioskSettings(row: DbRow): KioskSettings {
       Number(row.max_qty_per_line) || DEFAULT_KIOSK_SETTINGS.maxQtyPerLine,
     idleWarnSec: Number(row.idle_warn_sec) || DEFAULT_KIOSK_SETTINGS.idleWarnSec,
     idleResetSec:
-      Number(row.idle_reset_sec) || DEFAULT_KIOSK_SETTINGS.idleResetSec
+      Number(row.idle_reset_sec) || DEFAULT_KIOSK_SETTINGS.idleResetSec,
+    discount: kioskDiscountFromRow(row)
   }
 }
 
 export function settingsToDbRow(tenantId: string, settings: KioskSettings) {
+  const discount = settings.discount ?? DEFAULT_KIOSK_DISCOUNT
+  const enabled = Boolean(discount.enabled)
+  const mode = discount.mode === 'fixed_gross' ? 'fixed_gross' : 'percent'
   return {
     tenant_id: tenantId,
     kiosk_enabled: settings.enabled,
@@ -58,6 +70,12 @@ export function settingsToDbRow(tenantId: string, settings: KioskSettings) {
     max_qty_per_line: settings.maxQtyPerLine,
     idle_warn_sec: settings.idleWarnSec,
     idle_reset_sec: settings.idleResetSec,
+    kiosk_discount_enabled: enabled,
+    kiosk_discount_mode: mode,
+    kiosk_discount_percent:
+      enabled && mode === 'percent' ? discount.percent : null,
+    kiosk_discount_fixed_gross:
+      enabled && mode === 'fixed_gross' ? discount.fixedGross : null,
     updated_at: new Date().toISOString()
   }
 }
@@ -77,13 +95,45 @@ export async function getKioskSettings(
       max_panel_rows,
       max_qty_per_line,
       idle_warn_sec,
-      idle_reset_sec
+      idle_reset_sec,
+      kiosk_discount_enabled,
+      kiosk_discount_mode,
+      kiosk_discount_percent,
+      kiosk_discount_fixed_gross
     `
     )
     .eq('tenant_id', tenantId)
     .maybeSingle()
 
   if (error) {
+    // Oszlop még nincs (migráció előtt) → kedvezmény nélkül újrapróbál
+    if (
+      error.message.includes('kiosk_discount') ||
+      error.code === '42703'
+    ) {
+      const { data: legacy, error: legacyError } = await supabase
+        .from('tenant_kiosk_settings')
+        .select(
+          `
+          kiosk_enabled,
+          catalog_mode,
+          favorite_sheet_ids,
+          edge_type_map,
+          max_panel_rows,
+          max_qty_per_line,
+          idle_warn_sec,
+          idle_reset_sec
+        `
+        )
+        .eq('tenant_id', tenantId)
+        .maybeSingle()
+      if (legacyError) {
+        console.error('getKioskSettings legacy', legacyError.message)
+        throw new Error('Nem sikerült betölteni a kiosk beállításokat.')
+      }
+      if (!legacy) return null
+      return mapKioskSettings(legacy as DbRow)
+    }
     console.error('getKioskSettings', error.message)
     throw new Error('Nem sikerült betölteni a kiosk beállításokat.')
   }

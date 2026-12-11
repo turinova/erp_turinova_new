@@ -7,6 +7,10 @@ import {
 import { fullBoardReason, type FullBoardReason } from '@/lib/kiosk/leftover'
 import { getKioskSettings } from '@/lib/kiosk/settings-queries'
 import {
+  computeKioskDiscountGrossAbs,
+  estimateKioskFinalGross
+} from '@/lib/quotes/kiosk-discount'
+import {
   getCuttingFee,
   toOptiCuttingFeeConfig
 } from '@/lib/cutting-fees/queries'
@@ -92,6 +96,10 @@ export type KioskPriceMaterialExplain = {
 export type KioskPriceSuccess = {
   totalGross: number
   totalNet: number
+  /** Kiosk kedvezmény bruttó abszolút (0 ha nincs). */
+  discountGross: number
+  /** %-os mód esetén a beállított százalék, különben null. */
+  discountPercent: number | null
   unplacedCount: number
   boardsUsed: number
   /** Cart-szintű összegzés (anyag / él / vágás / megmunkálás). */
@@ -426,14 +434,40 @@ export async function buildKioskCartQuote(
     )
   }
 
+  const lapsGross = Math.round(quote.grand_total_gross)
+  const lapsNet = Math.round(quote.grand_total_net)
+  const discountGross = computeKioskDiscountGrossAbs({
+    settings: settings.discount,
+    baseGross: lapsGross,
+    otherFeesGross: 0
+  })
+  const totalGross = estimateKioskFinalGross({
+    lapszabaszatGross: lapsGross,
+    accessoriesGross: 0,
+    otherFeesGross: 0,
+    settings: settings.discount
+  })
+  const totalNet =
+    lapsGross > 0
+      ? Math.round((lapsNet * totalGross) / lapsGross)
+      : 0
+  const discountPercent =
+    settings.discount.enabled &&
+    settings.discount.mode === 'percent' &&
+    settings.discount.percent != null
+      ? settings.discount.percent
+      : null
+
   return {
     ok: true,
     panels,
     quote,
     usedSheets,
     data: {
-      totalGross: Math.round(quote.grand_total_gross),
-      totalNet: Math.round(quote.grand_total_net),
+      totalGross,
+      totalNet,
+      discountGross,
+      discountPercent,
       unplacedCount: 0,
       boardsUsed: optiResult.totalMetrics.total_boards,
       breakdown,

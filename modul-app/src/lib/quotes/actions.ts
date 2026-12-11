@@ -6,6 +6,13 @@ import type { OptiPanelDraft } from '@/lib/opti/panel-draft'
 import type { QuoteResult } from '@/lib/opti/quote-calculations'
 import type { OptiSheetMaterialOption } from '@/lib/opti/queries'
 import { assertQuoteReady, quotePricingMode } from '@/lib/quotes/snapshot'
+import { syncKioskDiscountAfterOptiPersist } from '@/lib/quotes/kiosk-discount'
+import {
+  estimatePortalFinalGross,
+  isPartnerOnlineDiscountFeeComment,
+  partnerOnlineDiscountFromRow,
+  syncPartnerOnlineDiscountAfterOptiPersist
+} from '@/lib/quotes/partner-online-discount'
 import { persistOptiQuoteChildren } from '@/lib/quotes/persist-opti-quote'
 import {
   PAYMENT_TOLERANCE_GROSS,
@@ -161,6 +168,7 @@ export async function saveOptiQuote(
   const isEdit = Boolean(input.quoteId)
   let quoteId = input.quoteId ?? null
   let quoteNumber: string
+  let quoteSource: string = 'opti'
 
   if (isEdit && quoteId) {
     const { data: existing, error: existingError } = await ctx.supabase
@@ -184,23 +192,45 @@ export async function saveOptiQuote(
       }
     }
     quoteNumber = existing.quote_number
+    quoteSource = (existing.source as string) || 'opti'
 
     const portalSubmitted = isPortalSubmittedQuote({
       source: existing.source,
       portalSubmittedAt: existing.portal_submitted_at
     })
     if (portalSubmitted) {
-      const { data: invRows } = await ctx.supabase
-        .from('invoices')
-        .select(
-          'id, invoice_type, is_storno_of_invoice_id, provider_invoice_number'
-        )
-        .eq('tenant_id', tenantId)
-        .eq('related_source_type', 'opti_order')
-        .eq('related_source_id', quoteId)
-        .is('deleted_at', null)
+      const [invRes, feesRes, settingsRes, quoteAccRes] = await Promise.all([
+        ctx.supabase
+          .from('invoices')
+          .select(
+            'id, invoice_type, is_storno_of_invoice_id, provider_invoice_number'
+          )
+          .eq('tenant_id', tenantId)
+          .eq('related_source_type', 'opti_order')
+          .eq('related_source_id', quoteId)
+          .is('deleted_at', null),
+        ctx.supabase
+          .from('quote_fees')
+          .select('comment, gross_price')
+          .eq('quote_id', quoteId)
+          .eq('tenant_id', tenantId)
+          .is('deleted_at', null),
+        ctx.supabase
+          .from('tenant_partner_settings')
+          .select(
+            'online_discount_enabled, online_discount_mode, online_discount_percent, online_discount_fixed_gross'
+          )
+          .eq('tenant_id', tenantId)
+          .maybeSingle(),
+        ctx.supabase
+          .from('quotes')
+          .select('accessories_total_gross')
+          .eq('id', quoteId)
+          .eq('tenant_id', tenantId)
+          .maybeSingle()
+      ])
 
-      const inv = invRows ?? []
+      const inv = invRes.data ?? []
       const stornoOf = new Set(
         inv
           .filter(
@@ -229,7 +259,18 @@ export async function saveOptiQuote(
       const previousGross = Number(
         existing.final_total_gross ?? existing.total_gross ?? 0
       )
-      const nextGross = Math.round(input.quote.grand_total_gross)
+      const otherFeesGross = (feesRes.data ?? [])
+        .filter((f) => !isPartnerOnlineDiscountFeeComment(f.comment))
+        .reduce((s, f) => s + (Number(f.gross_price) || 0), 0)
+      const accessoriesGross = Number(
+        quoteAccRes.data?.accessories_total_gross ?? 0
+      )
+      const nextGross = estimatePortalFinalGross({
+        lapszabaszatGross: Math.round(input.quote.grand_total_gross),
+        accessoriesGross,
+        otherFeesGross,
+        settings: partnerOnlineDiscountFromRow(settingsRes.data)
+      })
       const gate = portalOptiSaveInvoiceGate({
         isPortalSubmitted: true,
         hasActiveAdvance,
@@ -327,6 +368,28 @@ export async function saveOptiQuote(
   })
   if (!persisted.ok) {
     return { ok: false, message: persisted.message }
+  }
+
+  const partnerDiscount = await syncPartnerOnlineDiscountAfterOptiPersist({
+    supabase: ctx.supabase,
+    tenantId,
+    quoteId,
+    source: quoteSource,
+    lapszabaszatGross: Math.round(input.quote.grand_total_gross)
+  })
+  if (!partnerDiscount.ok) {
+    return { ok: false, message: partnerDiscount.message }
+  }
+
+  const kioskDiscount = await syncKioskDiscountAfterOptiPersist({
+    supabase: ctx.supabase,
+    tenantId,
+    quoteId,
+    source: quoteSource,
+    lapszabaszatGross: Math.round(input.quote.grand_total_gross)
+  })
+  if (!kioskDiscount.ok) {
+    return { ok: false, message: kioskDiscount.message }
   }
 
   revalidatePath(LIST_PATH)

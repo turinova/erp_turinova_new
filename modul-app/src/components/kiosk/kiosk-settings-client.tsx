@@ -27,7 +27,16 @@ import {
   type KioskSettings,
   type KioskSheetOption
 } from '@/lib/kiosk/settings-types'
+import {
+  KIOSK_DISCOUNT_PERCENT_MAX,
+  type KioskDiscountMode
+} from '@/lib/quotes/kiosk-discount'
 import { cn } from '@/lib/utils'
+
+const DISCOUNT_MODE_OPTIONS = [
+  { value: 'percent', label: 'Százalék' },
+  { value: 'fixed_gross', label: 'Fix összeg (Ft)' }
+]
 
 type Props = {
   initial: KioskSettings
@@ -156,8 +165,38 @@ export function KioskSettingsClient({
     })
   }
 
+  const exampleBase = 100_000
+  const discount = settings.discount
+  const exampleDiscount =
+    discount.enabled && discount.mode === 'percent'
+      ? Math.round((exampleBase * (Number(discount.percent) || 0)) / 100)
+      : discount.enabled && discount.mode === 'fixed_gross'
+        ? Math.min(exampleBase, Math.max(0, Number(discount.fixedGross) || 0))
+        : 0
+
   function save() {
     startTransition(async () => {
+      if (settings.discount.enabled) {
+        if (settings.discount.mode === 'percent') {
+          const pct = Number(settings.discount.percent)
+          if (
+            !Number.isFinite(pct) ||
+            pct < 0.01 ||
+            pct > KIOSK_DISCOUNT_PERCENT_MAX
+          ) {
+            toast.error(
+              `A százalék 0,01 és ${KIOSK_DISCOUNT_PERCENT_MAX} között lehet.`
+            )
+            return
+          }
+        } else {
+          const fixed = Number(settings.discount.fixedGross)
+          if (!Number.isInteger(fixed) || fixed < 1) {
+            toast.error('A fix kedvezmény legalább 1 Ft legyen (egész szám).')
+            return
+          }
+        }
+      }
       const result = await saveKioskSettingsAction(settings)
       if (!result.ok) {
         toast.error(result.message)
@@ -165,6 +204,15 @@ export function KioskSettingsClient({
       }
       toast.success('Elmentve.')
     })
+  }
+
+  function patchDiscount(
+    p: Partial<KioskSettings['discount']>
+  ) {
+    setSettings((s) => ({
+      ...s,
+      discount: { ...s.discount, ...p }
+    }))
   }
 
   function copyLink() {
@@ -537,6 +585,116 @@ export function KioskSettingsClient({
             }
           />
         </FormField>
+      </FormSection>
+
+      <FormSection
+        title="Kiosk kedvezmény"
+        description="Automatikus jóváírás a kioskon leadott ajánlatokon. A pult / saját staff ajánlatokra nem vonatkozik."
+        columns={2}
+      >
+        <div className="col-span-full space-y-3 sm:col-span-2">
+          <ToggleRow
+            id="kiosk-discount"
+            label="Kiosk kedvezmény"
+            hint="Mentéskor „Kiosk kedvezmény” sor kerül az ajánlatra. A nyitott draft a következő Opti mentéskor frissül."
+            checked={discount.enabled}
+            disabled={disabled}
+            onChange={(v) =>
+              patchDiscount({
+                enabled: v,
+                ...(v &&
+                discount.mode === 'percent' &&
+                discount.percent == null
+                  ? { percent: 5 }
+                  : {}),
+                ...(v &&
+                discount.mode === 'fixed_gross' &&
+                discount.fixedGross == null
+                  ? { fixedGross: 1000 }
+                  : {})
+              })
+            }
+          />
+
+          <FormField label="Típus" htmlFor="kiosk-discount-mode">
+            <MenuSelect
+              id="kiosk-discount-mode"
+              value={discount.mode}
+              options={DISCOUNT_MODE_OPTIONS}
+              allowEmpty={false}
+              disabled={disabled || !discount.enabled}
+              onChange={(v) =>
+                patchDiscount({ mode: v as KioskDiscountMode })
+              }
+            />
+          </FormField>
+
+          {discount.mode === 'percent' ? (
+            <FormField
+              label="Százalék"
+              htmlFor="kiosk-discount-percent"
+              hint={`Max. ${KIOSK_DISCOUNT_PERCENT_MAX}%. A lapszabászat bruttójára.`}
+            >
+              <Input
+                id="kiosk-discount-percent"
+                type="number"
+                inputMode="decimal"
+                min={0.01}
+                max={KIOSK_DISCOUNT_PERCENT_MAX}
+                step={0.01}
+                className="w-28 tabular-nums"
+                value={discount.percent ?? ''}
+                disabled={disabled || !discount.enabled}
+                onChange={(e) => {
+                  const raw = e.target.value.replace(',', '.')
+                  const n = Number(raw)
+                  patchDiscount({
+                    percent: raw === '' || !Number.isFinite(n) ? null : n
+                  })
+                }}
+              />
+            </FormField>
+          ) : (
+            <FormField
+              label="Fix összeg (Ft bruttó)"
+              htmlFor="kiosk-discount-fixed"
+              hint="Ha nagyobb, mint az ajánlat, a rendszer a bázisra korlátozza."
+            >
+              <Input
+                id="kiosk-discount-fixed"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                className="w-36 tabular-nums"
+                value={discount.fixedGross ?? ''}
+                disabled={disabled || !discount.enabled}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  patchDiscount({
+                    fixedGross:
+                      e.target.value === '' || !Number.isInteger(n)
+                        ? null
+                        : n
+                  })
+                }}
+              />
+            </FormField>
+          )}
+
+          {discount.enabled && exampleDiscount > 0 ? (
+            <p className="text-[13px] text-ink-secondary">
+              Példa: {exampleBase.toLocaleString('hu-HU')} Ft → kedvezmény −
+              {exampleDiscount.toLocaleString('hu-HU')} Ft → fizetendő{' '}
+              {(exampleBase - exampleDiscount).toLocaleString('hu-HU')} Ft.
+            </p>
+          ) : (
+            <p className="text-[13px] text-ink-secondary">
+              A sor neve mindig „Kiosk kedvezmény”. Kikapcsoláskor a következő
+              mentéskor eltűnik a draftokról.
+            </p>
+          )}
+        </div>
       </FormSection>
 
       <FormSection

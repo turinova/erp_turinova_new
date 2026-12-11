@@ -1,4 +1,9 @@
 import type { KioskEdgeTypeId } from '@/lib/kiosk/edge-types'
+import {
+  DEFAULT_KIOSK_DISCOUNT,
+  type KioskDiscountMode,
+  type KioskDiscountSettings
+} from '@/lib/quotes/kiosk-discount'
 
 export type KioskCatalogMode =
   | 'all'
@@ -15,7 +20,10 @@ export type KioskSettings = {
   maxQtyPerLine: number
   idleWarnSec: number
   idleResetSec: number
+  discount: KioskDiscountSettings
 }
+
+export type { KioskDiscountMode, KioskDiscountSettings }
 
 export const DEFAULT_KIOSK_SETTINGS: KioskSettings = {
   enabled: false,
@@ -25,7 +33,8 @@ export const DEFAULT_KIOSK_SETTINGS: KioskSettings = {
   maxPanelRows: 8,
   maxQtyPerLine: 20,
   idleWarnSec: 75,
-  idleResetSec: 90
+  idleResetSec: 90,
+  discount: { ...DEFAULT_KIOSK_DISCOUNT }
 }
 
 export type KioskDeviceRow = {

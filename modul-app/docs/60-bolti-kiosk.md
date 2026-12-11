@@ -76,7 +76,10 @@
 | `edge_type_map` | jsonb: `foil-04` / `abs-1` / `abs-2` / `abs-42-1` / `abs-42-2` → `edge_materials.id` |
 | `max_panel_rows` / `max_qty_per_line` | 8 / 20 |
 | `idle_warn_sec` / `idle_reset_sec` | 75 / 90 |
+| `kiosk_discount_*` | Opcionális kedvezmény (−% max 50 vagy −Ft) kiosk ajánlatokra — lásd §5b |
 | `kiosk_devices` | név + `token_hash`. A token csak egyszer, párosító linkként látszik (`/k/<slug>?parositas=…`); a kiosk megnyitáskor `localStorage`-ba menti és törli a címsorból (`lib/kiosk/pairing.ts`) |
+
+**5b. Kiosk kedvezmény (opcionális):** `/beallitasok/kiosk` → `kiosk_discount_*` (−% max 50 vagy −Ft). Ár API + leadés (`submitKioskOrder`) és staff `saveOptiQuote` ha `source=kiosk` → automatikus `quote_fees` credit: név „Kiosk kedvezmény”, `comment=system:kiosk_discount`. Bázis = lapszabászat (+ termék). Soft-delete a settingsből kapcsolható ki (kézi törlés tiltva). Staff saját (`source=opti`) ajánlatra **nem** vonatkozik. Migráció: `20261069_kiosk_discount.sql`.
 
 Vágási díjak **nem** itt: `/beallitasok/opti` (`cutting_fees`).
 

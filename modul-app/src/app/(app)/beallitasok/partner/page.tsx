@@ -5,11 +5,16 @@ import { PartnerSettingsForm } from '@/components/partner-settings/partner-setti
 import { getSessionUser } from '@/lib/auth/session'
 import {
   getPartnerAutoProformaView,
+  getPartnerOnlineDiscountView,
   getTenantPartnerSettings,
   invalidateTenantPartnerSettingsCache,
   partnerSearchKindsFromSettings,
   type PartnerAutoProformaView
 } from '@/lib/partner-settings/queries'
+import {
+  DEFAULT_ONLINE_DISCOUNT,
+  type PartnerOnlineDiscountSettings
+} from '@/lib/quotes/partner-online-discount'
 import { getTeyaOnlineSettingsPublic } from '@/lib/teya-online/queries'
 import {
   emptyTeyaOnlineSettingsPublic,
@@ -33,6 +38,9 @@ export default async function PartnerSettingsPage() {
     dueDays: 8,
     hasAgentKey: false,
     transferActive: false
+  }
+  let onlineDiscount: PartnerOnlineDiscountSettings = {
+    ...DEFAULT_ONLINE_DISCOUNT
   }
   let teyaOnline: TeyaOnlineSettingsPublic = emptyTeyaOnlineSettingsPublic()
 
@@ -69,8 +77,9 @@ export default async function PartnerSettingsPage() {
             )
             invalidateTenantPartnerSettingsCache(user.tenantId)
           }
-          ;[autoProforma, teyaOnline] = await Promise.all([
+          ;[autoProforma, onlineDiscount, teyaOnline] = await Promise.all([
             getPartnerAutoProformaView(supabase, user.tenantId),
+            getPartnerOnlineDiscountView(supabase, user.tenantId),
             getTeyaOnlineSettingsPublic(supabase, user.tenantId)
           ])
         } catch (err) {
@@ -124,6 +133,7 @@ export default async function PartnerSettingsPage() {
     <PartnerSettingsForm
       initial={initial}
       autoProforma={autoProforma}
+      onlineDiscount={onlineDiscount}
       teyaOnline={teyaOnline}
       canWrite={canWrite}
     />

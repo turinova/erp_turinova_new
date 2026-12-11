@@ -31,6 +31,7 @@ import {
 import { toast } from 'sonner'
 
 import { CartPanelThumb } from '@/components/kiosk/cart/cart-panel-thumb'
+import { KioskDiscountPriceBlock } from '@/components/kiosk/kiosk-discount-price-block'
 import { KioskMachiningPreview } from '@/components/kiosk/kiosk-machining-preview'
 import { KioskPriceExplainSheet } from '@/components/kiosk/kiosk-price-explain-sheet'
 import { KioskAttract } from '@/components/kiosk/attract/kiosk-attract'
@@ -352,6 +353,10 @@ export function KioskWizardClient({
   } | null>(null)
   const [priceStatus, setPriceStatus] = useState<PriceStatus>('none')
   const [pricedTotalGross, setPricedTotalGross] = useState<number | null>(null)
+  const [pricedDiscountGross, setPricedDiscountGross] = useState(0)
+  const [pricedDiscountPercent, setPricedDiscountPercent] = useState<
+    number | null
+  >(null)
   const [pricedMaterials, setPricedMaterials] = useState<
     KioskPriceMaterialExplain[] | null
   >(null)
@@ -385,6 +390,8 @@ export function KioskWizardClient({
   function markPriceStale() {
     setPriceStatus((s) => (s === 'none' ? 'none' : 'stale'))
     setPricedTotalGross(null)
+    setPricedDiscountGross(0)
+    setPricedDiscountPercent(null)
     setPricedMaterials(null)
     setPriceError(null)
     setCart((prev) =>
@@ -462,6 +469,8 @@ export function KioskWizardClient({
     setMaterialQuery('')
     setPriceStatus('none')
     setPricedTotalGross(null)
+    setPricedDiscountGross(0)
+    setPricedDiscountPercent(null)
     setPricedMaterials(null)
     setPriceError(null)
   }
@@ -841,19 +850,31 @@ export function KioskWizardClient({
         const data = (await res.json()) as {
           error?: string
           totalGross?: number
+          discountGross?: number
+          discountPercent?: number | null
           lines?: Array<{ id: string; gross: number }>
           materials?: KioskPriceMaterialExplain[]
         }
         if (!res.ok) {
           setPriceStatus('error')
           setPricedTotalGross(null)
+          setPricedDiscountGross(0)
+          setPricedDiscountPercent(null)
           setPricedMaterials(null)
           setPriceError(data.error ?? 'Nem sikerült az árat kiszámolni.')
           toast.error(data.error ?? 'Nem sikerült az árat kiszámolni.')
           return
         }
         const total = Math.round(Number(data.totalGross) || 0)
+        const disc = Math.max(0, Math.round(Number(data.discountGross) || 0))
+        const pctRaw = data.discountPercent
+        const pct =
+          pctRaw != null && Number.isFinite(Number(pctRaw))
+            ? Number(pctRaw)
+            : null
         setPricedTotalGross(total)
+        setPricedDiscountGross(disc)
+        setPricedDiscountPercent(pct)
         setPricedMaterials(
           Array.isArray(data.materials) ? data.materials : null
         )
@@ -871,6 +892,8 @@ export function KioskWizardClient({
       } catch {
         setPriceStatus('error')
         setPricedTotalGross(null)
+        setPricedDiscountGross(0)
+        setPricedDiscountPercent(null)
         setPricedMaterials(null)
         setPriceError('Hálózati hiba az árszámításnál.')
         toast.error('Hálózati hiba az árszámításnál.')
@@ -1097,6 +1120,14 @@ export function KioskWizardClient({
       tenantLogoUrl={tenantLogoUrl}
       step={step}
       totalGross={priceStatus === 'ok' ? pricedTotalGross : null}
+      discountGross={
+        priceStatus === 'ok' && pricedDiscountGross > 0
+          ? pricedDiscountGross
+          : null
+      }
+      discountPercent={
+        priceStatus === 'ok' ? pricedDiscountPercent : null
+      }
       priceLoading={priceStatus === 'loading' || pricePending}
       cartPanelCount={cart.length}
       bare={bare}
@@ -1242,6 +1273,9 @@ export function KioskWizardClient({
           sheets={catalogSheets}
           priceStatus={priceStatus}
           priceError={priceError}
+          pricedTotalGross={pricedTotalGross}
+          pricedDiscountGross={pricedDiscountGross}
+          pricedDiscountPercent={pricedDiscountPercent}
           pricedMaterials={pricedMaterials}
           onEdit={editLine}
           onAskDeleteLine={(id) => setDeleteConfirm({ kind: 'line', id })}
@@ -1280,6 +1314,8 @@ export function KioskWizardClient({
           cart={cart}
           sheets={catalogSheets}
           totalGross={pricedTotalGross ?? 0}
+          discountGross={pricedDiscountGross}
+          discountPercent={pricedDiscountPercent}
           onChange={setGuest}
           onEditCart={() => setStep('cart')}
         />
@@ -2671,6 +2707,9 @@ function CartStep({
   sheets,
   priceStatus,
   priceError,
+  pricedTotalGross,
+  pricedDiscountGross,
+  pricedDiscountPercent,
   pricedMaterials,
   onEdit,
   onAskDeleteLine,
@@ -2688,6 +2727,9 @@ function CartStep({
   sheets: KioskSheet[]
   priceStatus: PriceStatus
   priceError: string | null
+  pricedTotalGross: number | null
+  pricedDiscountGross: number
+  pricedDiscountPercent: number | null
   pricedMaterials: KioskPriceMaterialExplain[] | null
   onEdit: (l: KioskCartLine) => void
   onAskDeleteLine: (id: string) => void
@@ -2776,6 +2818,9 @@ function CartStep({
           <CartPriceStatusCard
             priceStatus={priceStatus}
             priceError={priceError}
+            totalGross={pricedTotalGross}
+            discountGross={pricedDiscountGross}
+            discountPercent={pricedDiscountPercent}
             onRunPrice={onRunPrice}
           />
         ) : null}
@@ -3132,27 +3177,45 @@ function CartStep({
 function CartPriceStatusCard({
   priceStatus,
   priceError,
+  totalGross,
+  discountGross,
+  discountPercent,
   onRunPrice
 }: {
   priceStatus: PriceStatus
   priceError: string | null
+  totalGross: number | null
+  discountGross: number
+  discountPercent: number | null
   onRunPrice: () => void
 }) {
   if (priceStatus === 'ok') {
+    const hasDiscount = discountGross > 0 && totalGross != null
     return (
-      <div className="flex items-start gap-3 rounded-xl border border-success-soft bg-success-soft/50 px-4 py-3.5">
-        <Check
-          className="mt-0.5 size-5 shrink-0 text-success-ink"
-          aria-hidden
-        />
-        <div className="min-w-0">
-          <p className="text-[16px] font-semibold text-success-ink">
-            Ár kiszámolva
-          </p>
-          <p className="mt-0.5 text-[16px] text-ink-secondary">
-            A végösszeg a láblécben látszik.
-          </p>
+      <div className="space-y-3 rounded-xl border border-success-soft bg-success-soft/50 px-4 py-3.5">
+        <div className="flex items-start gap-3">
+          <Check
+            className="mt-0.5 size-5 shrink-0 text-success-ink"
+            aria-hidden
+          />
+          <div className="min-w-0">
+            <p className="text-[16px] font-semibold text-success-ink">
+              Ár kiszámolva
+            </p>
+            {!hasDiscount ? (
+              <p className="mt-0.5 text-[16px] text-ink-secondary">
+                A végösszeg a láblécben látszik.
+              </p>
+            ) : null}
+          </div>
         </div>
+        {hasDiscount ? (
+          <KioskDiscountPriceBlock
+            totalGross={totalGross}
+            discountGross={discountGross}
+            discountPercent={discountPercent}
+          />
+        ) : null}
       </div>
     )
   }

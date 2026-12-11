@@ -20,6 +20,11 @@ import {
   type KioskSettings
 } from '@/lib/kiosk/settings-types'
 import { tenantHasLapszabaszat } from '@/lib/lapszabaszat/entitlement'
+import {
+  KIOSK_DISCOUNT_PERCENT_MAX,
+  KIOSK_DISCOUNT_PERCENT_MIN,
+  type KioskDiscountMode
+} from '@/lib/quotes/kiosk-discount'
 import { requireWritableTenant } from '@/lib/tenancy/writable-context'
 
 const SETTINGS_PATH = '/beallitasok/kiosk'
@@ -72,6 +77,31 @@ function normalizeSettings(input: KioskSettings): KioskSettings | string {
     return 'Az újrakezdés ideje legyen hosszabb, mint a figyelmeztetésé.'
   }
 
+  const discountEnabled = Boolean(input.discount?.enabled)
+  const discountMode: KioskDiscountMode =
+    input.discount?.mode === 'fixed_gross' ? 'fixed_gross' : 'percent'
+  let discountPercent: number | null = null
+  let discountFixedGross: number | null = null
+  if (discountEnabled) {
+    if (discountMode === 'percent') {
+      const pct = Number(input.discount?.percent)
+      if (
+        !Number.isFinite(pct) ||
+        pct < KIOSK_DISCOUNT_PERCENT_MIN ||
+        pct > KIOSK_DISCOUNT_PERCENT_MAX
+      ) {
+        return `A százalék ${KIOSK_DISCOUNT_PERCENT_MIN} és ${KIOSK_DISCOUNT_PERCENT_MAX} között lehet.`
+      }
+      discountPercent = Math.round(pct * 100) / 100
+    } else {
+      const fixed = Number(input.discount?.fixedGross)
+      if (!Number.isInteger(fixed) || fixed < 1) {
+        return 'A fix kedvezmény legalább 1 Ft legyen (egész szám).'
+      }
+      discountFixedGross = fixed
+    }
+  }
+
   return {
     enabled: Boolean(input.enabled),
     catalogMode: input.catalogMode,
@@ -80,7 +110,13 @@ function normalizeSettings(input: KioskSettings): KioskSettings | string {
     maxPanelRows,
     maxQtyPerLine,
     idleWarnSec,
-    idleResetSec
+    idleResetSec,
+    discount: {
+      enabled: discountEnabled,
+      mode: discountMode,
+      percent: discountPercent,
+      fixedGross: discountFixedGross
+    }
   }
 }
 

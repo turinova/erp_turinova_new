@@ -6,6 +6,7 @@ import { validateKioskGuest } from '@/lib/kiosk/guest'
 import type { KioskPriceLineInput } from '@/lib/kiosk/map-to-opti'
 import { buildKioskCartQuote } from '@/lib/kiosk/price'
 import type { KioskGuest } from '@/lib/kiosk/types'
+import { applyKioskDiscount } from '@/lib/quotes/kiosk-discount'
 import { allocatePartnerQuoteNumber } from '@/lib/quotes/partner-quote-number'
 import { persistOptiQuoteChildren } from '@/lib/quotes/persist-opti-quote'
 import { quotePricingMode } from '@/lib/quotes/snapshot'
@@ -47,15 +48,18 @@ async function findBySubmission(
 ): Promise<{ id: string; quote_number: string; total_gross: number } | null> {
   const { data } = await admin
     .from('quotes')
-    .select('id, quote_number, total_gross')
+    .select('id, quote_number, total_gross, final_total_gross')
     .eq('tenant_id', tenantId)
     .eq('kiosk_submission_id', submissionId)
     .maybeSingle()
   if (!data) return null
+  const final = Number(data.final_total_gross)
   return {
     id: data.id as string,
     quote_number: data.quote_number as string,
-    total_gross: Number(data.total_gross) || 0
+    total_gross: Number.isFinite(final)
+      ? final
+      : Number(data.total_gross) || 0
   }
 }
 
@@ -115,17 +119,19 @@ export async function submitKioskOrder(
     }
   }
 
-  const totalGross = Math.round(built.quote.grand_total_gross)
+  const lapsGross = Math.round(built.quote.grand_total_gross)
+  const expectedGross = Math.round(built.data.totalGross)
   if (
     input.expectedTotalGross == null ||
-    Math.abs(totalGross - input.expectedTotalGross) > PRICE_DRIFT_TOLERANCE_GROSS
+    Math.abs(expectedGross - input.expectedTotalGross) >
+      PRICE_DRIFT_TOLERANCE_GROSS
   ) {
     return {
       ok: false,
       status: 409,
       code: 'price_changed',
       message: 'Az ár közben változott.',
-      totalGross
+      totalGross: expectedGross
     }
   }
 
@@ -171,7 +177,7 @@ export async function submitKioskOrder(
         currency: built.quote.currency || 'HUF',
         total_net: Math.round(built.quote.grand_total_net),
         total_vat: Math.round(built.quote.grand_total_vat),
-        total_gross: totalGross,
+        total_gross: lapsGross,
         created_by: null,
         kiosk_submitted_at: now,
         kiosk_device_id: input.deviceId,
@@ -248,5 +254,30 @@ export async function submitKioskOrder(
     }
   }
 
-  return { ok: true, quoteId, quoteNumber, totalGross }
+  const applied = await applyKioskDiscount({
+    supabase: admin,
+    tenantId,
+    quoteId,
+    lapszabaszatGross: lapsGross
+  })
+  if (!applied.ok) {
+    await admin
+      .from('quotes')
+      .update({ deleted_at: new Date().toISOString(), kiosk_submission_id: null })
+      .eq('id', quoteId)
+      .eq('tenant_id', tenantId)
+    return {
+      ok: false,
+      status: 500,
+      code: 'server',
+      message: 'Nem sikerült leadni a rendelést.'
+    }
+  }
+
+  return {
+    ok: true,
+    quoteId,
+    quoteNumber,
+    totalGross: applied.finalTotalGross
+  }
 }

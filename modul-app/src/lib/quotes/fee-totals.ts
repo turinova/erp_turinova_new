@@ -17,13 +17,22 @@ export type QuoteFeeRow = {
   comment: string | null
 }
 
-/** PDF / számla tételnév: „Díj név (megjegyzés)” ha van comment. */
+/** Belső marker (pl. system:partner_online_discount) — UI/PDF/számla ne mutassa. */
+export function displayableFeeComment(
+  comment?: string | null
+): string | null {
+  const note = (comment ?? '').trim()
+  if (!note || note.startsWith('system:')) return null
+  return note
+}
+
+/** PDF / számla tételnév: „Díj név (megjegyzés)” ha van látható comment. */
 export function formatQuoteFeeLabel(
   feeName: string,
   comment?: string | null,
   opts?: { creditPrefix?: boolean }
 ): string {
-  const note = (comment ?? '').trim()
+  const note = displayableFeeComment(comment)
   const base = note ? `${feeName} (${note})` : feeName
   return opts?.creditPrefix ? `Jóváírás: ${base}` : base
 }

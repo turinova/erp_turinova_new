@@ -20,6 +20,7 @@ import {
   TenantBrandMark,
   TurinovaPowered
 } from '@/components/kiosk/kiosk-brand'
+import { KioskDiscountPriceBlock } from '@/components/kiosk/kiosk-discount-price-block'
 import { Button } from '@/components/ui/button'
 import { FINISHED_SIZE_COPY, LEFTOVER_COPY } from '@/lib/kiosk/leftover'
 import { formatHuf } from '@/lib/kiosk/mock-data'
@@ -56,6 +57,10 @@ type KioskShellProps = {
   step: KioskStep
   /** null = még nincs érvényes ár */
   totalGross: number | null
+  /** Kiosk kedvezmény bruttó abszolút (0 / null = nincs megjelenítés). */
+  discountGross?: number | null
+  /** %-os mód esetén. */
+  discountPercent?: number | null
   /** Ár frissül — alsó sáv muted / … */
   priceLoading?: boolean
   /** Kosár panel-sorok száma (topbar badge). */
@@ -87,6 +92,8 @@ export function KioskShell({
   tenantLogoUrl,
   step,
   totalGross,
+  discountGross = null,
+  discountPercent = null,
   priceLoading = false,
   cartPanelCount = 0,
   onOpenCart,
@@ -381,7 +388,11 @@ export function KioskShell({
                     )}
                     role="status"
                     aria-live="polite"
-                    aria-label={`Végösszeg bruttó ${formatHuf(totalGross)}`}
+                    aria-label={
+                      discountGross != null && discountGross > 0
+                        ? `Kiosk kedvezmény mínusz ${formatHuf(discountGross)}, végösszeg bruttó ${formatHuf(totalGross)}`
+                        : `Végösszeg bruttó ${formatHuf(totalGross)}`
+                    }
                   >
                     <p className="whitespace-nowrap text-[16px] font-semibold text-success-ink">
                       Végösszeg · bruttó
@@ -389,6 +400,14 @@ export function KioskShell({
                     <p className="whitespace-nowrap text-[36px] font-semibold tabular-nums leading-none tracking-tight text-success-ink md:text-[40px]">
                       {formatHuf(totalGross)}
                     </p>
+                    {discountGross != null && discountGross > 0 ? (
+                      <KioskDiscountPriceBlock
+                        variant="compact"
+                        totalGross={totalGross}
+                        discountGross={discountGross}
+                        discountPercent={discountPercent}
+                      />
+                    ) : null}
                     <p className="mt-1.5 hidden whitespace-nowrap text-[15px] text-success-ink/85 lg:block">
                       {SAFETY_NET_COPY}
                     </p>

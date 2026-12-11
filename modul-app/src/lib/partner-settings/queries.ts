@@ -2,7 +2,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getInvoiceSettings, hasAgentKey } from '@/lib/invoicing/settings'
 import { normalizeAutoProformaDueDays } from '@/lib/partner/auto-proforma-rules'
+import {
+  DEFAULT_ONLINE_DISCOUNT,
+  partnerOnlineDiscountFromRow,
+  type PartnerOnlineDiscountSettings
+} from '@/lib/quotes/partner-online-discount'
 import type { UnifiedSearchKind } from '@/lib/search/materials-search'
+
+export type { PartnerOnlineDiscountSettings }
 
 export type AutoProformaReadiness = {
   hasAgentKey: boolean
@@ -61,6 +68,33 @@ export type TenantPartnerSettings = {
   searchSheet: boolean
   searchLinear: boolean
   searchAccessory: boolean
+  onlineDiscount: PartnerOnlineDiscountSettings
+}
+
+export async function getPartnerOnlineDiscountView(
+  supabase: SupabaseClient,
+  tenantId: string
+): Promise<PartnerOnlineDiscountSettings> {
+  const { data, error } = await supabase
+    .from('tenant_partner_settings')
+    .select(
+      'online_discount_enabled, online_discount_mode, online_discount_percent, online_discount_fixed_gross'
+    )
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (error) {
+    // Oszlop még nincs (migráció előtt) → default off
+    if (
+      error.message.includes('online_discount') ||
+      error.code === '42703'
+    ) {
+      return { ...DEFAULT_ONLINE_DISCOUNT }
+    }
+    console.error('getPartnerOnlineDiscountView', error.message)
+    throw new Error('Nem sikerült betölteni az Online kedvezményt.')
+  }
+  return partnerOnlineDiscountFromRow(data)
 }
 
 export type PartnerSearchKinds = {
@@ -140,12 +174,37 @@ export async function getTenantPartnerSettings(
   const { data, error } = await supabase
     .from('tenant_partner_settings')
     .select(
-      'tenant_id, search_sheet, search_linear, search_accessory'
+      'tenant_id, search_sheet, search_linear, search_accessory, online_discount_enabled, online_discount_mode, online_discount_percent, online_discount_fixed_gross'
     )
     .eq('tenant_id', tenantId)
     .maybeSingle()
 
   if (error) {
+    if (
+      error.message.includes('online_discount') ||
+      error.code === '42703'
+    ) {
+      const { data: legacy, error: legacyErr } = await supabase
+        .from('tenant_partner_settings')
+        .select('tenant_id, search_sheet, search_linear, search_accessory')
+        .eq('tenant_id', tenantId)
+        .maybeSingle()
+      if (legacyErr) {
+        console.error('getTenantPartnerSettings', legacyErr.message)
+        throw new Error('Nem sikerült betölteni a partner beállításokat.')
+      }
+      const legacyValue = legacy
+        ? {
+            tenantId: legacy.tenant_id as string,
+            searchSheet: Boolean(legacy.search_sheet),
+            searchLinear: Boolean(legacy.search_linear),
+            searchAccessory: Boolean(legacy.search_accessory),
+            onlineDiscount: { ...DEFAULT_ONLINE_DISCOUNT }
+          }
+        : null
+      settingsCache.set(tenantId, { at: Date.now(), value: legacyValue })
+      return legacyValue
+    }
     console.error('getTenantPartnerSettings', error.message)
     throw new Error('Nem sikerült betölteni a partner beállításokat.')
   }
@@ -155,7 +214,8 @@ export async function getTenantPartnerSettings(
         tenantId: data.tenant_id as string,
         searchSheet: Boolean(data.search_sheet),
         searchLinear: Boolean(data.search_linear),
-        searchAccessory: Boolean(data.search_accessory)
+        searchAccessory: Boolean(data.search_accessory),
+        onlineDiscount: partnerOnlineDiscountFromRow(data)
       }
     : null
 

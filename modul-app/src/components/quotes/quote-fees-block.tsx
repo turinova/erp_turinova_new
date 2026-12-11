@@ -36,7 +36,13 @@ import {
   parseIntegerInput
 } from '@/lib/fee-types/parse'
 import { addQuoteFee, softDeleteQuoteFee } from '@/lib/quotes/fee-actions'
-import type { QuoteFeeKind, QuoteFeeRow } from '@/lib/quotes/fee-totals'
+import {
+  displayableFeeComment,
+  type QuoteFeeKind,
+  type QuoteFeeRow
+} from '@/lib/quotes/fee-totals'
+import { isKioskDiscountFeeComment } from '@/lib/quotes/kiosk-discount'
+import { isPartnerOnlineDiscountFeeComment } from '@/lib/quotes/partner-online-discount'
 import { formatQuotePrice } from '@/lib/opti/quote-calculations'
 import {
   QUOTE_CREDIT_OVERPAY_HINT,
@@ -208,21 +214,28 @@ export function QuoteFeesBlock({
             </DataTableRow>
           </DataTableHead>
           <DataTableBody>
-            {fees.map((fee) => (
+            {fees.map((fee) => {
+              const isSystemManaged =
+                isPartnerOnlineDiscountFeeComment(fee.comment) ||
+                isKioskDiscountFeeComment(fee.comment)
+              const isCredit = fee.kind === 'credit'
+              const visibleComment = displayableFeeComment(fee.comment)
+              return (
               <DataTableRow key={fee.id}>
                 <DataTableCell className="text-ink">
                   <span className="font-medium">{fee.fee_name}</span>
-                  {fee.comment ? (
+                  {visibleComment ? (
                     <span className="mt-0.5 block text-hint text-ink-secondary">
-                      {fee.comment}
+                      {visibleComment}
                     </span>
                   ) : null}
                 </DataTableCell>
                 <DataTableCell>
                   <StatusBadge
-                    tone={fee.kind === 'credit' ? 'warning' : 'neutral'}
+                    tone={isCredit ? 'success' : 'neutral'}
+                    className={isCredit ? 'px-2 py-1 text-[13px]' : undefined}
                   >
-                    {fee.kind === 'credit' ? 'Jóváírás' : 'Díj'}
+                    {isCredit ? 'Jóváírás' : 'Díj'}
                   </StatusBadge>
                 </DataTableCell>
                 <DataTableCell className="text-right tabular-nums text-ink">
@@ -234,26 +247,31 @@ export function QuoteFeesBlock({
                 <DataTableCell
                   className={cn(
                     'text-right tabular-nums font-medium',
-                    fee.gross_price < 0 ? 'text-warning-ink' : 'text-ink'
+                    isCredit ? 'text-success-ink' : 'text-ink'
                   )}
                 >
                   {formatQuotePrice(Math.round(fee.gross_price), currency)}
                 </DataTableCell>
                 {canEdit ? (
                   <DataTableCell className="text-right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger-ink hover:text-danger-ink"
-                      onClick={() => setDeleteTarget(fee)}
-                    >
-                      Törlés
-                    </Button>
+                    {isSystemManaged ? (
+                      <span className="text-hint text-ink-muted">—</span>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-danger-ink hover:text-danger-ink"
+                        onClick={() => setDeleteTarget(fee)}
+                      >
+                        Törlés
+                      </Button>
+                    )}
                   </DataTableCell>
                 ) : null}
               </DataTableRow>
-            ))}
+              )
+            })}
           </DataTableBody>
         </DataTable>
       )}

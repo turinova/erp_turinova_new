@@ -36,7 +36,8 @@ Local: `partner.localhost` vagy `MODUL_AUTH_SURFACE=partner` → clean URL-ek; s
 ## 3. Partner UI (későbbi fázisok)
 
 Kezdőlap · Kereső · Opti · Ajánlatok · Megrendelések · Beállítások.  
-**Out of V1:** NETTFRONT, Ügyfélajánlat, SMS, kedvezmény-mátrix, widget, legacy 400-as migráció.
+**Out of V1:** NETTFRONT, Ügyfélajánlat, SMS, kedvezmény-mátrix (SKU/ügyfél), widget, legacy 400-as migráció.  
+**Bent V1+:** tenant-szintű **Online kedvezmény** (−% / −Ft) portal Opti ajánlatokra — lásd §4 / 5b.
 
 ---
 
@@ -47,6 +48,7 @@ Kezdőlap · Kereső · Opti · Ajánlatok · Megrendelések · Beállítások.
 3. Kereső / Opti = annak a tenantnak törzse + árazása.
 4. **Első draft mentés (modell A)** → `ensure_partner_customer(tenant_id)` → `customers` + `quotes` (`source=portal`, `status=draft`, `portal_submitted_at` null).
 5. **Beküldés** → kötelező fizetési mód (tenant aktív + `partner_visible` `payment_methods` + comment); **szerver árellenőrzés** a mai katalógushoz (`partner-price-check.ts`): eltérésnél a beküldés megáll („Nyisd meg és mentsd újra”). Snapshot: `preferred_payment_method_id/name/comment`; `portal_submitted_at = now()`; status marad `draft`; **partner** nem szerkeszthet tovább; **staff** Optiban / detailen úgy kezeli, mintha saját ajánlat lenne (`draft`\|`ordered`). (Szándék ≠ `quote_payments`.)
+5b. **Online kedvezmény (opcionális):** `/beallitasok/partner` → `online_discount_*` (−% max 50 vagy −Ft). Portal Opti mentéskor (`savePartnerOptiQuote` / staff `saveOptiQuote` ha `source=portal`) automatikus `quote_fees` credit: név „Online kedvezmény”, `comment=system:partner_online_discount`. Bázis = lapszabászat + termék; egyéb díjak nélkül. Soft-delete a settingsből kapcsolható ki (kézi törlés tiltva). Nyitott draft a következő mentéskor frissül. Staff saját (`source=opti`) ajánlatra **nem** vonatkozik. Migráció: `20261068_partner_online_discount.sql`.
 6. **Automatikus díjbekérő (opcionális):** `/beallitasok/partner` → `auto_proforma_on_transfer` + `auto_proforma_due_days`. Átutalás + Agent kulcs + kapcsoló → beküldés után `after()` + service role kiállít díjbekérőt (`runAutoProforma`). Állapot: `quotes.auto_proforma_*`. Hiba / hiányos számlázási adat → `failed` / `skipped`, staff újraküldés az ajánlat detailen. **Ops:** service role + `CRON_SECRET` + cron `GET /api/cron/auto-proforma` (Bearer) — pending ~2 perc után rescue, stuck processing ~10 perc → `failed`. Díjbekérő mehet rendelésszám nélkül is (beküldött portal quote, Számlázz rendelésszám = ajánlatszám).
 7. Staff: Online / Új beküldés (home inbox, díjbekérő oszlop) → meglévő convert → order / gyártás; preferred mód előválasztás / megjelenítés. Beküldött ajánlatot **ne törölj** — **Archívumba** (`archived_at`): eltűnik az aktív `/ajanlatok` + home inboxból (`?archived=1` chip), partnernél megmarad (open szűrőből kiesik; closed/all + detail badge). Convert → order törli az archívumot. Élő díjbekérőnél archívum **nem** sztornóz (confirm figyelmeztet).
 8. Partner Megrendelések: `portal_submitted_at IS NOT NULL` (+ későbbi státuszok). Partner díjbekérő szöveg **csak** `quotes.auto_proforma_status`-ból (`partnerAutoProformaCopy`); átutalás önmagában nem ígér díjbekérőt. Draft + `issued` → „Fizetésre vár (díjbekérő elküldve)”; detailen badge + mondat; `failed`/`skipped` → „A díjbekérőt a cég intézi.” (belső ok nélkül). **Manuális staff díjbekérő** portal beküldött ajánlaton szintén `auto_proforma_status=issued` (partner tábla = valóság).
@@ -79,6 +81,7 @@ Egy partner × egy tenant = **egy** `customers` sor (`partner_profile_id`). Más
 | `quotes.preferred_payment_method_*` | Beküldéskori fizetési mód + comment snapshot |
 | `quotes.auto_proforma_status/note/at` | Automatikus díjbekérő állapot (pending→processing→issued\|failed\|skipped) |
 | `tenant_partner_settings.auto_proforma_*` | Kapcsoló + fizetési határidő nap |
+| `tenant_partner_settings.online_discount_*` | Online kedvezmény (−% / −Ft) portal Opti ajánlatokra |
 | `payment_methods.kind` + `partner_visible` | Fix rendszer módok (cash/card/transfer/szep_card/cod); nincs törlés / átnevezés |
 | `ensure_partner_customer(uuid)` | Idempotens RPC (email merge, revive, insert) |
 

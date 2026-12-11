@@ -13,6 +13,11 @@ import {
   invalidateTenantPartnerSettingsCache,
   type PartnerSearchKinds
 } from '@/lib/partner-settings/queries'
+import {
+  ONLINE_DISCOUNT_PERCENT_MAX,
+  ONLINE_DISCOUNT_PERCENT_MIN,
+  type OnlineDiscountMode
+} from '@/lib/quotes/partner-online-discount'
 import { requireWritableTenant } from '@/lib/tenancy/writable-context'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -152,6 +157,79 @@ export async function updatePartnerAutoProforma(input: {
   if (error) {
     console.error('updatePartnerAutoProforma', error.message)
     return { ok: false, message: 'Nem sikerült menteni a beállításokat.' }
+  }
+
+  invalidateTenantPartnerSettingsCache(tenantId)
+  revalidatePath(SETTINGS_PATH)
+  return { ok: true }
+}
+
+/** Online kedvezmény portal Opti ajánlatokra. */
+export async function updatePartnerOnlineDiscount(input: {
+  enabled: boolean
+  mode: OnlineDiscountMode
+  percent: number | null
+  fixedGross: number | null
+}): Promise<PartnerSettingsActionResult> {
+  const ctx = await requireWritableTenant()
+  if (!ctx.ok) return { ok: false, message: ctx.message }
+
+  const tenantId = ctx.user.tenantId!
+  if (!(await tenantHasPartnerOrders(ctx.supabase, tenantId))) {
+    return {
+      ok: false,
+      message:
+        'Az Online partner rendelés add-on nincs bekapcsolva ennél a cégnél.'
+    }
+  }
+
+  const enabled = Boolean(input.enabled)
+  const mode: OnlineDiscountMode =
+    input.mode === 'fixed_gross' ? 'fixed_gross' : 'percent'
+
+  let percent: number | null = null
+  let fixedGross: number | null = null
+
+  if (enabled) {
+    if (mode === 'percent') {
+      const pct = Number(input.percent)
+      if (
+        !Number.isFinite(pct) ||
+        pct < ONLINE_DISCOUNT_PERCENT_MIN ||
+        pct > ONLINE_DISCOUNT_PERCENT_MAX
+      ) {
+        return {
+          ok: false,
+          message: `A százalék ${ONLINE_DISCOUNT_PERCENT_MIN} és ${ONLINE_DISCOUNT_PERCENT_MAX} között lehet.`
+        }
+      }
+      percent = Math.round(pct * 100) / 100
+    } else {
+      const fixed = Number(input.fixedGross)
+      if (!Number.isInteger(fixed) || fixed < 1) {
+        return {
+          ok: false,
+          message: 'A fix kedvezmény legalább 1 Ft legyen (egész szám).'
+        }
+      }
+      fixedGross = fixed
+    }
+  }
+
+  const { error } = await ctx.supabase.from('tenant_partner_settings').upsert(
+    {
+      tenant_id: tenantId,
+      online_discount_enabled: enabled,
+      online_discount_mode: mode,
+      online_discount_percent: percent,
+      online_discount_fixed_gross: fixedGross,
+      updated_at: new Date().toISOString()
+    },
+    { onConflict: 'tenant_id' }
+  )
+  if (error) {
+    console.error('updatePartnerOnlineDiscount', error.message)
+    return { ok: false, message: 'Nem sikerült menteni az Online kedvezményt.' }
   }
 
   invalidateTenantPartnerSettingsCache(tenantId)

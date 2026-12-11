@@ -14,12 +14,18 @@ import { MenuSelect } from '@/components/ui/menu-select'
 import { Switch } from '@/components/ui/switch'
 import {
   updatePartnerAutoProforma,
+  updatePartnerOnlineDiscount,
   updatePartnerSearchKinds
 } from '@/lib/partner-settings/actions'
 import type {
   PartnerAutoProformaView,
   PartnerSearchKinds
 } from '@/lib/partner-settings/queries'
+import {
+  ONLINE_DISCOUNT_PERCENT_MAX,
+  type OnlineDiscountMode,
+  type PartnerOnlineDiscountSettings
+} from '@/lib/quotes/partner-online-discount'
 import {
   saveTeyaOnlineSettingsAction,
   testTeyaOnlineConnectionAction
@@ -35,9 +41,15 @@ const TEYA_ENV_OPTIONS = [
   { value: 'production', label: 'Éles' }
 ]
 
+const DISCOUNT_MODE_OPTIONS = [
+  { value: 'percent', label: 'Százalék' },
+  { value: 'fixed_gross', label: 'Fix összeg (Ft)' }
+]
+
 type PartnerSettingsFormProps = {
   initial: PartnerSearchKinds
   autoProforma: PartnerAutoProformaView
+  onlineDiscount: PartnerOnlineDiscountSettings
   teyaOnline: TeyaOnlineSettingsPublic
   canWrite: boolean
 }
@@ -45,6 +57,7 @@ type PartnerSettingsFormProps = {
 export function PartnerSettingsForm({
   initial,
   autoProforma,
+  onlineDiscount,
   teyaOnline,
   canWrite
 }: PartnerSettingsFormProps) {
@@ -53,6 +66,16 @@ export function PartnerSettingsForm({
   const [accessory, setAccessory] = useState(initial.accessory)
   const [autoEnabled, setAutoEnabled] = useState(autoProforma.enabled)
   const [dueDays, setDueDays] = useState(String(autoProforma.dueDays))
+  const [discountEnabled, setDiscountEnabled] = useState(onlineDiscount.enabled)
+  const [discountMode, setDiscountMode] = useState<OnlineDiscountMode>(
+    onlineDiscount.mode
+  )
+  const [discountPercent, setDiscountPercent] = useState(
+    onlineDiscount.percent != null ? String(onlineDiscount.percent) : '5'
+  )
+  const [discountFixed, setDiscountFixed] = useState(
+    onlineDiscount.fixedGross != null ? String(onlineDiscount.fixedGross) : '1000'
+  )
   const [teyaEnabled, setTeyaEnabled] = useState(teyaOnline.enabled)
   const [teyaEnv, setTeyaEnv] = useState<TeyaOnlineEnv>(teyaOnline.env)
   const [teyaStoreId, setTeyaStoreId] = useState(teyaOnline.storeId)
@@ -71,6 +94,14 @@ export function PartnerSettingsForm({
 
   const autoReady = autoProforma.hasAgentKey && autoProforma.transferActive
 
+  const exampleBase = 100_000
+  const exampleDiscount =
+    discountEnabled && discountMode === 'percent'
+      ? Math.round((exampleBase * (Number(discountPercent) || 0)) / 100)
+      : discountEnabled && discountMode === 'fixed_gross'
+        ? Math.min(exampleBase, Math.max(0, Number(discountFixed) || 0))
+        : 0
+
   function handleSave() {
     setError(null)
     if (!sheet && !linear && !accessory) {
@@ -81,6 +112,27 @@ export function PartnerSettingsForm({
     if (!Number.isInteger(days) || days < 1 || days > 60) {
       setError('A fizetési határidő 1 és 60 nap között lehet.')
       return
+    }
+    if (discountEnabled) {
+      if (discountMode === 'percent') {
+        const pct = Number(discountPercent.replace(',', '.'))
+        if (
+          !Number.isFinite(pct) ||
+          pct < 0.01 ||
+          pct > ONLINE_DISCOUNT_PERCENT_MAX
+        ) {
+          setError(
+            `A százalék 0,01 és ${ONLINE_DISCOUNT_PERCENT_MAX} között lehet.`
+          )
+          return
+        }
+      } else {
+        const fixed = Number(discountFixed)
+        if (!Number.isInteger(fixed) || fixed < 1) {
+          setError('A fix kedvezmény legalább 1 Ft legyen (egész szám).')
+          return
+        }
+      }
     }
     if (teyaEnabled && !teyaStoreId.trim()) {
       setError('A Teya online bekapcsolásához kell az üzlet azonosító.')
@@ -111,6 +163,20 @@ export function PartnerSettingsForm({
       })
       if (!auto.ok) {
         setError(auto.message)
+        return
+      }
+      const disc = await updatePartnerOnlineDiscount({
+        enabled: discountEnabled,
+        mode: discountMode,
+        percent:
+          discountMode === 'percent'
+            ? Number(discountPercent.replace(',', '.'))
+            : null,
+        fixedGross:
+          discountMode === 'fixed_gross' ? Number(discountFixed) : null
+      })
+      if (!disc.ok) {
+        setError(disc.message)
         return
       }
       const teya = await saveTeyaOnlineSettingsAction({
@@ -206,6 +272,86 @@ export function PartnerSettingsForm({
               Termékek
             </label>
           </fieldset>
+        </div>
+      </FormSection>
+
+      <FormSection
+        title="Online kedvezmény"
+        description="Automatikus jóváírás az online partner Opti ajánlatain. A pult / saját staff ajánlatokra nem vonatkozik."
+        columns={2}
+      >
+        <div className="col-span-full space-y-3 sm:col-span-2">
+          <Switch
+            id="partner-online-discount"
+            checked={discountEnabled}
+            disabled={!canWrite || pending}
+            onCheckedChange={setDiscountEnabled}
+            label="Online kedvezmény"
+            description="Mentéskor „Online kedvezmény” sor kerül az ajánlatra. A nyitott draft a következő Opti mentéskor frissül."
+          />
+
+          <FormField label="Típus" htmlFor="partner-discount-mode">
+            <MenuSelect
+              id="partner-discount-mode"
+              value={discountMode}
+              options={DISCOUNT_MODE_OPTIONS}
+              allowEmpty={false}
+              disabled={!canWrite || pending || !discountEnabled}
+              onChange={(v) => setDiscountMode(v as OnlineDiscountMode)}
+            />
+          </FormField>
+
+          {discountMode === 'percent' ? (
+            <FormField
+              label="Százalék"
+              htmlFor="partner-discount-percent"
+              hint={`Max. ${ONLINE_DISCOUNT_PERCENT_MAX}%. A lapszabászat + termékek bruttójára.`}
+            >
+              <Input
+                id="partner-discount-percent"
+                type="number"
+                inputMode="decimal"
+                min={0.01}
+                max={ONLINE_DISCOUNT_PERCENT_MAX}
+                step={0.01}
+                className="w-28 tabular-nums"
+                value={discountPercent}
+                disabled={!canWrite || pending || !discountEnabled}
+                onChange={(e) => setDiscountPercent(e.target.value)}
+              />
+            </FormField>
+          ) : (
+            <FormField
+              label="Fix összeg (Ft bruttó)"
+              htmlFor="partner-discount-fixed"
+              hint="Ha nagyobb, mint az ajánlat, a rendszer a bázisra korlátozza."
+            >
+              <Input
+                id="partner-discount-fixed"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                className="w-36 tabular-nums"
+                value={discountFixed}
+                disabled={!canWrite || pending || !discountEnabled}
+                onChange={(e) => setDiscountFixed(e.target.value)}
+              />
+            </FormField>
+          )}
+
+          {discountEnabled && exampleDiscount > 0 ? (
+            <p className="text-hint text-ink-secondary">
+              Példa: {exampleBase.toLocaleString('hu-HU')} Ft → kedvezmény −
+              {exampleDiscount.toLocaleString('hu-HU')} Ft → fizetendő{' '}
+              {(exampleBase - exampleDiscount).toLocaleString('hu-HU')} Ft.
+            </p>
+          ) : (
+            <p className="text-hint text-ink-secondary">
+              A sor neve mindig „Online kedvezmény”. Kikapcsoláskor a következő
+              mentéskor eltűnik a draftokról.
+            </p>
+          )}
         </div>
       </FormSection>
 

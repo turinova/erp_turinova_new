@@ -7,6 +7,8 @@ import {
   recalculateQuoteFeeTotals,
   type QuoteFeeKind
 } from '@/lib/quotes/fee-totals'
+import { isKioskDiscountFeeComment } from '@/lib/quotes/kiosk-discount'
+import { isPartnerOnlineDiscountFeeComment } from '@/lib/quotes/partner-online-discount'
 import { requireWritableTenant } from '@/lib/tenancy/writable-context'
 
 export type QuoteFeeActionResult =
@@ -196,6 +198,36 @@ export async function softDeleteQuoteFee(input: {
     return {
       ok: false,
       message: 'Ebben a státuszban már nem módosítható a díj.'
+    }
+  }
+
+  const { data: existingFee, error: loadFeeError } = await ctx.supabase
+    .from('quote_fees')
+    .select('id, comment')
+    .eq('id', input.feeId)
+    .eq('quote_id', input.quoteId)
+    .eq('tenant_id', tenantId)
+    .is('deleted_at', null)
+    .maybeSingle()
+
+  if (loadFeeError) {
+    console.error('softDeleteQuoteFee load', loadFeeError.message)
+    return { ok: false, message: 'Nem sikerült törölni a díjat.' }
+  }
+  if (!existingFee) {
+    return { ok: false, message: 'A díj sor nem található.' }
+  }
+  if (isPartnerOnlineDiscountFeeComment(existingFee.comment)) {
+    return {
+      ok: false,
+      message:
+        'Az Online kedvezményt a Beállítások → Online partner oldalon kapcsold ki.'
+    }
+  }
+  if (isKioskDiscountFeeComment(existingFee.comment)) {
+    return {
+      ok: false,
+      message: 'A Kiosk kedvezményt a Beállítások → Kiosk oldalon kapcsold ki.'
     }
   }
 
