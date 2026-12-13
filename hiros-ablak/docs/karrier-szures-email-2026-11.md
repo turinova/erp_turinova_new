@@ -1,64 +1,45 @@
-# Bolti eladó — 2. körös kérdőív email (kiküldés)
+# Bolti eladó — 2. körös kérdőív email (tömeges)
 
-**Közös link:** https://www.hirosablak.hu/karrier/szures  
-**Határidő:** 2026. november 21., péntek 23:59  
-**Cél:** kiválasztott jelentkezőknek (nem mass cold outreach)
-
----
-
-## Tárgyjavaslatok (A/B)
-
-1. `Bolti eladó – következő lépés (péntekig)` ← ajánlott
-2. `Hírös-Ablak: rövid kérdések a jelentkezésedhez`
-3. `[Név], egy lépés van hátra a személyes beszélgetésig`
-
-Kerüld: „teszt”, „pszichológiai”, „kötelező vizsga”, „azonnal”.
+**Link:** https://www.hirosablak.hu/karrier/szures  
+**Határidő:** 2026. december 26., péntek 23:59
+*(A kódban: `SCREENING_DEADLINE` / opcionális `CAREER_SCREENING_DEADLINE` env.)*
 
 ---
 
-## Egyszerű szöveges verzió (copy-paste)
+## Tárgy
+
+`Hírös-Ablak — bolti eladó jelentkezés, következő lépés`
+
+---
+
+## Levél szövege
 
 ```
-Szia [Név]!
+Tisztelt Jelentkező!
 
-Köszönjük, hogy jelentkeztél a Hírös-Ablak bolti eladó állására (Kecskemét, Mindszenti krt. 10.).
+Mező Dávid vagyok a Hírös-Ablak Kft.-től.
 
-A következő lépés egy rövid, kb. 8–10 perces kérdéssor. Segít, hogy a személyes beszélgetésre azokat hívjuk, akiknek valóban illik a munkarend és a bolti ritmus.
+Köszönjük jelentkezését a kecskeméti barkácsáruházunk bolti eladó pozíciójára (Mindszenti krt. 10.). Az önéletrajza alapján szimpatikusnak találtuk a jelentkezését.
 
-➡️ Kitöltöm: https://www.hirosablak.hu/karrier/szures
+A következő lépés online kérdőívünk kitöltése lenne — körülbelül 8–10 perc. Ez segít abban, hogy a személyes beszélgetésre azokat hívjuk meg, akiknek a munkarend és a bolti feladatok várhatóan megfelelnek.
 
-⏰ Határidő: péntek, 2026. november 21. 23:59
+Kérdőív: https://www.hirosablak.hu/karrier/szures
 
-Amit tudnod érdemes:
-• Nincs „jó” vagy „rossz” válasz — saját szavaiddal írj.
-• Önéletrajzot nem kérünk újra (azt már megkaptuk).
-• A munkaidő: H–P 7:30–17:00, időnként szombat 8:00–12:00.
-  Ha ez nem vállalható, nyugodtan hagyd ki a kitöltést.
+Kitöltési határidő: 2026. december 26. (péntek), 23:59
 
-A megfelelő jelentkezőkkel egyeztetünk személyes beszélgetést.
+Rövid tájékoztató:
+• Nincs helyes vagy helytelen válasz; saját tapasztalatai alapján válaszoljon.
+• A szabad szöveges válaszokat saját szavaival írja — AI-generált szöveggel a jelentkezés nem megy tovább.
+• Önéletrajzot ebben a lépésben nem kérünk újra.
+• Munkaidő: hétfő–péntek 7:30–17:00; időnként szombat 8:00–12:00.
+  Ha ez Önnek nem vállalható, a kérdőívet nem szükséges kitöltenie.
+
+A megfelelő jelentkezőkkel személyes beszélgetést egyeztetünk.
 
 Üdvözlettel,
-Hírös-Ablak csapata
-Kecskemét, Mindszenti krt. 10.
-Tel: +36 76 481 729
+Mező Dávid
+Hírös-Ablak Kft.
+6000 Kecskemét, Mindszenti krt. 10.
+Telefon: +36 30 999 2800
+www.hirosablak.hu
 ```
-
----
-
-## HTML verzió (Gmail / mail kliens)
-
-Használat: nyisd meg a `karrier-szures-email.html` fájlt böngészőben → másold a tartalmat, vagy küldd HTML-ként.
-
-## Pszichológiai ellenőrzés (miért így)
-
-| Elem | Szándék |
-|------|---------|
-| Köszönet + konkrét állás | elismerés, csökkenti a „spam” érzést |
-| „rövid, 8–10 perc” | időbecslés → kisebb elkerülés |
-| „nincs jó/rossz válasz” | csökkenti a teszt-szorongást |
-| Munkaidő kiírva + „ha nem vállalható, hagyd ki” | autonómia + önszűrés (jobb CPQA) |
-| Egy CTA | certainty-first, nem 3 link |
-| Nincs „1 napon belül válaszolunk” | nincs olyan ígéret, amit nem tartotok |
-| Kerültük: pszichoteszt, kötelező, Urgency-guilt | Meta/Ebktv + jobb hangnem |
-
-Ne írd a levélbe: „pszichológiai felmérés”, „személyiségteszt”, „csak nők / fiatalok”.

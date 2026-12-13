@@ -7,8 +7,14 @@ import {
   SCREENING_SCALE_VALUES,
   SCREENING_START,
   SCREENING_YES_NO,
+  SITU_ANGRY,
+  SITU_ANGRY_VALUES,
+  SITU_CASH,
+  SITU_CASH_VALUES,
   SITU_MAX_CHARS,
   SITU_MIN_CHARS,
+  SITU_TRIPLE,
+  SITU_TRIPLE_VALUES,
   formatHuPhoneDisplay,
   formatSalaryDisplay,
   huPhoneNationalDigits,
@@ -153,8 +159,10 @@ export default function ScreeningForm({
   const [scaleCustomer, setScaleCustomer] = useState("")
   const [scaleEnergy, setScaleEnergy] = useState("")
   const [scalePunctual, setScalePunctual] = useState("")
+  const [scaleCash, setScaleCash] = useState("")
   const [scaleMoney, setScaleMoney] = useState("")
   const [scaleAdmin, setScaleAdmin] = useState("")
+  const [scaleExcel, setScaleExcel] = useState("")
   const [scaleCalm, setScaleCalm] = useState("")
   const [scalePatience, setScalePatience] = useState("")
 
@@ -163,9 +171,14 @@ export default function ScreeningForm({
   const [situCash, setSituCash] = useState("")
   const [situLate, setSituLate] = useState("")
   const [situLikeDislike, setSituLikeDislike] = useState("")
+  const [pastedFields, setPastedFields] = useState<string[]>([])
   const [experience, setExperience] = useState("")
   const [consent, setConsent] = useState(false)
   const [website, setWebsite] = useState("")
+
+  function markPasted(field: string) {
+    setPastedFields((prev) => (prev.includes(field) ? prev : [...prev, field]))
+  }
 
   function validateStep(s: Step): FieldErrors {
     const next: FieldErrors = {}
@@ -201,8 +214,10 @@ export default function ScreeningForm({
       for (const [key, val, label] of [
         ["scaleCustomer", scaleCustomer, "ügyfélkontakt"],
         ["scalePunctual", scalePunctual, "pontosság"],
+        ["scaleCash", scaleCash, "pénztárkezelés"],
         ["scaleMoney", scaleMoney, "pénz/bizonylat"],
         ["scaleAdmin", scaleAdmin, "adminisztráció"],
+        ["scaleExcel", scaleExcel, "Excel"],
         ["scaleCalm", scaleCalm, "nyugalom"],
         ["scalePatience", scalePatience, "türelem"],
       ] as const) {
@@ -215,10 +230,16 @@ export default function ScreeningForm({
       }
     }
     if (s === 3) {
+      if (!SITU_TRIPLE_VALUES.has(situTriple as never)) {
+        next.situTriple = "Válaszd ki, mit csinálnál."
+      }
+      if (!SITU_ANGRY_VALUES.has(situAngry as never)) {
+        next.situAngry = "Válaszd ki, mit mondanál először."
+      }
+      if (!SITU_CASH_VALUES.has(situCash as never)) {
+        next.situCash = "Válaszd ki, mit tennél."
+      }
       for (const [key, val] of [
-        ["situTriple", situTriple],
-        ["situAngry", situAngry],
-        ["situCash", situCash],
         ["situLate", situLate],
         ["situLikeDislike", situLikeDislike],
       ] as const) {
@@ -278,15 +299,18 @@ export default function ScreeningForm({
           scaleCustomer,
           scaleEnergy,
           scalePunctual,
+          scaleCash,
           scaleMoney,
           scaleAdmin,
+          scaleExcel,
           scaleCalm,
           scalePatience,
-          situTriple: situTriple.trim().slice(0, SITU_MAX_CHARS),
-          situAngry: situAngry.trim().slice(0, SITU_MAX_CHARS),
-          situCash: situCash.trim().slice(0, SITU_MAX_CHARS),
+          situTriple,
+          situAngry,
+          situCash,
           situLate: situLate.trim().slice(0, SITU_MAX_CHARS),
           situLikeDislike: situLikeDislike.trim().slice(0, SITU_MAX_CHARS),
+          pastedFields: pastedFields.join(","),
           experience,
           consent: true,
           website,
@@ -493,7 +517,9 @@ export default function ScreeningForm({
             Gyors válaszok, 1–5 skála. Nincs rossz válasz — a megfelelő
             egyeztetéshez kellenek.
           </p>
-          <p className="text-xs text-black/45">1 = egyáltalán nem · 5 = nagyon</p>
+          <p className="text-xs text-black/45">
+            1 = egyáltalán nem / még nem · 5 = nagyon / magabiztosan
+          </p>
           <ChoiceGroup
             name="scaleCustomer"
             legend="Mennyire szeretsz egész nap vásárlókkal beszélni?"
@@ -522,6 +548,15 @@ export default function ScreeningForm({
             columns={5}
           />
           <ChoiceGroup
+            name="scaleCash"
+            legend="Mennyire magabiztosan kezeled a pénztárat / kasszát (nyitás, zárás, visszajáró)?"
+            options={SCALE_OPTIONS}
+            value={scaleCash}
+            onChange={setScaleCash}
+            error={errors.scaleCash}
+            columns={5}
+          />
+          <ChoiceGroup
             name="scaleMoney"
             legend="Mennyire vagy precíz pénzzel, visszajáróval, bizonylattal?"
             options={SCALE_OPTIONS}
@@ -537,6 +572,15 @@ export default function ScreeningForm({
             value={scaleAdmin}
             onChange={setScaleAdmin}
             error={errors.scaleAdmin}
+            columns={5}
+          />
+          <ChoiceGroup
+            name="scaleExcel"
+            legend="Mennyire megy az Excel (táblázat, szűrés, egyszerű képlet)?"
+            options={SCALE_OPTIONS}
+            value={scaleExcel}
+            onChange={setScaleExcel}
+            error={errors.scaleExcel}
             columns={5}
           />
           <ChoiceGroup
@@ -562,72 +606,57 @@ export default function ScreeningForm({
 
       {step === 3 && (
         <div className="grid gap-4">
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-950">
+            <p className="font-semibold">Saját szavak — AI ellenőrzés</p>
+            <p className="mt-1 leading-snug">
+              Írj röviden, saját szavaiddal. A szabad szöveges válaszokon
+              automatikus ellenőrzés is fut (hossz, sablonosság, bemásolás
+              jelei).{" "}
+              <strong>
+                AI-generált vagy bemásolt „tökéletes” szöveggel a jelentkezés
+                nem megy tovább
+              </strong>{" "}
+              személyes beszélgetésre.
+            </p>
+          </div>
           <p className="text-sm text-black/60">
-            Röviden, saját szavaiddal. Mezőnként legalább {SITU_MIN_CHARS}{" "}
-            karakter kell a beküldéshez (max. {SITU_MAX_CHARS}).
+            Először válassz a bolti helyzetekből, aztán két rövid saját válasz
+            (max. {SITU_MAX_CHARS} karakter / mező).
           </p>
-          <div>
-            <label
-              htmlFor="sc-triple"
-              className="text-sm font-medium text-black/80"
-            >
-              Három vásárló vár egyszerre. Mit csinálsz?{" "}
-              <span className="text-rose-600">*</span>
-            </label>
-            <textarea
-              id="sc-triple"
-              className={textareaBase}
-              maxLength={SITU_MAX_CHARS}
-              value={situTriple}
-              onChange={(e) => setSituTriple(e.target.value)}
-            />
-            <CharHint value={situTriple} />
-            {errors.situTriple && (
-              <p className={errBase}>{errors.situTriple}</p>
-            )}
-          </div>
-          <div>
-            <label
-              htmlFor="sc-angry"
-              className="text-sm font-medium text-black/80"
-            >
-              Egy vásárló hangos és elégedetlen. Mit mondasz először?{" "}
-              <span className="text-rose-600">*</span>
-            </label>
-            <textarea
-              id="sc-angry"
-              className={textareaBase}
-              maxLength={SITU_MAX_CHARS}
-              value={situAngry}
-              onChange={(e) => setSituAngry(e.target.value)}
-            />
-            <CharHint value={situAngry} />
-            {errors.situAngry && <p className={errBase}>{errors.situAngry}</p>}
-          </div>
-          <div>
-            <label
-              htmlFor="sc-cash"
-              className="text-sm font-medium text-black/80"
-            >
-              Eltérés van a kasszánál / visszajárónál. Mit teszel?{" "}
-              <span className="text-rose-600">*</span>
-            </label>
-            <textarea
-              id="sc-cash"
-              className={textareaBase}
-              maxLength={SITU_MAX_CHARS}
-              value={situCash}
-              onChange={(e) => setSituCash(e.target.value)}
-            />
-            <CharHint value={situCash} />
-            {errors.situCash && <p className={errBase}>{errors.situCash}</p>}
-          </div>
+          <ChoiceGroup
+            name="situTriple"
+            legend="Három vásárló vár egyszerre a barkácsáruházban. Mit csinálsz?"
+            options={SITU_TRIPLE}
+            value={situTriple}
+            onChange={setSituTriple}
+            error={errors.situTriple}
+            columns={1}
+          />
+          <ChoiceGroup
+            name="situAngry"
+            legend="Egy vásárló hangos és elégedetlen. Mit mondasz először?"
+            options={SITU_ANGRY}
+            value={situAngry}
+            onChange={setSituAngry}
+            error={errors.situAngry}
+            columns={1}
+          />
+          <ChoiceGroup
+            name="situCash"
+            legend="Eltérés van a kasszánál / visszajárónál. Mit teszel?"
+            options={SITU_CASH}
+            value={situCash}
+            onChange={setSituCash}
+            error={errors.situCash}
+            columns={1}
+          />
           <div>
             <label
               htmlFor="sc-late"
               className="text-sm font-medium text-black/80"
             >
-              Reggel 7:25, dugóban vagy. Mit csinálsz?{" "}
+              Reggel 7:25, dugóban vagy a Mindszenti felé. Mit csinálsz —
+              egy mondatban, saját szavaiddal?{" "}
               <span className="text-rose-600">*</span>
             </label>
             <textarea
@@ -636,6 +665,8 @@ export default function ScreeningForm({
               maxLength={SITU_MAX_CHARS}
               value={situLate}
               onChange={(e) => setSituLate(e.target.value)}
+              onPaste={() => markPasted("situLate")}
+              placeholder="Pl. felhívom a boltot, hogy kések…"
             />
             <CharHint value={situLate} />
             {errors.situLate && <p className={errBase}>{errors.situLate}</p>}
@@ -645,7 +676,8 @@ export default function ScreeningForm({
               htmlFor="sc-like"
               className="text-sm font-medium text-black/80"
             >
-              Mit bírsz legjobban egy bolti munkában, és mit a legkevésbé?{" "}
+              Egy konkrét dolog, amit bírsz egy bolti munkában, és egy, amit
+              nem — saját szavaiddal.{" "}
               <span className="text-rose-600">*</span>
             </label>
             <textarea
@@ -654,6 +686,8 @@ export default function ScreeningForm({
               maxLength={SITU_MAX_CHARS}
               value={situLikeDislike}
               onChange={(e) => setSituLikeDislike(e.target.value)}
+              onPaste={() => markPasted("situLikeDislike")}
+              placeholder="Pl. bírom a vásárlókkal beszélni; a sorban állást kevésbé…"
             />
             <CharHint value={situLikeDislike} />
             {errors.situLikeDislike && (
@@ -669,6 +703,10 @@ export default function ScreeningForm({
             error={errors.experience}
             columns={1}
           />
+          <p className="text-xs text-black/50">
+            Beküldés előtt: AI-val írt szabad szöveggel nem megyünk tovább
+            beszélgetésre.
+          </p>
           <label className="flex items-start gap-3 text-sm text-black/75">
             <input
               type="checkbox"

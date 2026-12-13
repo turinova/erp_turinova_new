@@ -1,11 +1,18 @@
 import { sendFormEmail } from "@/lib/mail"
 import { getJobBySlug } from "@/lib/jobs"
+import { scoreScreeningFreeText } from "@/lib/ai-text-heuristics"
 import {
   ENERGY_LABELS,
   EXPERIENCE_LABELS,
   SCREENING_SCALE_VALUES,
+  SITU_ANGRY_LABELS,
+  SITU_ANGRY_VALUES,
+  SITU_CASH_LABELS,
+  SITU_CASH_VALUES,
   SITU_MAX_CHARS,
   SITU_MIN_CHARS,
+  SITU_TRIPLE_LABELS,
+  SITU_TRIPLE_VALUES,
   START_LABELS,
   isScreeningOpen,
   isValidScreeningEmail,
@@ -132,8 +139,10 @@ export type RawFormBody = {
   scaleCustomer?: string
   scaleEnergy?: string
   scalePunctual?: string
+  scaleCash?: string
   scaleMoney?: string
   scaleAdmin?: string
+  scaleExcel?: string
   scaleCalm?: string
   scalePatience?: string
   situTriple?: string
@@ -141,6 +150,8 @@ export type RawFormBody = {
   situCash?: string
   situLate?: string
   situLikeDislike?: string
+  /** Vesszővel elválasztott mezőnevek (client paste jelzés) */
+  pastedFields?: string
   utm_source?: string
   utm_medium?: string
   utm_campaign?: string
@@ -198,15 +209,24 @@ export type CareerDeepScreening = {
   scaleEnergy: string
   scaleEnergyLabel: string
   scalePunctual: string
+  scaleCash: string
   scaleMoney: string
   scaleAdmin: string
+  scaleExcel: string
   scaleCalm: string
   scalePatience: string
   situTriple: string
+  situTripleLabel: string
   situAngry: string
+  situAngryLabel: string
   situCash: string
+  situCashLabel: string
   situLate: string
   situLikeDislike: string
+  aiRisk: "low" | "medium" | "high"
+  aiRiskLabel: string
+  aiRiskReasons: string
+  pastedFields: string
 }
 
 export type FormUtm = {
@@ -384,8 +404,10 @@ export function parseAndValidateForm(body: RawFormBody): ParseFormResult {
     const scaleCustomer = (body.scaleCustomer || "").trim()
     const scaleEnergy = (body.scaleEnergy || "").trim()
     const scalePunctual = (body.scalePunctual || "").trim()
+    const scaleCash = (body.scaleCash || "").trim()
     const scaleMoney = (body.scaleMoney || "").trim()
     const scaleAdmin = (body.scaleAdmin || "").trim()
+    const scaleExcel = (body.scaleExcel || "").trim()
     const scaleCalm = (body.scaleCalm || "").trim()
     const scalePatience = (body.scalePatience || "").trim()
     const situTriple = (body.situTriple || "").trim()
@@ -393,6 +415,11 @@ export function parseAndValidateForm(body: RawFormBody): ParseFormResult {
     const situCash = (body.situCash || "").trim()
     const situLate = (body.situLate || "").trim()
     const situLikeDislike = (body.situLikeDislike || "").trim()
+    const pastedRaw = (body.pastedFields || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s === "situLate" || s === "situLikeDislike")
+    const pastedFields = [...new Set(pastedRaw)].join(",")
 
     if (!CAREER_YES_NO.has(morningOk)) {
       return {
@@ -439,8 +466,10 @@ export function parseAndValidateForm(body: RawFormBody): ParseFormResult {
     for (const [label, value] of [
       ["ügyfélkontakt", scaleCustomer],
       ["pontosság", scalePunctual],
+      ["pénztárkezelés", scaleCash],
       ["pénz/bizonylat", scaleMoney],
       ["adminisztráció", scaleAdmin],
+      ["Excel", scaleExcel],
       ["nyugalom", scaleCalm],
       ["türelem", scalePatience],
     ] as const) {
@@ -460,14 +489,33 @@ export function parseAndValidateForm(body: RawFormBody): ParseFormResult {
       }
     }
 
-    const situFields = [
-      ["Három vásárló", situTriple],
-      ["Hangos vásárló", situAngry],
-      ["Kassza eltérés", situCash],
+    if (!SITU_TRIPLE_VALUES.has(situTriple as never)) {
+      return {
+        kind: "error",
+        error: "Válaszd ki, mit csinálnál három vásárló esetén.",
+        status: 400,
+      }
+    }
+    if (!SITU_ANGRY_VALUES.has(situAngry as never)) {
+      return {
+        kind: "error",
+        error: "Válaszd ki, mit mondanál hangos vásárlónak.",
+        status: 400,
+      }
+    }
+    if (!SITU_CASH_VALUES.has(situCash as never)) {
+      return {
+        kind: "error",
+        error: "Válaszd ki, mit tennél kassza eltérésnél.",
+        status: 400,
+      }
+    }
+
+    const freeTextFields = [
       ["Késés", situLate],
       ["Mit bírsz / nem bírsz", situLikeDislike],
     ] as const
-    for (const [label, value] of situFields) {
+    for (const [label, value] of freeTextFields) {
       if (value.length < SITU_MIN_CHARS || value.length > SITU_MAX_CHARS) {
         return {
           kind: "error",
@@ -476,6 +524,11 @@ export function parseAndValidateForm(body: RawFormBody): ParseFormResult {
         }
       }
     }
+
+    const ai = scoreScreeningFreeText({
+      texts: [situLate, situLikeDislike],
+      pastedFieldCount: pastedRaw.length,
+    })
 
     const fits =
       morningOk === "yes" && fullShiftOk === "yes" && saturdayOk === "yes"
@@ -500,15 +553,24 @@ export function parseAndValidateForm(body: RawFormBody): ParseFormResult {
       scaleEnergy,
       scaleEnergyLabel: ENERGY_LABELS[scaleEnergy] || scaleEnergy,
       scalePunctual,
+      scaleCash,
       scaleMoney,
       scaleAdmin,
+      scaleExcel,
       scaleCalm,
       scalePatience,
       situTriple,
+      situTripleLabel: SITU_TRIPLE_LABELS[situTriple] || situTriple,
       situAngry,
+      situAngryLabel: SITU_ANGRY_LABELS[situAngry] || situAngry,
       situCash,
+      situCashLabel: SITU_CASH_LABELS[situCash] || situCash,
       situLate,
       situLikeDislike,
+      aiRisk: ai.risk,
+      aiRiskLabel: ai.label,
+      aiRiskReasons: ai.reasons.join("; "),
+      pastedFields,
     }
   }
 
@@ -741,18 +803,30 @@ export async function deliverFormEmail(
       `Ügyfélkontakt: ${s.scaleCustomer}`,
       `Beszéd energiája: ${s.scaleEnergyLabel}`,
       `Pontosság: ${s.scalePunctual}`,
+      `Pénztárkezelés: ${s.scaleCash}`,
       `Pénz/bizonylat: ${s.scaleMoney}`,
       `Adminisztráció: ${s.scaleAdmin}`,
+      `Excel: ${s.scaleExcel}`,
       `Nyugalom: ${s.scaleCalm}`,
       `Türelem: ${s.scalePatience}`,
       "",
-      "Helyzetek:",
-      `Három vásárló: ${s.situTriple}`,
-      `Hangos vásárló: ${s.situAngry}`,
-      `Kassza: ${s.situCash}`,
+      "Helyzetek (választás):",
+      `Három vásárló: ${s.situTripleLabel}`,
+      `Hangos vásárló: ${s.situAngryLabel}`,
+      `Kassza: ${s.situCashLabel}`,
+      "",
+      "Szabad szöveg:",
       `Késés: ${s.situLate}`,
       `Bír / nem bír: ${s.situLikeDislike}`,
+      "",
+      `AI heurisztika: ${s.aiRiskLabel}`,
     )
+    if (s.aiRiskReasons) {
+      lines.push(`AI jelek: ${s.aiRiskReasons}`)
+    }
+    if (s.pastedFields) {
+      lines.push(`Beillesztés (mezők): ${s.pastedFields}`)
+    }
   }
   if (meta.attachment) lines.push(`Önéletrajz: ${meta.attachment.filename}`)
   if (data.utm) {
@@ -823,14 +897,36 @@ export async function deliverFormEmail(
       ? ["Pontosság (1–5)", data.screening.scalePunctual]
       : null,
     data.screening
+      ? ["Pénztárkezelés (1–5)", data.screening.scaleCash]
+      : null,
+    data.screening
       ? ["Pénz/bizonylat (1–5)", data.screening.scaleMoney]
       : null,
     data.screening
       ? ["Adminisztráció (1–5)", data.screening.scaleAdmin]
       : null,
+    data.screening
+      ? ["Excel (1–5)", data.screening.scaleExcel]
+      : null,
     data.screening ? ["Nyugalom (1–5)", data.screening.scaleCalm] : null,
     data.screening
       ? ["Türelem (1–5)", data.screening.scalePatience]
+      : null,
+    data.screening
+      ? ["Három vásárló", data.screening.situTripleLabel]
+      : null,
+    data.screening
+      ? ["Hangos vásárló", data.screening.situAngryLabel]
+      : null,
+    data.screening ? ["Kassza", data.screening.situCashLabel] : null,
+    data.screening
+      ? ["AI heurisztika", data.screening.aiRiskLabel]
+      : null,
+    data.screening?.aiRiskReasons
+      ? ["AI jelek", data.screening.aiRiskReasons]
+      : null,
+    data.screening?.pastedFields
+      ? ["Beillesztés", data.screening.pastedFields]
       : null,
     meta.attachment ? ["Önéletrajz", meta.attachment.filename] : null,
     data.utm?.source ? ["utm_source", data.utm.source] : null,
@@ -848,11 +944,8 @@ export async function deliverFormEmail(
 
   const situHtml = data.screening
     ? [
-        ["Három vásárló", data.screening.situTriple],
-        ["Hangos vásárló", data.screening.situAngry],
-        ["Kassza eltérés", data.screening.situCash],
-        ["Késés", data.screening.situLate],
-        ["Bír / nem bír", data.screening.situLikeDislike],
+        ["Késés (saját szöveg)", data.screening.situLate],
+        ["Bír / nem bír (saját szöveg)", data.screening.situLikeDislike],
       ]
         .map(
           ([k, v]) =>
@@ -885,7 +978,11 @@ ${meta.referer ? `<p style="margin-top:16px;font-size:12px;color:#666">Forrás: 
           ? [
               data.screening?.fitLabel?.startsWith("NEM")
                 ? "Karrier szűrés [NEM ILLIK]"
-                : "Karrier szűrés",
+                : data.screening?.aiRisk === "high"
+                  ? "Karrier szűrés [AI-GYANÚ]"
+                  : data.screening?.aiRisk === "medium"
+                    ? "Karrier szűrés [AI?]"
+                    : "Karrier szűrés",
               data.screening?.salaryLabel,
               data.name,
             ].filter(Boolean)

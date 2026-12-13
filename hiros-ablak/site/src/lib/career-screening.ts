@@ -3,7 +3,8 @@
  * Határidő: péntek 23:59 Europe/Budapest (kiküldés utáni hét).
  */
 
-export const SCREENING_DEADLINE = new Date("2026-11-21T23:59:59+01:00")
+/** Péntek 23:59 Europe/Budapest — frissítsd minden új 2. körös kiküldésnél. */
+export const SCREENING_DEADLINE = new Date("2026-12-26T23:59:59+01:00")
 
 export function isScreeningOpen(now = new Date()): boolean {
   const override = process.env.CAREER_SCREENING_DEADLINE?.trim()
@@ -44,9 +45,69 @@ export const SCREENING_ENERGY = [
   { value: "down", label: "Kimerít" },
 ] as const
 
-/** Szabad szöveg: ennyi karakter után mehet a beküldés / tovább. */
-export const SITU_MIN_CHARS = 10
-export const SITU_MAX_CHARS = 1200
+/** Szabad szöveg: rövid, saját szavak — AI-esszé ellen. */
+export const SITU_MIN_CHARS = 20
+export const SITU_MAX_CHARS = 220
+
+/** Helyzetek — többválasztós (AI-esszé helyett). */
+export const SITU_TRIPLE = [
+  {
+    value: "greet_queue",
+    label: "Köszönök mindenkinek, sorban / egyenként segítek, ha kell szólok kollégának",
+  },
+  {
+    value: "loud_first",
+    label: "A leghangosabb / türelmetlenebb vásárlót veszem előre",
+  },
+  {
+    value: "one_finish",
+    label: "Egyikkel végzek teljesen, a többiek várnak",
+  },
+] as const
+
+export const SITU_ANGRY = [
+  {
+    value: "calm_ask",
+    label: "Nyugodtan elnézést kérek, és megkérdezem, mi a gond",
+  },
+  {
+    value: "explain",
+    label: "Elmagyarázom, hogy miért nem mi tehetünk róla",
+  },
+  {
+    value: "manager",
+    label: "Azonnal hívom / keresem a vezetőt",
+  },
+] as const
+
+export const SITU_CASH = [
+  {
+    value: "recount",
+    label: "Újraszámolom a visszajárót / kasszát, megnyugtatón",
+  },
+  {
+    value: "manager",
+    label: "Azonnal szólok a vezetőnek / felelősnek",
+  },
+  {
+    value: "later",
+    label: "Elintézem később, most nem állok meg miatta",
+  },
+] as const
+
+export const SITU_TRIPLE_LABELS: Record<string, string> = Object.fromEntries(
+  SITU_TRIPLE.map((o) => [o.value, o.label]),
+)
+export const SITU_ANGRY_LABELS: Record<string, string> = Object.fromEntries(
+  SITU_ANGRY.map((o) => [o.value, o.label]),
+)
+export const SITU_CASH_LABELS: Record<string, string> = Object.fromEntries(
+  SITU_CASH.map((o) => [o.value, o.label]),
+)
+
+export const SITU_TRIPLE_VALUES = new Set(SITU_TRIPLE.map((o) => o.value))
+export const SITU_ANGRY_VALUES = new Set(SITU_ANGRY.map((o) => o.value))
+export const SITU_CASH_VALUES = new Set(SITU_CASH.map((o) => o.value))
 
 /** Strictebb e-mail: van @, domain, TLD. */
 export function isValidScreeningEmail(email: string): boolean {

@@ -38,6 +38,12 @@ export default function KarrierSzuresPage() {
           állás. Kb. 8–10 perc.
         </p>
 
+        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
+          <span className="font-semibold">AI ellenőrzés:</span> a szabad
+          szöveges válaszokat ellenőrizzük. AI-generált szöveggel a jelentkezés
+          nem megy tovább személyes beszélgetésre.
+        </div>
+
         <div className="mt-4 rounded-xl border border-[var(--color-brand)]/20 bg-white px-3.5 py-3 text-sm text-black/80">
           <p className="font-medium text-black/90">
             {COMPANY.address.full}
