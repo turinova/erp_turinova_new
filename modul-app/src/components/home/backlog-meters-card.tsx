@@ -3,7 +3,7 @@ import { MetricCell, MetricRow } from '@/components/home/home-metric-row'
 /** Megrendeléslista késés-szűrő — egyezik getBacklogMeters szabályával. */
 export const BACKLOG_ORDERS_HREF = '/megrendelesek?overdue=1'
 
-const LATE_HINT = 'Ígért kész nap lejárt'
+const METERS_HINT = 'Ezekben a rendelésekben'
 
 function formatMeters(n: number) {
   return `${n.toLocaleString('hu-HU', { maximumFractionDigits: 1 })} m`
@@ -25,39 +25,39 @@ export function BacklogMetersCard({
   const orderHint =
     staleOrderCount > 0
       ? orderCount > 0
-        ? `+ ${staleOrderCount} régebbi (>90 nap)`
-        : `${staleOrderCount} régebbi (>90 nap)`
+        ? `+ ${staleOrderCount} nagyon régi`
+        : `${staleOrderCount} nagyon régi`
       : orderCount > 0
-        ? LATE_HINT
-        : 'Nincs késés'
+        ? 'Már késznek kellene lennie'
+        : 'Minden időben van'
 
   return (
     <MetricRow
-      title="Késésben"
+      title="Késő megrendelések"
       href={BACKLOG_ORDERS_HREF}
-      hrefLabel="Megrendelések →"
+      hrefLabel="Lista →"
       cols={3}
     >
       <MetricCell
-        label="Szabás"
-        value={formatMeters(cuttingM)}
-        href={BACKLOG_ORDERS_HREF}
-        hint={LATE_HINT}
-        emphasize={cuttingM > 0 ? 'danger' : null}
-      />
-      <MetricCell
-        label="Élzárás"
-        value={formatMeters(edgeM)}
-        href={BACKLOG_ORDERS_HREF}
-        hint={LATE_HINT}
-        emphasize={edgeM > 0 ? 'danger' : null}
-      />
-      <MetricCell
-        label="Megrendelés"
+        label="Rendelés"
         value={String(orderCount)}
         href={BACKLOG_ORDERS_HREF}
         hint={orderHint}
         emphasize={hasLate || staleOrderCount > 0 ? 'danger' : null}
+      />
+      <MetricCell
+        label="Szabás"
+        value={formatMeters(cuttingM)}
+        href={BACKLOG_ORDERS_HREF}
+        hint={METERS_HINT}
+        emphasize={cuttingM > 0 ? 'danger' : null}
+      />
+      <MetricCell
+        label="Él"
+        value={formatMeters(edgeM)}
+        href={BACKLOG_ORDERS_HREF}
+        hint={METERS_HINT}
+        emphasize={edgeM > 0 ? 'danger' : null}
       />
     </MetricRow>
   )
