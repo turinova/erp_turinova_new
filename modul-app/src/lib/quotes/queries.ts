@@ -137,6 +137,8 @@ export type QuoteDetail = {
   accessories: QuoteAccessoryRow[]
   production_machine_id: string | null
   production_date: string | null
+  /** Ígért / várható kész nap (pult; ügyfélnek még nem). */
+  planned_ready_date: string | null
   barcode: string | null
   production_machine_name: string | null
   /** Kész-értesítő SMS utolsó sikeres küldése (stamp). */
@@ -562,6 +564,7 @@ export async function getQuoteDetail(
       updated_at,
       production_machine_id,
       production_date,
+      planned_ready_date,
       barcode,
       ready_notification_sent_at,
       cancelled_at,
@@ -683,6 +686,7 @@ export async function getQuoteDetail(
       updated_at,
       production_machine_id,
       production_date,
+      planned_ready_date,
       barcode,
       ready_notification_sent_at,
       cancelled_at,
@@ -1231,6 +1235,8 @@ export async function getQuoteDetail(
     accessories,
     production_machine_id: data.production_machine_id ?? null,
     production_date: data.production_date ?? null,
+    planned_ready_date:
+      (data.planned_ready_date as string | null)?.slice(0, 10) ?? null,
     barcode: data.barcode ?? null,
     ready_notification_sent_at:
       (data.ready_notification_sent_at as string | null) ?? null,

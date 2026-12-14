@@ -2331,6 +2331,22 @@ export function QuoteDetailClient({
                     </dd>
                   </div>
                 ) : null}
+                {!isPartner && quote.planned_ready_date ? (
+                  <div>
+                    <dt className="text-hint text-ink-secondary">
+                      Várható kész
+                    </dt>
+                    <dd className="text-ink capitalize">
+                      {new Intl.DateTimeFormat('hu-HU', {
+                        weekday: 'long',
+                        month: 'short',
+                        day: 'numeric'
+                      }).format(
+                        new Date(`${quote.planned_ready_date}T12:00:00`)
+                      )}
+                    </dd>
+                  </div>
+                ) : null}
                 {!isPartner && quote.barcode ? (
                   <div>
                     <dt className="text-hint text-ink-secondary">Vonalkód</dt>
