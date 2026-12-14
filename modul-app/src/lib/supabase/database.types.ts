@@ -33,6 +33,10 @@ export type Tenant = {
   /** Hozzáférés utolsó napja (YYYY-MM-DD). */
   access_until: string | null
   access_source: TenantAccessSource | null
+  /** Gyártási javasló: várható kész = szabásnap + N munkanap (van él) */
+  production_ready_offset_workdays: number
+  /** Gyártási javasló: él nélkül (Σ edge = 0) */
+  production_ready_offset_no_edge_workdays: number
   billing_notes: string | null
   internal_notes: string | null
   contact_phone: string | null
@@ -615,6 +619,8 @@ export type Quote = {
   project_name: string | null
   production_machine_id: string | null
   production_date: string | null
+  /** L1b: ígért kész-nap (pult); ügyfélnek csak ≥80% hit után */
+  planned_ready_date: string | null
   barcode: string | null
   in_production_at: string | null
   ready_at: string | null
@@ -808,12 +814,20 @@ export type QuotePayment = {
   deleted_at: string | null
 }
 
+export type ProductionMachineType = 'manual' | 'auto'
+
 export type ProductionMachine = {
   id: string
   tenant_id: string
   name: string
   comment: string | null
   usage_limit_per_day: number
+  /** manual = kézi rövid job; auto = nestelő */
+  machine_type: ProductionMachineType
+  /** Kisebb = előbb (Gabbiani 1, Sigma 2) */
+  priority: number
+  /** Csak manual: max egy quote fm; null = nincs küszöb */
+  max_job_fm: number | null
   active: boolean
   created_at: string
   updated_at: string
@@ -1607,6 +1621,9 @@ export type Database = {
           name: string
           comment?: string | null
           usage_limit_per_day?: number
+          machine_type?: ProductionMachineType
+          priority?: number
+          max_job_fm?: number | null
           active?: boolean
           created_at?: string
           updated_at?: string

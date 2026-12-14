@@ -4,9 +4,13 @@ import {
   BACKLOG_MAX_AGE_DAYS,
   addDaysYmd,
   budapestDayRangeIso,
-  budapestTodayYmd,
-  budapestYesterdayYmd
+  budapestTodayYmd
 } from '@/lib/home/date'
+import { loadWorkCalendar } from '@/lib/orders/late-cutoff'
+import {
+  effectivePromisedReadyYmd,
+  isPromiseOverdue
+} from '@/lib/quotes/production-eta'
 import type { PaymentStatus } from '@/lib/quotes/payment-labels'
 import type { QuoteStatus } from '@/lib/quotes/queries'
 
@@ -52,8 +56,8 @@ export type ListOrdersParams = {
   machineId?: string
   productionDate?: string
   /**
-   * Home Elmaradás KPI-val egyező ablak:
-   * ordered|in_production, production_date ≤ tegnap, max BACKLOG_MAX_AGE_DAYS.
+   * Késésben: in_production + ma > ígért kész-nap
+   * (planned_ready_date, különben gyártási nap + méretlépcső).
    * Felülírja a status / date szűrőt.
    */
   overdueOnly?: boolean
@@ -71,9 +75,10 @@ export type ListOrdersParams = {
   archivedOnly?: boolean
   /**
    * Kezdőlap KPI fókusz — a csempe számával egyező lista. Felülírja a status / date szűrőt.
-   * late: ordered|in_production, production_date < lateCutoff (lib/orders/late-cutoff).
+   * late: ugyanaz, mint overdueOnly (ígéret után).
    */
   focus?: OrderListFocus
+  /** @deprecated L1b: ígéret-alapú overdue; megmarad a hívók miatt. */
   lateCutoff?: string
   page?: number
   limit?: number
@@ -151,6 +156,7 @@ const ORDER_LIST_SELECT = `
   barcode,
   archived_at,
   ready_at,
+  planned_ready_date,
   customers ( name, email, mobile ),
   production_machines ( name )
 `
@@ -209,11 +215,16 @@ export async function listOrders(
     query = query.is('archived_at', null)
   }
 
-  if (params.focus === 'late') {
+  const promiseOverdueMode =
+    params.focus === 'late' || Boolean(params.overdueOnly)
+
+  if (promiseOverdueMode) {
+    // Széles jelölt lista — ígéret-szűrés + lapozás memóriában (lásd lent).
+    const windowStart = addDaysYmd(budapestTodayYmd(), -BACKLOG_MAX_AGE_DAYS)
     query = query
-      .in('status', SHOP_FLOOR_STATUSES)
+      .eq('status', 'in_production')
       .not('production_date', 'is', null)
-      .lt('production_date', params.lateCutoff ?? budapestYesterdayYmd())
+      .gte('production_date', windowStart)
   } else if (params.focus === 'finished_today') {
     const { startIso, endIso } = budapestDayRangeIso(budapestTodayYmd())
     query = query.eq('status', 'finished').gte('finished_at', startIso).lt('finished_at', endIso)
@@ -227,14 +238,6 @@ export async function listOrders(
       .eq('status', 'ready')
       .not('ready_at', 'is', null)
       .lt('ready_at', startIso)
-  } else if (params.overdueOnly) {
-    const yesterday = budapestYesterdayYmd()
-    const windowStart = addDaysYmd(budapestTodayYmd(), -BACKLOG_MAX_AGE_DAYS)
-    query = query
-      .in('status', SHOP_FLOOR_STATUSES)
-      .not('production_date', 'is', null)
-      .lte('production_date', yesterday)
-      .gte('production_date', windowStart)
   } else if (params.unscheduledOnly) {
     query = query
       .in('status', SHOP_FLOOR_STATUSES)
@@ -307,8 +310,7 @@ export async function listOrders(
   }
 
   const shopFloorSort =
-    params.focus === 'late' ||
-    params.overdueOnly ||
+    promiseOverdueMode ||
     params.unscheduledOnly ||
     params.todayOnly ||
     status === 'ordered' ||
@@ -325,7 +327,9 @@ export async function listOrders(
             .order('updated_at', { ascending: false })
         : query.order('updated_at', { ascending: false })
 
-  const { data, error, count } = await ordered.range(from, to)
+  const { data, error, count } = promiseOverdueMode
+    ? await ordered.range(0, 999)
+    : await ordered.range(from, to)
 
   if (error) {
     console.error('listOrders', error.message)
@@ -349,6 +353,7 @@ export async function listOrders(
     barcode: string | null
     archived_at: string | null
     ready_at: string | null
+    planned_ready_date: string | null
     customers:
       | { name: string; email: string | null; mobile: string | null }
       | { name: string; email: string | null; mobile: string | null }[]
@@ -356,9 +361,39 @@ export async function listOrders(
     production_machines: { name: string } | { name: string }[] | null
   }
 
-  const rawRows = ((data ?? []) as OrderListDbRow[]).filter((row) =>
+  let rawRows = ((data ?? []) as OrderListDbRow[]).filter((row) =>
     Boolean(row.order_number)
   )
+
+  let totalCount = count ?? 0
+
+  if (promiseOverdueMode && rawRows.length > 0) {
+    const today = budapestTodayYmd()
+    const calendar = await loadWorkCalendar(
+      supabase,
+      params.tenantId,
+      addDaysYmd(today, -BACKLOG_MAX_AGE_DAYS),
+      addDaysYmd(today, 1)
+    )
+    const metersAll = await sumMetersForQuotes(
+      supabase,
+      rawRows.map((r) => r.id)
+    )
+    rawRows = rawRows.filter((row) => {
+      const m = metersAll.get(row.id) ?? { cutting: 0, edge: 0 }
+      const promised = effectivePromisedReadyYmd({
+        productionDate: row.production_date,
+        plannedReadyDate: row.planned_ready_date,
+        fm: m.cutting,
+        hasEdge: m.edge > 0,
+        calendar
+      })
+      return isPromiseOverdue(promised, today)
+    })
+    totalCount = rawRows.length
+    rawRows = rawRows.slice(from, to + 1)
+  }
+
   const quoteIds = rawRows.map((row) => row.id)
   const paidByQuote: Record<string, number> = {}
   let metersByQuote = new Map<string, { cutting: number; edge: number }>()
@@ -418,5 +453,5 @@ export async function listOrders(
     }
   })
 
-  return { rows, total: count ?? 0, page, limit }
+  return { rows, total: totalCount, page, limit }
 }

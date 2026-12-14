@@ -300,16 +300,26 @@ insert into public.production_machines (
   tenant_id,
   name,
   usage_limit_per_day,
+  machine_type,
+  priority,
+  max_job_fm,
   active
 )
-select t.id, v.name, v.usage_limit_per_day, true
+select
+  t.id,
+  v.name,
+  v.usage_limit_per_day,
+  v.machine_type,
+  v.priority,
+  v.max_job_fm,
+  true
 from public.tenants t
 cross join (
   values
-    ('CNC 1', 100),
-    ('CNC 2', 80),
-    ('Kis rendelés', 40)
-) as v(name, usage_limit_per_day)
+    ('CNC 1', 100, 'auto', 1, null::numeric),
+    ('CNC 2', 80, 'auto', 2, null::numeric),
+    ('Kis rendelés', 40, 'manual', 10, 20::numeric)
+) as v(name, usage_limit_per_day, machine_type, priority, max_job_fm)
 where t.slug = 'demo'
   and not exists (
     select 1

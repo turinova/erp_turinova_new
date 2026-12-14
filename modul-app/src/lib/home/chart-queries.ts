@@ -15,6 +15,11 @@ import {
   mondayOfWeek,
   toBudapestYmdFromIso
 } from '@/lib/home/date'
+import { loadWorkCalendar } from '@/lib/orders/late-cutoff'
+import {
+  effectivePromisedReadyYmd,
+  isPromiseOverdue
+} from '@/lib/quotes/production-eta'
 import { fetchByIds } from '@/lib/supabase/fetch-all'
 
 export { BACKLOG_MAX_AGE_DAYS }
@@ -22,9 +27,9 @@ export { BACKLOG_MAX_AGE_DAYS }
 export type BacklogMeters = {
   cuttingM: number
   edgeM: number
-  /** Nyitott megrendelés a 90 napos ablakban (ordered | in_production). */
+  /** Gyártásban, ígért kész nap lejárt (90 napos ablak). */
   orderCount: number
-  /** Nyitott, de a 90 napos ablakon kívül — nem része a méternek. */
+  /** Gyártásban, a 90 napos ablakon kívül — nem része a méternek. */
   staleOrderCount: number
 }
 
@@ -127,53 +132,67 @@ async function sumMetersForQuotes(
 }
 
 /**
- * Elmaradás (ügyvezetői glance):
- * - status ∈ ordered | in_production
- * - production_date ≤ tegnap (mai nap nem elmaradás)
+ * Késésben (ügyvezetői glance) — ugyanaz a szabály, mint `/megrendelesek?overdue=1`:
+ * - status = in_production, nincs kész / lezárva
+ * - ígért kész nap (planned_ready_date, különben gyártási nap + méretlépcső) < ma
  * - archív / soft-delete ki
- * - méter + db: csak az utolsó BACKLOG_MAX_AGE_DAYS nap
+ * - méter + db: csak az utolsó BACKLOG_MAX_AGE_DAYS nap gyártási napjai
  * - staleOrderCount: régebbi zombik (külön hint)
  */
 export async function getBacklogMeters(
   supabase: SupabaseClient,
   tenantId: string
 ): Promise<BacklogMeters> {
+  const today = budapestTodayYmd()
   const yesterday = budapestYesterdayYmd()
-  const windowStart = addDaysYmd(budapestTodayYmd(), -BACKLOG_MAX_AGE_DAYS)
+  const windowStart = addDaysYmd(today, -BACKLOG_MAX_AGE_DAYS)
 
   const { data, error } = await supabase
     .from('quotes')
-    .select('id, ready_at, finished_at, production_date')
+    .select('id, ready_at, finished_at, production_date, planned_ready_date')
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
     .is('archived_at', null)
     .not('order_number', 'is', null)
     .not('production_date', 'is', null)
     .lte('production_date', yesterday)
-    .in('status', ['ordered', 'in_production'])
+    .eq('status', 'in_production')
 
   if (error) {
     console.error('getBacklogMeters', error.message)
-    throw new Error('Elmaradás betöltése sikertelen.')
+    throw new Error('Késésben lévő megrendelések betöltése sikertelen.')
   }
 
   const open = (data ?? []).filter(
     (q) => !isDone(q.ready_at as string | null, q.finished_at as string | null)
   )
-  const inWindow = open.filter((q) => {
-    const d = q.production_date as string
-    return d >= windowStart
-  })
+  const inWindow = open.filter(
+    (q) => (q.production_date as string) >= windowStart
+  )
   const staleOrderCount = open.length - inWindow.length
 
-  const meters = await sumMetersForQuotes(
-    supabase,
-    inWindow.map((q) => q.id)
-  )
+  const [meters, calendar] = await Promise.all([
+    sumMetersForQuotes(
+      supabase,
+      inWindow.map((q) => q.id)
+    ),
+    loadWorkCalendar(supabase, tenantId, windowStart, addDaysYmd(today, 1))
+  ])
 
   let cuttingM = 0
   let edgeM = 0
-  for (const m of meters.values()) {
+  let orderCount = 0
+  for (const q of inWindow) {
+    const m = meters.get(q.id) ?? { cutting: 0, edge: 0 }
+    const promised = effectivePromisedReadyYmd({
+      productionDate: q.production_date as string,
+      plannedReadyDate: q.planned_ready_date as string | null,
+      fm: m.cutting,
+      hasEdge: m.edge > 0,
+      calendar
+    })
+    if (!isPromiseOverdue(promised, today)) continue
+    orderCount += 1
     cuttingM += m.cutting
     edgeM += m.edge
   }
@@ -181,7 +200,7 @@ export async function getBacklogMeters(
   return {
     cuttingM: round1(cuttingM),
     edgeM: round1(edgeM),
-    orderCount: inWindow.length,
+    orderCount,
     staleOrderCount
   }
 }

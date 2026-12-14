@@ -19,7 +19,11 @@ import {
   timeToMinutes
 } from '@/lib/jelenlet/hours'
 import type { AbsenceType } from '@/lib/jelenlet/types'
-import { lateCutoffYmd } from '@/lib/orders/late-cutoff'
+import { loadWorkCalendar } from '@/lib/orders/late-cutoff'
+import {
+  effectivePromisedReadyYmd,
+  isPromiseOverdue
+} from '@/lib/quotes/production-eta'
 
 export type SalesDayPoint = {
   ymd: string
@@ -230,9 +234,7 @@ async function getHomeLapszabaszatFlow(
 >> {
   const todayRange = budapestDayRangeIso(today)
   const { startIso: fourWeeksStart } = budapestDayRangeIso(addDaysYmd(today, -28))
-  const lateBefore = await lateCutoffYmd(supabase, tenantId, today)
-
-  const [readyRes, finishedRes, paidRes, lateRes] = await Promise.all([
+  const [readyRes, finishedRes, paidRes, lateCandidatesRes] = await Promise.all([
     supabase
       .from('quotes')
       .select('ready_at, ready_notification_sent_at')
@@ -257,18 +259,59 @@ async function getHomeLapszabaszatFlow(
       .lt('payment_date', todayRange.endIso),
     supabase
       .from('quotes')
-      .select('status')
+      .select('id, status, production_date, planned_ready_date')
       .eq('tenant_id', tenantId)
       .is('deleted_at', null)
       .is('archived_at', null)
       .not('order_number', 'is', null)
-      .in('status', ['ordered', 'in_production'])
-      .lt('production_date', lateBefore)
+      .eq('status', 'in_production')
+      .not('production_date', 'is', null)
       .limit(1000)
   ])
 
-  for (const [name, r] of [['ready', readyRes], ['finished', finishedRes], ['paid', paidRes], ['late', lateRes]] as const) {
+  for (const [name, r] of [
+    ['ready', readyRes],
+    ['finished', finishedRes],
+    ['paid', paidRes],
+    ['late', lateCandidatesRes]
+  ] as const) {
     if (r.error) console.error(`getHomeLapszabaszatFlow ${name}`, r.error.message)
+  }
+
+  const lateCandidates = lateCandidatesRes.data ?? []
+  let lateCount = 0
+  if (lateCandidates.length > 0) {
+    const calendar = await loadWorkCalendar(
+      supabase,
+      tenantId,
+      addDaysYmd(today, -90),
+      addDaysYmd(today, 1)
+    )
+    const ids = lateCandidates.map((r) => r.id as string)
+    const { data: meterRows } = await supabase
+      .from('quote_material_lines')
+      .select('quote_id, cutting_length_m, edge_length_m')
+      .in('quote_id', ids)
+    const meters = new Map<string, { cutting: number; edge: number }>()
+    for (const row of meterRows ?? []) {
+      const id = row.quote_id as string
+      const prev = meters.get(id) ?? { cutting: 0, edge: 0 }
+      prev.cutting += Number(row.cutting_length_m) || 0
+      prev.edge += Number(row.edge_length_m) || 0
+      meters.set(id, prev)
+    }
+    for (const q of lateCandidates) {
+      const m = meters.get(q.id as string) ?? { cutting: 0, edge: 0 }
+      const promised = effectivePromisedReadyYmd({
+        productionDate: q.production_date as string | null,
+        plannedReadyDate: (q as { planned_ready_date?: string | null })
+          .planned_ready_date,
+        fm: m.cutting,
+        hasEdge: m.edge > 0,
+        calendar
+      })
+      if (isPromiseOverdue(promised, today)) lateCount += 1
+    }
   }
 
   const ready = { total: 0, fresh: 0, mid: 0, old: 0, noSms: 0 }
@@ -309,8 +352,8 @@ async function getHomeLapszabaszatFlow(
     collectedToday: Math.round(
       (paidRes.data ?? []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
     ),
-    lateCount: (lateRes.data ?? []).length,
-    lateNotStarted: (lateRes.data ?? []).filter((r) => r.status === 'ordered').length
+    lateCount,
+    lateNotStarted: 0
   }
 }
 

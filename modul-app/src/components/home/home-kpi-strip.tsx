@@ -44,7 +44,7 @@ export function LapszabaszatGlance({ k }: { k: HomeLapszabaszatKpis }) {
         {k.lateCount > 0 ? (
           <Link
             href="/megrendelesek?focus=late"
-            title="Megrendelve / gyártásban, a gyártási nap az előző munkanapnál régebbi"
+            title="Gyártásban, a gyártási nap az előző munkanapnál régebbi (él/lezárás vár)"
             className="ml-auto inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-hint font-medium text-warning-ink no-underline hover:underline"
           >
             <AlertTriangle className="size-3" aria-hidden />

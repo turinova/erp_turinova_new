@@ -29,7 +29,7 @@ type SearchParams = Promise<{
   machine?: string
   date?: string
   archived?: string
-  /** Home Elmaradás KPI — ordered|in_production, lejárt gyártási nap, max 90 nap. */
+  /** Műhelylista — in_production, gyártási nap < ma−1 munkanap, max 90 nap. */
   overdue?: string
   /** ordered|in_production, production_date IS NULL. */
   unscheduled?: string
@@ -115,7 +115,13 @@ async function OrdersListLoader({
     if (supabase) {
       try {
         const lateCutoff =
-          focus === 'late' ? await lateCutoffYmd(supabase, user.tenantId, budapestTodayYmd()) : undefined
+          focus === 'late' || overdueOnly
+            ? await lateCutoffYmd(
+                supabase,
+                user.tenantId,
+                budapestTodayYmd()
+              )
+            : undefined
         const [ordersResult, machineRows, methodRows, smsAddon, kpis] =
           await Promise.all([
             listOrders(supabase, {

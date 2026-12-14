@@ -61,6 +61,43 @@ Nem új entitás. Ugyanaz a `quotes` sor:
 
 Clear → vissza `ordered`.
 
+### Gyártási javasló (L1c)
+
+Dialógus megnyitáskor **előre kitölti** a gépet és a szabásnapot (nincs auto-mentés). Átütemezéskor opcionális „Új javaslat”. A dialógus csak gépet, gyártás napját és várható kész napot mutat; részletek (találat, korán, csúszás) a géptörzsben.
+
+| Szabály | Viselkedés |
+|---|---|
+| Dátum | Soha nem **ma** — legkorábbi következő munkanap (kézi aznap OK → `same_day_override`, kiesik az elfogadási %-ból). Szünnap választásakor a dialógus figyelmeztet. |
+| fm ≤ max_job_fm (kézi, Gyuri 30) | Kézi → ha tele, **ugyanaznap** automata. Kézi gép üres `max_job_fm`-mel **nem kap** javaslatot. |
+| fm > max_job_fm | Csak automata; kézi tilos |
+| Automata sorrend | Azonos napon: kisebb csúszás előbb, majd `priority`. Csúszás **nem** tolja a szabásnapot. |
+| Limit | `usage_limit_per_day` ≈ valós napi fm p75 (Gyuri 200 / Gabbiani 500 / Sigma 640, `20261074`). A terhelés a backtesztben nem jelezte előre a késést. |
+| Óriás job | Első nap, ahol a gép 50% alatt — szabad túllépni |
+| Fűrész foglalás | Csak **jövőbeli** `production_date` — lejárt nem megy a kapacitásba |
+| Kész (pult) | `computeReadyEtaYmd` — javaslat, dialógus és mentés ugyanazt hívja, munkanaptárral. Méretlépcső: nincs él &lt;80 → +1, ≥80 → +2; van él &lt;80 → +2, 80–200 → +3, ≥200 → +4. **Automata:** + csúszás, és +1 ha a szabásnap ≥2 munkanappal a gyártásba adás után van. Stuck **nem** tol. Mentés: `planned_ready_date`. **Ügyfélnek nem.** |
+| Csúszás (automata) | Elmúlt 15 WD lejárt ígéretű munkák (nyitott = miss; cancelled/törölt ki; kész nap = `ready_at`, különben `finished_at`). n&lt;8 → 0; hit&lt;75% → +1; &lt;60% → +2; **csökkentés csak ≥80%-nál** (utolsó 10 WD visszajátszva). **Kézi mindig 0.** Naponta 1× cache. |
+| Korán | Géptörzs: kész munkák hány %-a lett ≥2 WD-vel az ígéret előtt kész + átlagos eltérés. Cél &lt;25% — e fölött túl óvatos az ígéret. |
+| Copy | Automata / Kézi / gépnév — soha „autós”. |
+| Napló | `production_suggestion_events` — accepted (same_day nélkül); kész-jelöléskor `hit` az **első** ígéreten |
+
+**Késésben** (`?overdue=1`, home late): `in_production` **és** ma &gt; ígért kész (`planned_ready_date`, különben gyártási nap + ugyanaz az offset). Nem fűrész-újrapack.
+
+### Sikerkritériumok (L1b)
+
+| Metrika | Cél |
+|---|---|
+| Javaslat elfogadás (gép+nap, same_day nélkül) | Stabilan &gt; ~60% |
+| **Ígéret-találat** | `ready_at` nap ≤ `planned_ready_date` **≥ 80%** — ügyfél-ETA kapu |
+| Mérés | **Csak L1b utáni** rendelések (`planned_ready_date` / event nem null). Régi sorok kihagyva. |
+| Korai check | ~5 munkanap után: ha hit ≪ 70%, nézd a **kész-jelölés** csomagolását — ne az offsetet nyúlj |
+| Ablak | ~20 munkanap (≥~300 ready), nem 4 naptári hét (karácsony) |
+
+Ügyfél ETA: hit ≥80% **20 munkanapon**. L3: szegmenstábla + havi kalibráció.
+
+Géptörzs: `machine_type`, `priority`, `max_job_fm`. Migráció: `20261070`–`74`. Logika: `production-eta.ts`, `suggest-production.ts`, `production-machine-slip.ts`.
+
+Backteszt (5 262 Hírös rendelés, 2025-11 → 2026-12): alap lépcső 77,7% (nyitott = miss); +1 automatán ≥2 WD előre → 80,0%. Csúszás dupla eltolása +1 pont találat, +5 pont korán → elvetve.
+
 ---
 
 ## 4. Hol mit csinálj

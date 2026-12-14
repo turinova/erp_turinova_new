@@ -84,7 +84,7 @@ const FOCUS_LABEL: Record<OrderListFocus, string> = {
 }
 
 const FOCUS_HINT: Record<OrderListFocus, string> = {
-  late: 'Megrendelve / gyártásban, a gyártási nap az előző munkanapnál régebbi',
+  late: 'Gyártásban, a gyártási nap az előző munkanapnál régebbi (él/lezárás vár)',
   finished_today: 'Ma átadott rendelések (archiváltak is)',
   unpaid: 'Átadva, de nincs vagy csak részben van kifizetve',
   stale_ready: `Legalább ${STALE_READY_DAYS} napja készre állítva — utólagos lezáráshoz`
@@ -629,7 +629,7 @@ export function OrdersListClient({
               : 'border-border bg-surface text-ink-secondary hover:bg-subtle hover:text-ink'
           )}
         >
-          Elmaradás
+          Késésben
         </button>
         <button
           type="button"

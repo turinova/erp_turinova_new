@@ -3,6 +3,8 @@ import type { Metadata } from 'next'
 import { ProductionMachinesClient } from '@/components/production-machines/production-machines-client'
 import { getSessionUser } from '@/lib/auth/session'
 import { listProductionMachines } from '@/lib/production-machines/queries'
+import { loadMachineSlips } from '@/lib/quotes/production-machine-slip'
+import type { MachineSlipInfo } from '@/lib/quotes/production-machine-slip'
 import { createClient } from '@/lib/supabase/server'
 
 export const metadata: Metadata = {
@@ -14,6 +16,7 @@ export default async function GyartogepekPage() {
   const canWrite = Boolean(user?.role && user.role !== 'viewer')
 
   let rows: Awaited<ReturnType<typeof listProductionMachines>> = []
+  let slips: MachineSlipInfo[] = []
   let loadError: string | null = null
 
   if (user?.tenantId && !user.isDevSession) {
@@ -21,6 +24,22 @@ export default async function GyartogepekPage() {
     if (supabase) {
       try {
         rows = await listProductionMachines(supabase, user.tenantId)
+        const slipMap = await loadMachineSlips(supabase, user.tenantId)
+        slips = rows.map(
+          (r) =>
+            slipMap.get(r.id) ?? {
+              machineId: r.id,
+              machineName: r.name,
+              machineType: r.machine_type,
+              slipWorkdays: 0,
+              sampleN: 0,
+              hits: 0,
+              hitRate: null,
+              readyN: 0,
+              earlyN: 0,
+              meanDeviationWorkdays: null
+            }
+        )
       } catch (err) {
         loadError =
           err instanceof Error
@@ -56,5 +75,11 @@ export default async function GyartogepekPage() {
     )
   }
 
-  return <ProductionMachinesClient initialRows={rows} canWrite={canWrite} />
+  return (
+    <ProductionMachinesClient
+      initialRows={rows}
+      initialSlips={slips}
+      canWrite={canWrite}
+    />
+  )
 }

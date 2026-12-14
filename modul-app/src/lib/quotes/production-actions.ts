@@ -1,8 +1,14 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { addDaysYmd, budapestTodayYmd, toBudapestYmdFromIso } from '@/lib/home/date'
+import { loadWorkCalendar } from '@/lib/orders/late-cutoff'
+import { computeReadyEtaYmd } from '@/lib/quotes/production-eta'
+import { loadMachineSlips } from '@/lib/quotes/production-machine-slip'
 import { quoteRemainingGross } from '@/lib/quotes/payment-labels'
+import { loadQuoteCuttingAndEdgeFm } from '@/lib/quotes/suggest-production'
 import { enqueueReviewThankSms } from '@/lib/reviews/enqueue'
 import { sendQuoteReadySms } from '@/lib/sms/send-ready'
 import type { QuoteReadySmsResult } from '@/lib/sms/send-ready'
@@ -20,15 +26,70 @@ function revalidateOrderPaths(quoteId: string) {
   revalidatePath(HOME_PATH)
 }
 
+/**
+ * Találat az első ígérethez (planned_ready_date nem null).
+ * L1b előtti rendeléseknél nincs planned → kihagyva a mérésből.
+ */
+async function recordReadyHitOnFirstSuggestionEvent(input: {
+  supabase: SupabaseClient
+  tenantId: string
+  quoteId: string
+  readyAtIso: string
+}) {
+  const readyYmd = toBudapestYmdFromIso(input.readyAtIso)
+  if (!readyYmd) return
+
+  const { data: first, error } = await input.supabase
+    .from('production_suggestion_events')
+    .select('id, planned_ready_date')
+    .eq('tenant_id', input.tenantId)
+    .eq('quote_id', input.quoteId)
+    .not('planned_ready_date', 'is', null)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+
+  if (error) {
+    console.error('recordReadyHit select', error.message)
+    return
+  }
+  if (!first?.planned_ready_date) return
+
+  const planned = String(first.planned_ready_date).slice(0, 10)
+  const { error: updErr } = await input.supabase
+    .from('production_suggestion_events')
+    .update({
+      ready_date: readyYmd,
+      hit: readyYmd <= planned
+    })
+    .eq('id', first.id)
+    .eq('tenant_id', input.tenantId)
+
+  if (updErr) {
+    console.error('recordReadyHit update', updErr.message)
+  }
+}
+
 export type ProductionActionResult =
   | { ok: true }
   | { ok: false; message: string }
+
+export type SuggestionSnapshot = {
+  machineId: string
+  productionDate: string
+  readyEta: string
+  cuttingFm: number
+  edgeFm: number
+  hasEdge: boolean
+} | null
 
 export async function assignQuoteProduction(input: {
   quoteId: string
   productionMachineId: string
   productionDate: string
   barcode: string
+  /** Dialógus javaslat — elfogadás naplóhoz (opcionális). */
+  suggestionSnapshot?: SuggestionSnapshot
 }): Promise<ProductionActionResult> {
   const ctx = await requireWritableTenant()
   if (!ctx.ok) return { ok: false, message: ctx.message }
@@ -77,7 +138,7 @@ export async function assignQuoteProduction(input: {
 
   const { data: machine, error: machineError } = await ctx.supabase
     .from('production_machines')
-    .select('id, name')
+    .select('id, name, machine_type')
     .eq('id', machineId)
     .eq('tenant_id', tenantId)
     .eq('active', true)
@@ -91,9 +152,43 @@ export async function assignQuoteProduction(input: {
     }
   }
 
+  const { cuttingFm, edgeFm } = await loadQuoteCuttingAndEdgeFm(
+    ctx.supabase,
+    input.quoteId
+  )
+  const hasEdge = edgeFm > 0
+  const today = budapestTodayYmd()
+  const calendar = await loadWorkCalendar(
+    ctx.supabase,
+    tenantId,
+    productionDate < today ? productionDate : today,
+    addDaysYmd(productionDate, 21)
+  )
+  const machineType =
+    machine.machine_type === 'manual' ? 'manual' : 'auto'
+  const slips = await loadMachineSlips(ctx.supabase, tenantId, [
+    {
+      id: machine.id as string,
+      name: String(machine.name),
+      machine_type: machineType
+    }
+  ])
+  const machineSlip = slips.get(machine.id as string)?.slipWorkdays ?? 0
+  const plannedReadyDate = computeReadyEtaYmd({
+    productionDate,
+    fm: cuttingFm,
+    hasEdge,
+    machineType,
+    slipWorkdays: machineSlip,
+    todayYmd: today,
+    calendar
+  })
+  const sameDayOverride = productionDate === today
+
   const patch: Record<string, unknown> = {
     production_machine_id: machine.id,
     production_date: productionDate,
+    planned_ready_date: plannedReadyDate,
     barcode,
     status: 'in_production',
     updated_at: new Date().toISOString()
@@ -131,6 +226,40 @@ export async function assignQuoteProduction(input: {
     }
   }
 
+  const snap = input.suggestionSnapshot
+  const hadSuggestion = Boolean(snap?.machineId && snap.productionDate)
+  const accepted =
+    hadSuggestion &&
+    !sameDayOverride &&
+    snap!.machineId === machine.id &&
+    snap!.productionDate === productionDate
+
+  const { error: eventError } = await ctx.supabase
+    .from('production_suggestion_events')
+    .insert({
+      tenant_id: tenantId,
+      quote_id: input.quoteId,
+      user_id: ctx.user.id,
+      had_suggestion: hadSuggestion,
+      accepted: hadSuggestion ? accepted : null,
+      suggested_machine_id: snap?.machineId ?? null,
+      suggested_date: snap?.productionDate ?? null,
+      suggested_ready_from: snap?.readyEta ?? null,
+      suggested_ready_to: snap?.readyEta ?? null,
+      saved_machine_id: machine.id,
+      saved_date: productionDate,
+      planned_ready_date: plannedReadyDate,
+      fm: cuttingFm,
+      edge_m: edgeFm,
+      has_edge: hasEdge,
+      same_day_override: sameDayOverride
+    })
+
+  if (eventError) {
+    // Mentés sikerült — a napló másodlagos; ne bukjon el a gyártásba adás.
+    console.error('production_suggestion_events', eventError.message)
+  }
+
   revalidateOrderPaths(input.quoteId)
   return { ok: true }
 }
@@ -148,6 +277,7 @@ export async function clearQuoteProduction(
     .update({
       production_machine_id: null,
       production_date: null,
+      planned_ready_date: null,
       barcode: null,
       status: 'ordered',
       updated_at: new Date().toISOString()
@@ -189,12 +319,13 @@ export async function markQuoteReady(
 
   const tenantId = ctx.user.tenantId!
 
+  const readyAtIso = new Date().toISOString()
   const { data: updated, error } = await ctx.supabase
     .from('quotes')
     .update({
       status: 'ready',
-      ready_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
+      ready_at: readyAtIso,
+      updated_at: readyAtIso
     })
     .eq('id', quoteId)
     .eq('tenant_id', tenantId)
@@ -214,6 +345,13 @@ export async function markQuoteReady(
       message: 'Csak gyártásban lévő megrendelés állítható készre.'
     }
   }
+
+  await recordReadyHitOnFirstSuggestionEvent({
+    supabase: ctx.supabase,
+    tenantId,
+    quoteId,
+    readyAtIso
+  })
 
   let sms: QuoteReadySmsResult | null = null
   if (options && typeof options.sendSms === 'boolean') {

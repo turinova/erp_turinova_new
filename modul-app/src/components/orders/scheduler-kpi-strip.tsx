@@ -295,12 +295,12 @@ export function SchedulerKpiStrip({
             />
           </div>
           <CompactMetric
-            label="Elmaradás"
+            label="Késésben"
             value={String(data.overdue.count)}
             hint={
               data.overdue.count === 0
-                ? 'Nincs lejárat'
-                : `${formatM(data.overdue.cuttingM)} szabás`
+                ? 'Nincs ígéret utáni'
+                : `${formatM(data.overdue.cuttingM)} · ígéret után`
             }
             href="/megrendelesek?overdue=1"
             emphasize={data.overdue.count > 0 ? 'danger' : null}

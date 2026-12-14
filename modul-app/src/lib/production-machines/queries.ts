@@ -1,10 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import type { ProductionMachineType } from '@/lib/supabase/database.types'
+
 export type ProductionMachineListItem = {
   id: string
   name: string
   comment: string | null
   usage_limit_per_day: number
+  machine_type: ProductionMachineType
+  priority: number
+  max_job_fm: number | null
   active: boolean
   created_at: string
   updated_at: string
@@ -22,10 +27,11 @@ export async function listProductionMachines(
   const { data, error } = await supabase
     .from('production_machines')
     .select(
-      'id, name, comment, usage_limit_per_day, active, created_at, updated_at'
+      'id, name, comment, usage_limit_per_day, machine_type, priority, max_job_fm, active, created_at, updated_at'
     )
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
+    .order('priority', { ascending: true })
     .order('name', { ascending: true })
 
   if (error) {
@@ -34,8 +40,19 @@ export async function listProductionMachines(
   }
 
   return (data ?? []).map((row) => ({
-    ...row,
-    usage_limit_per_day: Number(row.usage_limit_per_day)
+    id: row.id as string,
+    name: String(row.name),
+    comment: (row.comment as string | null) ?? null,
+    usage_limit_per_day: Number(row.usage_limit_per_day),
+    machine_type: row.machine_type === 'manual' ? 'manual' : 'auto',
+    priority: Number(row.priority) || 100,
+    max_job_fm:
+      row.max_job_fm == null || row.max_job_fm === ''
+        ? null
+        : Number(row.max_job_fm),
+    active: Boolean(row.active),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at)
   }))
 }
 
@@ -50,6 +67,7 @@ export async function listActiveProductionMachines(
     .eq('tenant_id', tenantId)
     .eq('active', true)
     .is('deleted_at', null)
+    .order('priority', { ascending: true })
     .order('name', { ascending: true })
 
   if (error) {

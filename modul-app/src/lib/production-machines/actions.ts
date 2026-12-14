@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { requireWritableTenant } from '@/lib/tenancy/writable-context'
+import type { ProductionMachineType } from '@/lib/supabase/database.types'
 
 export type ProductionMachineActionResult =
   | { ok: true }
@@ -65,10 +66,59 @@ function parseUsageLimit(raw: string):
   return { ok: true, value }
 }
 
+function parsePriority(raw: string):
+  | { ok: true; value: number }
+  | { ok: false; message: string; fieldErrors: Record<string, string> } {
+  const value = Number(raw.trim().replace(/\s/g, ''))
+  if (!Number.isFinite(value) || !Number.isInteger(value) || value < 1 || value > 10000) {
+    return {
+      ok: false,
+      message: 'Ellenőrizd a megadott adatokat.',
+      fieldErrors: { priority: 'Egész szám 1–10000 (kisebb = előbb).' }
+    }
+  }
+  return { ok: true, value }
+}
+
+function parseMaxJobFm(
+  raw: string,
+  machineType: ProductionMachineType
+):
+  | { ok: true; value: number | null }
+  | { ok: false; message: string; fieldErrors: Record<string, string> } {
+  const trimmed = raw.trim().replace(/\s/g, '').replace(',', '.')
+  if (machineType === 'auto') {
+    return { ok: true, value: null }
+  }
+  if (trimmed === '') {
+    return {
+      ok: false,
+      message: 'Ellenőrizd a megadott adatokat.',
+      fieldErrors: { maxJobFm: 'Kézi gépnél add meg a max. job fm-et (pl. 30).' }
+    }
+  }
+  const value = Number(trimmed)
+  if (!Number.isFinite(value) || value <= 0) {
+    return {
+      ok: false,
+      message: 'Ellenőrizd a megadott adatokat.',
+      fieldErrors: { maxJobFm: 'Pozitív számot adj meg.' }
+    }
+  }
+  return { ok: true, value }
+}
+
+function parseMachineType(raw: string): ProductionMachineType {
+  return raw === 'manual' ? 'manual' : 'auto'
+}
+
 export async function createProductionMachine(input: {
   name: string
   comment: string
   usageLimitPerDayRaw: string
+  machineType: string
+  priorityRaw: string
+  maxJobFmRaw: string
   active: boolean
 }): Promise<ProductionMachineActionResult> {
   const ctx = await requireWritableTenant()
@@ -80,6 +130,13 @@ export async function createProductionMachine(input: {
   const limit = parseUsageLimit(input.usageLimitPerDayRaw)
   if (!limit.ok) return limit
 
+  const machineType = parseMachineType(input.machineType)
+  const priority = parsePriority(input.priorityRaw)
+  if (!priority.ok) return priority
+
+  const maxJob = parseMaxJobFm(input.maxJobFmRaw, machineType)
+  if (!maxJob.ok) return maxJob
+
   const comment = input.comment.trim()
 
   const { error } = await ctx.supabase.from('production_machines').insert({
@@ -87,6 +144,9 @@ export async function createProductionMachine(input: {
     name: validated.name,
     comment: comment === '' ? null : comment,
     usage_limit_per_day: limit.value,
+    machine_type: machineType,
+    priority: priority.value,
+    max_job_fm: maxJob.value,
     active: input.active
   })
 
@@ -108,6 +168,9 @@ export async function updateProductionMachine(input: {
   name: string
   comment: string
   usageLimitPerDayRaw: string
+  machineType: string
+  priorityRaw: string
+  maxJobFmRaw: string
   active: boolean
 }): Promise<ProductionMachineActionResult> {
   const ctx = await requireWritableTenant()
@@ -119,6 +182,13 @@ export async function updateProductionMachine(input: {
   const limit = parseUsageLimit(input.usageLimitPerDayRaw)
   if (!limit.ok) return limit
 
+  const machineType = parseMachineType(input.machineType)
+  const priority = parsePriority(input.priorityRaw)
+  if (!priority.ok) return priority
+
+  const maxJob = parseMaxJobFm(input.maxJobFmRaw, machineType)
+  if (!maxJob.ok) return maxJob
+
   const comment = input.comment.trim()
 
   const { data, error } = await ctx.supabase
@@ -127,6 +197,9 @@ export async function updateProductionMachine(input: {
       name: validated.name,
       comment: comment === '' ? null : comment,
       usage_limit_per_day: limit.value,
+      machine_type: machineType,
+      priority: priority.value,
+      max_job_fm: maxJob.value,
       active: input.active,
       updated_at: new Date().toISOString()
     })

@@ -1,12 +1,23 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import {
+  ArrowRight,
+  CircleCheck,
+  Info,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  Undo2
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/patterns/confirm-dialog'
 import { FormField } from '@/components/patterns/form-field'
+import { StatusBadge } from '@/components/patterns/status-badge'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import {
   Dialog,
   DialogContent,
@@ -18,11 +29,16 @@ import {
 import { Input } from '@/components/ui/input'
 import { MenuSelect } from '@/components/ui/menu-select'
 import type { ProductionMachineOption } from '@/lib/production-machines/queries'
+import { formatShortDay } from '@/lib/partner/order-status-copy'
 import {
   assignQuoteProduction,
   clearQuoteProduction
 } from '@/lib/quotes/production-actions'
+import { isWorkdayYmd } from '@/lib/orders/late-cutoff'
+import { computeReadyEtaYmd } from '@/lib/quotes/production-eta'
 import { defaultProductionDateIso } from '@/lib/quotes/production-utils'
+import { suggestQuoteProduction } from '@/lib/quotes/suggest-production-action'
+import type { ProductionSuggestion } from '@/lib/quotes/suggest-production'
 import { normalizeScannerBarcode } from '@/lib/scanner/normalize-wedge'
 
 type ExistingAssignment = {
@@ -39,6 +55,43 @@ type AssignProductionDialogProps = {
   machines: ProductionMachineOption[]
   existing: ExistingAssignment
   onSuccess: () => void
+}
+
+function formatWeekdayHu(ymd: string): string {
+  try {
+    return new Intl.DateTimeFormat('hu-HU', { weekday: 'long' }).format(
+      new Date(`${ymd}T12:00:00`)
+    )
+  } catch {
+    return ''
+  }
+}
+
+function formatDayLabel(ymd: string): string {
+  const weekday = formatWeekdayHu(ymd)
+  const label = weekday
+    ? `${weekday}, ${formatShortDay(ymd)}`
+    : formatShortDay(ymd)
+  return label.charAt(0).toUpperCase() + label.slice(1)
+}
+
+/** Gép chip — ugyanaz a nav soft paletta, mint a megrendeléslistán. */
+const MACHINE_CHIP_STYLES = [
+  'bg-nav-blue-soft text-nav-blue-ink',
+  'bg-nav-teal-soft text-nav-teal-ink',
+  'bg-nav-violet-soft text-nav-violet-ink',
+  'bg-nav-amber-soft text-nav-amber-ink',
+  'bg-nav-rose-soft text-nav-rose-ink',
+  'bg-nav-emerald-soft text-nav-emerald-ink',
+  'bg-nav-cyan-soft text-nav-cyan-ink'
+] as const
+
+function machineChipClass(key: string): string {
+  let h = 0
+  for (let i = 0; i < key.length; i++) {
+    h = (h * 31 + key.charCodeAt(i)) >>> 0
+  }
+  return MACHINE_CHIP_STYLES[h % MACHINE_CHIP_STYLES.length]!
 }
 
 export function AssignProductionDialog({
@@ -61,27 +114,109 @@ export function AssignProductionDialog({
   const [loading, setLoading] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [suggestion, setSuggestion] = useState<ProductionSuggestion | null>(
+    null
+  )
+  const [suggestLoading, setSuggestLoading] = useState(false)
+  const [suggestNote, setSuggestNote] = useState<string | null>(null)
+  const [dirty, setDirty] = useState(false)
 
   useEffect(() => {
     if (!open) return
-    setMachineId(
-      existing?.productionMachineId &&
-        machines.some((m) => m.id === existing.productionMachineId)
-        ? existing.productionMachineId
-        : (machines[0]?.id ?? '')
-    )
-    setProductionDate(
-      existing?.productionDate ?? defaultProductionDateIso()
-    )
+
     setBarcode(
-      existing?.barcode
-        ? normalizeScannerBarcode(existing.barcode)
-        : ''
+      existing?.barcode ? normalizeScannerBarcode(existing.barcode) : ''
     )
     setError(null)
-    const id = window.setTimeout(() => barcodeRef.current?.focus(), 50)
-    return () => window.clearTimeout(id)
-  }, [open, existing, machines])
+    setDirty(false)
+    setSuggestion(null)
+    setSuggestNote(null)
+
+    if (isEdit) {
+      setMachineId(
+        existing?.productionMachineId &&
+          machines.some((m) => m.id === existing.productionMachineId)
+          ? existing.productionMachineId
+          : (machines[0]?.id ?? '')
+      )
+      setProductionDate(
+        existing?.productionDate ?? defaultProductionDateIso()
+      )
+    } else {
+      setMachineId(machines[0]?.id ?? '')
+      setProductionDate(defaultProductionDateIso())
+    }
+
+    const focusId = window.setTimeout(() => barcodeRef.current?.focus(), 50)
+
+    let cancelled = false
+    if (!isEdit && machines.length > 0) {
+      setSuggestLoading(true)
+      void suggestQuoteProduction(quoteId).then((result) => {
+        if (cancelled) return
+        setSuggestLoading(false)
+        if (!result.ok) {
+          setSuggestNote(result.message)
+          return
+        }
+        if (!result.suggestion) {
+          setSuggestNote(
+            'Nincs automatikus javaslat (hiányzó fm vagy tele a horizont) — válassz kézzel.'
+          )
+          return
+        }
+        const s = result.suggestion
+        setSuggestion(s)
+        if (machines.some((m) => m.id === s.machineId)) {
+          setMachineId(s.machineId)
+        }
+        setProductionDate(s.productionDate)
+        setDirty(false)
+      })
+    }
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(focusId)
+    }
+  }, [open, existing, machines, quoteId, isEdit])
+
+  function applySuggestion() {
+    if (!suggestion) return
+    if (machines.some((m) => m.id === suggestion.machineId)) {
+      setMachineId(suggestion.machineId)
+    }
+    setProductionDate(suggestion.productionDate)
+    setDirty(false)
+  }
+
+  async function requestFreshSuggestion() {
+    setSuggestLoading(true)
+    setSuggestNote(null)
+    try {
+      const result = await suggestQuoteProduction(quoteId)
+      if (!result.ok) {
+        setSuggestNote(result.message)
+        setSuggestion(null)
+        return
+      }
+      if (!result.suggestion) {
+        setSuggestNote(
+          'Nincs automatikus javaslat — válassz kézzel.'
+        )
+        setSuggestion(null)
+        return
+      }
+      setSuggestion(result.suggestion)
+      if (machines.some((m) => m.id === result.suggestion!.machineId)) {
+        setMachineId(result.suggestion.machineId)
+      }
+      setProductionDate(result.suggestion.productionDate)
+      setDirty(false)
+    } finally {
+      setSuggestLoading(false)
+    }
+  }
 
   async function handleSubmit() {
     if (!machineId) {
@@ -109,7 +244,17 @@ export function AssignProductionDialog({
         quoteId,
         productionMachineId: machineId,
         productionDate,
-        barcode: normalizedBarcode
+        barcode: normalizedBarcode,
+        suggestionSnapshot: suggestion
+          ? {
+              machineId: suggestion.machineId,
+              productionDate: suggestion.productionDate,
+              readyEta: suggestion.readyEta,
+              cuttingFm: suggestion.cuttingFm,
+              edgeFm: suggestion.edgeFm,
+              hasEdge: suggestion.hasEdge
+            }
+          : null
       })
       if (!result.ok) {
         setError(result.message)
@@ -145,6 +290,41 @@ export function AssignProductionDialog({
     }
   }
 
+  const busy = loading || clearing || suggestLoading
+
+  const calendar = useMemo(
+    () => new Map(suggestion?.calendarEntries ?? []),
+    [suggestion]
+  )
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(productionDate)
+  const isOffDay =
+    Boolean(suggestion) && validDate && !isWorkdayYmd(productionDate, calendar)
+
+  const displayReadyYmd = suggestion
+    ? validDate
+      ? computeReadyEtaYmd({
+          productionDate,
+          fm: suggestion.cuttingFm,
+          hasEdge: suggestion.hasEdge,
+          machineType:
+            suggestion.machineTypes[machineId] ??
+            suggestion.machineTypes[suggestion.machineId] ??
+            'auto',
+          slipWorkdays: suggestion.machineSlips[machineId] ?? 0,
+          todayYmd: suggestion.todayYmd,
+          calendar
+        })
+      : suggestion.readyEta
+    : null
+
+  const selectedMachineName =
+    machines.find((m) => m.id === machineId)?.name ?? suggestion?.machineName
+
+  const cutYmd = productionDate || suggestion?.productionDate || ''
+  const chipKey =
+    machineId || suggestion?.machineId || suggestion?.machineName || ''
+  const chipName = selectedMachineName ?? suggestion?.machineName ?? ''
+
   return (
     <>
       <Dialog
@@ -165,6 +345,149 @@ export function AssignProductionDialog({
           </DialogHeader>
 
           <div className="space-y-3">
+            {!isEdit || suggestion || suggestNote || suggestLoading ? (
+              <div
+                className={
+                  suggestion || suggestLoading
+                    ? 'rounded-md border border-border bg-surface px-3 py-2'
+                    : 'rounded-md border border-info/25 bg-info-soft px-3 py-2 text-body text-info-ink'
+                }
+                aria-busy={suggestLoading}
+              >
+                {suggestLoading ? (
+                  <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2">
+                    <Loader2
+                      className="size-5 shrink-0 animate-spin text-ink-muted"
+                      aria-hidden
+                    />
+                    <span className="text-body text-ink-secondary">
+                      Javaslat számítása
+                    </span>
+                    <div className="ml-auto flex items-center gap-3">
+                      <div className="h-4 w-24 animate-pulse rounded bg-subtle" />
+                      <ArrowRight
+                        className="size-4 text-ink-muted/50"
+                        aria-hidden
+                      />
+                      <div className="h-6 w-32 animate-pulse rounded-md bg-subtle" />
+                    </div>
+                  </div>
+                ) : suggestion ? (
+                  <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2">
+                    <div className="flex items-center gap-2">
+                      {dirty ? (
+                        <Pencil
+                          className="size-[18px] shrink-0 text-ink-muted"
+                          aria-hidden
+                        />
+                      ) : (
+                        <CircleCheck
+                          className="size-5 shrink-0 text-success"
+                          aria-label="Javasolt"
+                        />
+                      )}
+                      <span
+                        className={cn(
+                          'inline-flex max-w-[10rem] truncate rounded-sm px-2 py-0.5 text-[13px] font-semibold',
+                          machineChipClass(chipKey)
+                        )}
+                        title={chipName}
+                      >
+                        {chipName}
+                      </span>
+                      {dirty ? (
+                        <StatusBadge tone="warning">Módosítva</StatusBadge>
+                      ) : null}
+                    </div>
+
+                    <div className="ml-auto flex items-center gap-3">
+                      <div className="min-w-0">
+                        <p className="text-hint text-ink-muted">Gyártás</p>
+                        <p className="text-body font-medium text-ink">
+                          {formatDayLabel(cutYmd)}
+                        </p>
+                      </div>
+                      {displayReadyYmd ? (
+                        <>
+                          <ArrowRight
+                            className="size-4 shrink-0 text-ink-muted"
+                            aria-hidden
+                          />
+                          <div className="min-w-0">
+                            <p className="text-hint text-ink-muted">
+                              Várható kész
+                            </p>
+                            <p className="rounded-md bg-success-soft px-2 py-0.5 text-[16px] font-semibold leading-snug text-success-ink">
+                              {formatDayLabel(displayReadyYmd)}
+                            </p>
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {dirty || isEdit ? (
+                      <div className="flex w-full justify-end gap-1">
+                        {dirty ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={applySuggestion}
+                          >
+                            <Undo2 className="size-3.5" aria-hidden />
+                            Javaslat vissza
+                          </Button>
+                        ) : null}
+                        {isEdit ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => void requestFreshSuggestion()}
+                          >
+                            <RefreshCw className="size-3.5" aria-hidden />
+                            Új javaslat
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <p className="flex items-center gap-2">
+                      <Info className="size-4 shrink-0" aria-hidden />
+                      {suggestNote ?? 'Válassz gépet és napot.'}
+                    </p>
+                    {isEdit ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void requestFreshSuggestion()}
+                      >
+                        Javaslat kérése
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            ) : isEdit ? (
+              <div className="flex justify-start">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void requestFreshSuggestion()}
+                >
+                  Új javaslat
+                </Button>
+              </div>
+            ) : null}
+
             <FormField label="Gyártógép" htmlFor="assign-machine" required>
               {machines.length === 0 ? (
                 <p className="rounded-md border border-warning/30 bg-warning-soft p-2 text-body text-warning-ink">
@@ -181,7 +504,7 @@ export function AssignProductionDialog({
                 <MenuSelect
                   id="assign-machine"
                   value={machineId}
-                  disabled={loading}
+                  disabled={busy}
                   allowEmpty={false}
                   portal={false}
                   placeholder="Válassz gépet…"
@@ -189,7 +512,10 @@ export function AssignProductionDialog({
                     value: m.id,
                     label: m.name
                   }))}
-                  onChange={setMachineId}
+                  onChange={(v) => {
+                    setMachineId(v)
+                    setDirty(true)
+                  }}
                 />
               )}
             </FormField>
@@ -203,9 +529,17 @@ export function AssignProductionDialog({
                 id="assign-date"
                 type="date"
                 value={productionDate}
-                onChange={(e) => setProductionDate(e.target.value)}
-                disabled={loading}
+                onChange={(e) => {
+                  setProductionDate(e.target.value)
+                  setDirty(true)
+                }}
+                disabled={busy}
               />
+              {isOffDay ? (
+                <p className="mt-1 text-hint text-warning-ink" role="status">
+                  Ez szünnap — válassz munkanapot.
+                </p>
+              ) : null}
             </FormField>
 
             <FormField
@@ -222,7 +556,7 @@ export function AssignProductionDialog({
                   setBarcode(normalizeScannerBarcode(e.target.value))
                 }
                 placeholder="Beolvasás vagy kézi megadás"
-                disabled={loading}
+                disabled={busy}
                 autoComplete="off"
               />
             </FormField>
@@ -240,7 +574,7 @@ export function AssignProductionDialog({
                 <Button
                   type="button"
                   variant="danger"
-                  disabled={loading || clearing}
+                  disabled={busy}
                   onClick={() => setClearConfirmOpen(true)}
                 >
                   Gyártás törlése
@@ -252,7 +586,7 @@ export function AssignProductionDialog({
                 ref={cancelRef}
                 type="button"
                 variant="secondary"
-                disabled={loading || clearing}
+                disabled={busy}
                 onClick={() => onOpenChange(false)}
               >
                 Mégse
@@ -261,7 +595,7 @@ export function AssignProductionDialog({
                 type="button"
                 variant="primary"
                 loading={loading}
-                disabled={loading || clearing || machines.length === 0}
+                disabled={busy || machines.length === 0}
                 onClick={() => void handleSubmit()}
               >
                 {isEdit ? 'Módosítás' : 'Gyártásba adás'}

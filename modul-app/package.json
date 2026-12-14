@@ -26,6 +26,7 @@
     "test:kiosk-customer-match": "npx --yes tsx --test src/lib/kiosk/customer-match-rules.test.ts",
     "test:kiosk-leftover": "npx --yes tsx --test src/lib/kiosk/leftover.test.ts",
     "test:partner-price-check": "npx --yes tsx --test src/lib/quotes/partner-price-check.test.ts",
+    "test:suggest-production": "npx --yes tsx --test src/lib/quotes/suggest-production.test.ts src/lib/quotes/production-eta.test.ts src/lib/quotes/production-machine-slip.test.ts",
     "test:auto-proforma-rules": "npx --yes tsx --test src/lib/partner/auto-proforma-rules.test.ts",
     "test:payment-method-kinds": "npx --yes tsx --test src/lib/payment-methods/kinds.test.ts",
     "test:simplesms-phone": "npx --yes tsx --test src/lib/sms/simplesms-phone.test.ts",
