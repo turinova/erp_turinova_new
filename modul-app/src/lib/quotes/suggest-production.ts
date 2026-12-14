@@ -322,15 +322,7 @@ export async function computeProductionSuggestion(
     m.set(mid, (m.get(mid) ?? 0) + fm)
   }
 
-  const slipMap = await loadMachineSlips(
-    supabase,
-    tenantId,
-    machines.map((m) => ({
-      id: m.id,
-      name: m.name,
-      machine_type: m.machine_type
-    }))
-  )
+  const slipMap = await loadMachineSlips(supabase, tenantId)
   const slipByMachineId = slipsRecord(slipMap)
 
   const slot = pickProductionSlot({

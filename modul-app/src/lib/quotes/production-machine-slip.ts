@@ -150,12 +150,7 @@ function emptyInfo(
  */
 export async function loadMachineSlips(
   supabase: SupabaseClient,
-  tenantId: string,
-  _machinesHint?: Array<{
-    id: string
-    name: string
-    machine_type: 'manual' | 'auto'
-  }>
+  tenantId: string
 ): Promise<Map<string, MachineSlipInfo>> {
   const today = budapestTodayYmd()
   const cached = slipCacheByTenant.get(tenantId)

@@ -166,13 +166,7 @@ export async function assignQuoteProduction(input: {
   )
   const machineType =
     machine.machine_type === 'manual' ? 'manual' : 'auto'
-  const slips = await loadMachineSlips(ctx.supabase, tenantId, [
-    {
-      id: machine.id as string,
-      name: String(machine.name),
-      machine_type: machineType
-    }
-  ])
+  const slips = await loadMachineSlips(ctx.supabase, tenantId)
   const machineSlip = slips.get(machine.id as string)?.slipWorkdays ?? 0
   const plannedReadyDate = computeReadyEtaYmd({
     productionDate,
