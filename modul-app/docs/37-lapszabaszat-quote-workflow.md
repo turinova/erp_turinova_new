@@ -1,6 +1,6 @@
 # 37 — Lapszabászat árajánlat → gyártás workflow
 
-**Route:** `/ajanlatok`, `/ajanlatok/[id]`, `/ajanlatok/bizonylatok`, `/megrendelesek`, `/scanner`, `/opti`  
+**Route:** `/ajanlatok`, `/ajanlatok/[id]`, `/ajanlatok/bizonylatok`, `/gyartas`, `/megrendelesek`, `/scanner`, `/opti`  
 **Tábla:** `quotes` (ugyanaz a sor végig)  
 **Kapcsolat:** [23](23-lapszabaszat-addon.md), [36](36-szamlazas-workflow.md)  
 **Nem ez:** termék árajánlat [32](32-arajanlat-workflow.md) (`/ertekesitesek/arajanlatok`)
@@ -135,6 +135,25 @@ Gyors chip: **Ma** / **Elmaradás** / **Nincs ütemezve**. Sort: `production_dat
 | Elmaradás / Ütemezetlen | db + fm | szám; sáv csak ha count > 0 (0 → nincs viz) | overdue / unscheduled |
 
 Nincs pie/radial a stripben — horizontal fill, kevés white space. Query: `scheduler-kpi-queries.ts`.
+
+### Napi gyártás board (`/gyartas`)
+
+Műhely / nagy monitor: **kapacitás-szeletes** nap/hét nézet (CutPanel), nem a megrendelés-lista.
+
+| | |
+|---|---|
+| Default | **Nap** — DayStrip (H–P) + gépenként nagy % + `CutPanel` (szelet = szabás fm, tint = szabad, danger vonal = túl) + job lista |
+| Hét | Gép × H–P: nagy %, `freeLabel`, sm CutPanel; cella → nap |
+| Idő navigáció | egy sor: cím · **Ma** · ‹ naptár › · Nap\|Hét (nincs subtitle / % / késés chip / Megrendelések a boardon) |
+| Job | projektnév · cut m · `EdgeBadge`; szelet = kijelölés; **egész kártya** → detail |
+| Késés | kompakt **Késők** lista (globális nyitott + ígéret lejárt); jobkártya stílus, meta: `Késik · gép · nap`; nincs kapacitás-javaslat / danger panel. Szelet danger csík másodlagos. Katt = detail |
+| Státusz a boardon | `ordered` · `in_production` · **`ready`** · **`finished`** (múltnap / archív is); nem: draft, cancelled. Kész/átadva halkabb + „Kész”/„Átadva” |
+| Gépszín | stabil index→szín CSS `--m-*` (szelet azonosítás; nem nav leaf-rainbow) |
+| Jog | `product_features` `/gyartas` + lapszabászat addon (`20261075`) |
+| Query / UI | `week-day-plans.ts` · `components/gyartas/*` |
+| Nav | Gyártás → Lapszabászat → **Napi gyártás** |
+
+Nincs Gantt/drag/fizetés. Auto-refresh ~60 mp.
 
 **Opti panelfelvitel import** (szöveg / Excel / kép, Korpus él): tervezet [47](47-opti-panel-import.md).
 

@@ -385,7 +385,7 @@ Minden CE funkciósor leképezve. Ha nálunk nincs: `—` (nem felejtés).
 | Email küldés | ◐ | ◐ | ◐ | ◐ | |
 | Kép / leírás az ajánlaton | ◐ | ◐ | ◐ | ◐ | |
 | **Lapszab** árajánlat / Opti | — | — | — | ● | `/ajanlatok`, `/opti` |
-| Lapszab → megrendelés / gyártás | — | — | — | ● | `/megrendelesek` |
+| Lapszab → megrendelés / gyártás | — | — | — | ● | `/megrendelesek`, `/gyartas` |
 | Quote-ready SMS | — | — | — | ◐ | 89 Ft/db |
 
 **Edge:** `/ertekesitesek/arajanlatok` ≠ `/ajanlatok` (lapszab).
@@ -461,6 +461,7 @@ Minden CE funkciósor leképezve. Ha nálunk nincs: `—` (nem felejtés).
 | Opti futtatás | — | — | — | ● | `/opti` |
 | Lapszab árajánlatok | — | — | — | ● | `/ajanlatok` |
 | Megrendelések / gyártás | — | — | — | ● | `/megrendelesek` |
+| Napi gyártás board | — | — | — | ● | `/gyartas` |
 | Scanner | — | — | — | ● | `/scanner` |
 | Átvételi blokk (hőnyomtató) | — | — | — | ● | beállítás + print |
 | Partner portal | — | — | — | ● | `/partner/...` |
@@ -540,7 +541,7 @@ Minden tenant app route besorolva:
 | `/pos`, `/pos/beallitasok`, `/pos/pda` | B4 |
 | `/ugyfelrendelesek*` | B5 |
 | `/szamlak*`, `/penzugy*` | B2, B18 |
-| `/ajanlatok*`, `/megrendelesek`, `/opti`, `/scanner` | C1 |
+| `/ajanlatok*`, `/gyartas`, `/megrendelesek`, `/opti`, `/scanner` | C1 |
 | `/jelenlet*`, `/dolgozok*` | C2 |
 | `/belepok` | C3 |
 | `/webshop*` | B1 ※ |

@@ -29,7 +29,7 @@ export type AppPageDef = {
  * Bump when új oldal kerül APP_PAGES-be (pl. migráció után).
  * Session snapshot mismatch → újratölt entitlements DB-ből.
  */
-export const PAGE_CATALOG_VERSION = 30
+export const PAGE_CATALOG_VERSION = 31
 
 /** Single source: oldaljog kulcsok = nav path-ek. */
 export const APP_PAGES: AppPageDef[] = [
@@ -119,6 +119,7 @@ export const APP_PAGES: AppPageDef[] = [
   },
   { key: '/penzugy/afa', label: 'ÁFA összesítő', category: 'Pénzügy' },
   { key: '/penzugy/exportok', label: 'Pénzügy exportok', category: 'Pénzügy' },
+  { key: '/gyartas', label: 'Napi gyártás', category: 'Gyártás' },
   { key: '/megrendelesek', label: 'Megrendelések', category: 'Gyártás' },
   { key: '/ajanlatok', label: 'Lapszabászati ajánlatok', category: 'Gyártás' },
   { key: '/beszallitok', label: 'Beszállítók', category: 'Beszerzés & készlet' },
@@ -382,6 +383,7 @@ export const PAGE_ACCESS_TEMPLATES: Record<
       '/keszlet/atadasok',
       '/keszlet/mozgasok',
       '/ajanlatok',
+      '/gyartas',
       '/megrendelesek',
       '/beallitasok/cegadatok',
       '/beallitasok/partner'
@@ -389,7 +391,7 @@ export const PAGE_ACCESS_TEMPLATES: Record<
   },
   workshop: {
     label: 'Műhely',
-    keys: ['/home', '/kereso', '/megrendelesek', '/scanner', '/opti']
+    keys: ['/home', '/kereso', '/gyartas', '/megrendelesek', '/scanner', '/opti']
   }
 }
 

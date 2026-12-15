@@ -11,6 +11,7 @@ export const LAPSZABASZAT_DEPENDENT_ADDON_KEYS = [
 export const LAPSZABASZAT_PAGE_KEYS = [
   '/opti',
   '/ajanlatok',
+  '/gyartas',
   '/megrendelesek',
   '/scanner',
   '/kiemelt-partnerek',

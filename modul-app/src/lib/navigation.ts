@@ -309,6 +309,13 @@ const allNavSections: NavSection[] = [
           children: [
             {
               type: 'link',
+              label: 'Napi gyártás',
+              href: '/gyartas',
+              icon: LayoutGrid,
+              accent: 'slate'
+            },
+            {
+              type: 'link',
               label: 'Megrendelések',
               href: '/megrendelesek',
               icon: Package,
@@ -762,6 +769,7 @@ function topLevelAccent(node: NavNode): NavAccent {
       return 'amber'
     case '/keszlet':
       return 'cyan'
+    case '/gyartas':
     case '/megrendelesek':
       return 'emerald'
     case '/jelenlet':

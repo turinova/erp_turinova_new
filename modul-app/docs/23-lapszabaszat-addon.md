@@ -10,7 +10,7 @@ Opti / ajánlat / megrendelés / anyag / gép stack — **nem** része az Alap p
 
 ## Mit nyit
 
-- `/opti`, `/ajanlatok`, `/megrendelesek`, `/scanner`
+- `/opti`, `/ajanlatok`, `/gyartas`, `/megrendelesek`, `/scanner`
 - `/kiemelt-partnerek` — kedvenc ügyfelek lapszabászat riport (lista + éves chart)
 - Táblás / szálas / élzárók
 - Gyártógépek, berendezés

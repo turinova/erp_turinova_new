@@ -72,7 +72,7 @@ Nincs külön à la carte listaár ezekre a pitchben (bundel a 59 900-ban).
 
 Bolt + `lapszabaszat` (10 000 helyett bundel **49 990**):
 
-- `/opti`, `/ajanlatok`, `/megrendelesek`, `/scanner`
+- `/opti`, `/ajanlatok`, `/gyartas`, `/megrendelesek`, `/scanner`
 - Tábla / szál / élzáró / gép törzs
 - Partner + átvételi blokk
 - `partner_orders`, `quote_ready_sms` (0 havi + 89 Ft/SMS)

@@ -517,6 +517,17 @@ export function OrdersListClient({
       <PageHeader
         title="Megrendelések"
         description="Gyártás: nap → gép → terhelés. A következő lépés mindig jobbra."
+        actions={
+          <Link
+            href="/gyartas"
+            className={cn(
+              buttonVariants({ variant: 'ghost', size: 'sm' }),
+              'no-underline'
+            )}
+          >
+            Napi gyártás
+          </Link>
+        }
       />
 
       {schedulerKpis && !initialArchivedOnly ? (

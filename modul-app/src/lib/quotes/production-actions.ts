@@ -17,12 +17,14 @@ import { requireWritableTenant } from '@/lib/tenancy/writable-context'
 
 const LIST_PATH = '/ajanlatok'
 const ORDERS_PATH = '/megrendelesek'
+const BOARD_PATH = '/gyartas'
 const HOME_PATH = '/home'
 
 function revalidateOrderPaths(quoteId: string) {
   revalidatePath(LIST_PATH)
   revalidatePath(`${LIST_PATH}/${quoteId}`)
   revalidatePath(ORDERS_PATH)
+  revalidatePath(BOARD_PATH)
   revalidatePath(HOME_PATH)
 }
 
