@@ -21,14 +21,24 @@ export type Hely = {
   mozgat: boolean
   /** Üres: lerakható. Különben az okok, kiírható szöveggel. */
   tiltva: string[]
+  /** A lerakott darabok helye egyenként. Egy darabnál egy elem, csoportnál mindegyik. */
+  cellak: (Maradek & { id: string })[]
   ujTabla: Tabla
 }
 
+/**
+ * Összetartozó darabok (pl. szálegybefutó fiókelők), együtt mozognak, és a táblán közvetlenül egymás mellett maradnak.
+ * `darabok`: sorrendben, fekvő tábla szerinti méretekkel, ahogy a várakozóban állnak.
+ * `irany`, fekvő táblán nézve: 'alatt' = egymás alatt, az 1. van felül. 'mellett' = egymás mellett, az 1. van balra.
+ * Álló táblán az egész csoport a táblával együtt fordul, így a szál ugyanúgy fut végig rajta.
+ */
+export type Csoport = { id: string; darabok: Darab[]; irany: 'alatt' | 'mellett' }
+
 const E = 0.06
 const fordit = (d: Darab): Darab => ({ ...d, szel: d.mag, mag: d.szel })
-const nelkule = (t: Tabla, id: string): Tabla => ({
+const nelkule = (t: Tabla, id: string | string[]): Tabla => ({
   ...t,
-  savok: t.savok.map((s) => ({ szeletek: s.szeletek.map((z) => ({ darabok: z.darabok.filter((d) => d.id !== id) })).filter((z) => z.darabok.length) })).filter((s) => s.szeletek.length)
+  savok: t.savok.map((s) => ({ szeletek: s.szeletek.map((z) => ({ darabok: z.darabok.filter((d) => (Array.isArray(id) ? !id.includes(d.id) : d.id !== id)) })).filter((z) => z.darabok.length) })).filter((s) => s.szeletek.length)
 })
 const darabjai = (t: Tabla) => t.savok.flatMap((s) => s.szeletek.flatMap((z) => z.darabok))
 /** Melyik táblán van a darab. -1: a várakozók között. */
@@ -47,40 +57,58 @@ const okok = (t: Tabla, b: Beallitas, h?: Partial<Hatarok>) => (t.savok.length ?
  * Egy tábla összes helye a darabnak, a tiltottak is (az okkal). Húzás kezdetén, táblánként egyszer számold ki.
  * A zónák a darab NÉLKÜLI táblához tartoznak: húzás közben azt rajzold (`nelkul`).
  */
-export function helyek(terv: AnyagTerv, ti: number, id: string, b: Beallitas, h?: Partial<Hatarok>): Hely[] {
+export function helyek(terv: AnyagTerv, ti: number, mit: string | Csoport, b: Beallitas, h?: Partial<Hatarok>, csoportok: Csoport[] = []): Hely[] {
   const eredeti = terv.tablak[ti]
-  const t = nelkule(eredeti, id)
+  const idk = typeof mit === 'string' ? [mit] : mit.darabok.map((d) => d.id)
+  const t = nelkule(eredeti, idk)
   const tb = tablaBeallitas(t, b)
   const K = b.furesz
-  const honnan = holVan(terv, id)
-  // Fekvő és álló tábla között átfordul, hogy a szál a tábla hosszával maradjon. A várakozók fekvő tábla szerint állnak.
-  const mas = (honnan >= 0 && !!terv.tablak[honnan].allo) !== !!t.allo
-  const d0 = keres(terv, id)
-  const allasok = [mas ? fordit(d0) : d0]
-  if (b.forgathato && Math.abs(d0.szel - d0.mag) > E) allasok.push(fordit(allasok[0]))
+  // Az oszlopok, amiket be kell tenni, fekvő táblán és elfordítva. Az oszlopban alulról felfelé, a sorban balról jobbra.
+  const blokk = (fordul: boolean): Darab[][] => {
+    if (typeof mit === 'string') {
+      const honnan = holVan(terv, mit)
+      // Fekvő és álló tábla között átfordul, hogy a szál a tábla hosszával maradjon. A várakozók fekvő tábla szerint állnak.
+      const mas = (honnan >= 0 && !!terv.tablak[honnan].allo) !== !!t.allo
+      const d = keres(terv, mit)
+      return [[mas !== fordul ? fordit(d) : d]]
+    }
+    const f = !!t.allo !== fordul
+    const d = mit.darabok.map((q) => (f ? fordit(q) : q))
+    if (!f) return mit.irany === 'alatt' ? [[...d].reverse()] : d.map((q) => [q])
+    return mit.irany === 'alatt' ? d.map((q) => [q]) : [d]
+  }
+  const allasok = [blokk(false)]
+  if (b.forgathato && (idk.length > 1 || Math.abs(allasok[0][0][0].szel - allasok[0][0][0].mag) > E)) allasok.push(blokk(true))
   const regi = new Map(elhelyez(t, b).darabok.map((d) => [d.id, d]))
   const korabbi = new Set(okok(eredeti, b, h)) // ami már előtte is fennállt, azért nem tiltunk
   const ki: Hely[] = []
-  const add = (kulcs: string, tipus: Hely['tipus'], zona: Maradek, epit: (d: Darab) => Tabla, szelesebb = Infinity) => {
+  const masol = (o: Darab[][]) => o.map((darabok) => ({ darabok: darabok.map((d) => ({ ...d })) }))
+  const add = (kulcs: string, tipus: Hely['tipus'], zona: Maradek, epit: (o: { darabok: Darab[] }[]) => Tabla, szelesebb = Infinity, ok?: string) => {
     if (zona.szel <= 0 || zona.mag <= 0) return
-    allasok.forEach((d, i) => {
-      if (d.szel > szelesebb + E) return
-      const ujTabla = epit({ ...d })
+    allasok.forEach((o, i) => {
+      // Meglévő oszlop tetejére csak egyetlen oszlop kerülhet, és nem lehet nála szélesebb.
+      if (tipus === 'szelet' && (o.length > 1 || o[0].some((d) => d.szel > szelesebb + E))) return
+      const ujTabla = epit(masol(o))
       const rajz = elhelyez(ujTabla, b).darabok
-      const c = rajz.find((q) => q.id === id)!
+      const cellak = idk.map((id) => rajz.find((q) => q.id === id)!).map((q) => ({ id: q.id, x: q.x, y: q.y, szel: q.szel, mag: q.mag }))
+      const x = Math.min(...cellak.map((q) => q.x))
+      const y = Math.min(...cellak.map((q) => q.y))
       ki.push({
         kulcs: `${ti}:${kulcs}:${i}`,
         tabla: ti,
         tipus,
         zona,
-        cel: { x: c.x, y: c.y, szel: c.szel, mag: c.mag },
+        cel: { x, y, szel: Math.max(...cellak.map((q) => q.x + q.szel)) - x, mag: Math.max(...cellak.map((q) => q.y + q.mag)) - y },
+        cellak,
         fordul: i === 1,
-        mozgat: rajz.some((q) => q.id !== id && (Math.abs(q.x - regi.get(q.id)!.x) > E || Math.abs(q.y - regi.get(q.id)!.y) > E)),
-        tiltva: okok(ujTabla, b, h).filter((s) => !korabbi.has(s)),
+        mozgat: rajz.some((q) => !idk.includes(q.id) && (Math.abs(q.x - regi.get(q.id)!.x) > E || Math.abs(q.y - regi.get(q.id)!.y) > E)),
+        tiltva: [...(ok ? [ok] : []), ...okok(ujTabla, b, h).filter((s) => !korabbi.has(s))],
         ujTabla
       })
     })
   }
+  const kettevag = (s: Tabla['savok'][number], ci: number) =>
+    ci > 0 && csoportok.some((c) => [ci - 1, ci].every((i) => s.szeletek[i].darabok.some((d) => c.darabok.some((q) => q.id === d.id))))
   let y = b.szelezes
   t.savok.forEach((s, si) => {
     const savba = (szeletek: typeof s.szeletek): Tabla => ({ ...t, savok: t.savok.map((q, i) => (i === si ? { szeletek } : q)) })
@@ -90,22 +118,22 @@ export function helyek(terv: AnyagTerv, ti: number, id: string, b: Beallitas, h?
     let bal = 0
     s.szeletek.forEach((z, ci) => {
       const w = Math.max(...z.darabok.map((d) => d.szel))
-      add(`o${si}.${ci}`, 'szelet', { x, y: y + magak[ci], szel: w, mag: H - magak[ci] }, (d) => savba(s.szeletek.map((q, i) => (i === ci ? { darabok: [...q.darabok, d] } : q))), w)
-      add(`s${si}.${ci}`, 'sav', { x: bal, y, szel: x + w / 2 - bal, mag: H }, (d) => savba(beszur(s.szeletek, ci, { darabok: [d] })))
+      add(`o${si}.${ci}`, 'szelet', { x, y: y + magak[ci], szel: w, mag: H - magak[ci] }, (d) => savba(s.szeletek.map((q, i) => (i === ci ? { darabok: [...q.darabok, ...d[0].darabok] } : q))), w)
+      add(`s${si}.${ci}`, 'sav', { x: bal, y, szel: x + w / 2 - bal, mag: H }, (d) => savba([...s.szeletek.slice(0, ci), ...d, ...s.szeletek.slice(ci)]), Infinity, kettevag(s, ci) ? 'Összetartozó darabok közé nem rakható' : undefined)
       bal = x + w / 2
       x += w + K
     })
-    add(`s${si}.${s.szeletek.length}`, 'sav', { x: bal, y, szel: tb.hossz - bal, mag: H }, (d) => savba([...s.szeletek, { darabok: [d] }]))
+    add(`s${si}.${s.szeletek.length}`, 'sav', { x: bal, y, szel: tb.hossz - bal, mag: H }, (d) => savba([...s.szeletek, ...d]))
     // Két sáv közé vagy az első alá: vékony zóna a sáv alsó szélén.
-    add(`u${si}`, 'ujsav', { x: 0, y: y - 30, szel: tb.hossz, mag: 60 }, (d) => ({ ...t, savok: beszur(t.savok, si, { szeletek: [{ darabok: [d] }] }) }))
+    add(`u${si}`, 'ujsav', { x: 0, y: y - 30, szel: tb.hossz, mag: 60 }, (d) => ({ ...t, savok: beszur(t.savok, si, { szeletek: d }) }))
     y += H + K
   })
-  if (tb.szel - y > 0) add(`u${t.savok.length}`, 'ujsav', { x: 0, y, szel: tb.hossz, mag: tb.szel - y }, (d) => ({ ...t, savok: [...t.savok, { szeletek: [{ darabok: [d] }] }] }))
+  if (tb.szel - y > 0) add(`u${t.savok.length}`, 'ujsav', { x: 0, y, szel: tb.hossz, mag: tb.szel - y }, (d) => ({ ...t, savok: [...t.savok, { szeletek: d }] }))
   return ki
 }
 
 /** A tábla a húzott darab nélkül. Húzás közben ezt rajzold, a darab régi helyét halvány kerettel. */
-export const nelkul = (terv: AnyagTerv, ti: number, id: string): Tabla => nelkule(terv.tablak[ti], id)
+export const nelkul = (terv: AnyagTerv, ti: number, id: string | string[]): Tabla => nelkule(terv.tablak[ti], id)
 
 /**
  * Hová tapad a darab. (kx, ky): a húzott darab KÖZEPE a táblán, mm-ben. `elozo`: az előző válasz, ettől nem ugrál.
@@ -128,11 +156,12 @@ export function miertNem(lista: Hely[], kx: number, ky: number): string {
 }
 
 /** Lerakás. A darab a régi helyéről kikerül, az ottani oszlopok és sávok összezárnak. */
-export function lerak(terv: AnyagTerv, id: string, hely: Hely): AnyagTerv {
+export function lerak(terv: AnyagTerv, hely: Hely): AnyagTerv {
   if (hely.tiltva.length) throw new Error(hely.tiltva[0])
+  const idk = hely.cellak.map((q) => q.id)
   return uresTablakLe({
-    tablak: terv.tablak.map((t, i) => (i === hely.tabla ? hely.ujTabla : nelkule(t, id))),
-    varakozo: terv.varakozo.filter((d) => d.id !== id)
+    tablak: terv.tablak.map((t, i) => (i === hely.tabla ? hely.ujTabla : nelkule(t, idk))),
+    varakozo: terv.varakozo.filter((d) => !idk.includes(d.id))
   })
 }
 
@@ -145,8 +174,8 @@ export function varolistara(terv: AnyagTerv, id: string): AnyagTerv {
 }
 
 /** Kattintásra: a legszűkebb üres hely, ahová befér. Ha ilyen nincs, olyan, ahol más is mozdul. null: sehol. `csakTabla`: csak erre a táblára. */
-export function legjobbHely(terv: AnyagTerv, id: string, b: Beallitas, h?: Partial<Hatarok>, csakTabla?: number): Hely | null {
-  const mind = terv.tablak.flatMap((_, ti) => (csakTabla === undefined || csakTabla === ti ? helyek(terv, ti, id, b, h) : [])).filter((q) => !q.tiltva.length)
+export function legjobbHely(terv: AnyagTerv, mit: string | Csoport, b: Beallitas, h?: Partial<Hatarok>, csakTabla?: number, csoportok: Csoport[] = []): Hely | null {
+  const mind = terv.tablak.flatMap((_, ti) => (csakTabla === undefined || csakTabla === ti ? helyek(terv, ti, mit, b, h, csoportok) : [])).filter((q) => !q.tiltva.length)
   return mind.sort((p, q) => Number(p.mozgat) - Number(q.mozgat) || p.zona.szel * p.zona.mag - q.zona.szel * q.zona.mag || Number(p.fordul) - Number(q.fordul))[0] ?? null
 }
 
@@ -165,3 +194,18 @@ export function forditHelyben(terv: AnyagTerv, id: string, b: Beallitas, h?: Par
 
 /** Új üres tábla a végére. */
 export const ujTabla = (terv: AnyagTerv, allo = false): AnyagTerv => ({ ...terv, tablak: [...terv.tablak, allo ? { savok: [], allo: true } : { savok: [] }] })
+
+/**
+ * Csoport a várakozó darabokból, a kijelölés sorrendjében. Szöveg: miért nem lehet.
+ * Nem egyforma méret is lehet, de a szál akkor fut végig szépen, ha a közös oldaluk egyforma: ezt a `csoportEgyezik` mondja meg.
+ */
+export function ujCsoport(terv: AnyagTerv, id: string, darabIdk: string[], irany: Csoport['irany']): Csoport | string {
+  if (new Set(darabIdk).size < 2) return 'Legalább két darabot jelölj ki'
+  const darabok = darabIdk.map((q) => terv.varakozo.find((d) => d.id === q))
+  if (darabok.some((d) => !d)) return 'Csak a várakozó listából lehet csoportot készíteni'
+  return { id, irany, darabok: darabok.map((d) => ({ ...d! })) }
+}
+export const csoportEgyezik = (c: Csoport) => {
+  const m = c.darabok.map((d) => (c.irany === 'alatt' ? d.szel : d.mag))
+  return Math.max(...m) - Math.min(...m) < E
+}

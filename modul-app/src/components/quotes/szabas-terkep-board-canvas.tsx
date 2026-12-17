@@ -82,8 +82,16 @@ export type SzabasTerkepBoardCanvasProps = {
     piece: SzabasDragPiece,
     event: ReactPointerEvent<SVGRectElement>
   ) => void
-  /** Dim / hide while dragging this placement id. */
+  /** Dim / hide while dragging these placement ids (csoport: minden tag). */
   draggingPieceId?: string | null
+  draggingPieceIds?: string[]
+  /**
+   * Lerakott csoportok kerete + sorszám (bal alsó origó mm).
+   */
+  groupFrames?: {
+    id: string
+    cells: (Maradek & { id: string })[]
+  }[]
   /**
    * Húzás overlay (szerkeszto tapadás). Koordináták: bal alsó origó mm,
    * a canvas y-t SVG-re fordítja.
@@ -94,6 +102,8 @@ export type SzabasTerkepBoardCanvasProps = {
     mozgat?: boolean
     ghost?: Maradek | null
     ghostOk?: boolean
+    /** Csoport: egyedi cellák a kereten belül. */
+    cellak?: (Maradek & { id: string })[]
   } | null
 }
 
@@ -143,8 +153,15 @@ export function SzabasTerkepBoardCanvas({
   className,
   onPieceDragStart,
   draggingPieceId = null,
+  draggingPieceIds,
+  groupFrames = [],
   dragOverlay = null
 }: SzabasTerkepBoardCanvasProps) {
+  const draggingIds = useMemo(() => {
+    const set = new Set(draggingPieceIds ?? [])
+    if (draggingPieceId) set.add(draggingPieceId)
+    return set
+  }, [draggingPieceId, draggingPieceIds])
   const tb = useMemo(
     () => (tabla && beallitas ? tablaBeallitas(tabla, beallitas) : null),
     [tabla, beallitas]
@@ -518,7 +535,7 @@ export function SzabasTerkepBoardCanvas({
       ))}
 
       {pieces.map((p) => {
-        const dragging = draggingPieceId === p.id
+        const dragging = draggingIds.has(p.id)
         const interactive = Boolean(onPieceDragStart) && !compact
         return (
           <rect
@@ -583,7 +600,7 @@ export function SzabasTerkepBoardCanvas({
 
       {!compact
         ? pieces.map((p) => {
-            if (draggingPieceId === p.id) return null
+            if (draggingIds.has(p.id)) return null
             const fontSize = font18Mm
             const lines = p.noteText
               ? [p.sizeText, p.noteText]
@@ -644,6 +661,50 @@ export function SzabasTerkepBoardCanvas({
           })
         : null}
 
+      {/* Lerakott csoport: közös keret + sorszám. */}
+      {!compact
+        ? groupFrames.map((g) => {
+            if (!g.cells.length) return null
+            if (g.cells.some((c) => draggingIds.has(c.id))) return null
+            const x = Math.min(...g.cells.map((c) => c.x))
+            const y = Math.min(...g.cells.map((c) => c.y))
+            const szel = Math.max(...g.cells.map((c) => c.x + c.szel)) - x
+            const mag = Math.max(...g.cells.map((c) => c.y + c.mag)) - y
+            const strokeW = Math.max(2, bw * 0.0014)
+            const numSize = Math.max(10, Math.min(18, Math.min(szel, mag) * 0.12))
+            return (
+              <g key={`grp-${g.id}`} pointerEvents="none">
+                <rect
+                  x={x}
+                  y={bh - y - mag}
+                  width={szel}
+                  height={mag}
+                  fill="none"
+                  stroke={SZABAS.textSecondary}
+                  strokeWidth={strokeW}
+                  strokeDasharray={`${bw * 0.006} ${bw * 0.004}`}
+                />
+                {g.cells.map((c, i) => (
+                  <text
+                    key={`grp-n-${c.id}`}
+                    x={c.x + 4}
+                    y={bh - c.y - c.mag + numSize + 2}
+                    fontSize={numSize}
+                    fontWeight={650}
+                    fill={SZABAS.textSecondary}
+                    className="tabular-nums"
+                    style={{
+                      fontFamily: 'var(--font-sans), Inter, system-ui'
+                    }}
+                  >
+                    {i + 1}
+                  </text>
+                ))}
+              </g>
+            )
+          })
+        : null}
+
       {dragOverlay?.regi ? (
         <rect
           x={dragOverlay.regi.x}
@@ -687,17 +748,51 @@ export function SzabasTerkepBoardCanvas({
       ) : null}
 
       {dragOverlay?.ghost ? (
-        <rect
-          x={dragOverlay.ghost.x}
-          y={bh - dragOverlay.ghost.y - dragOverlay.ghost.mag}
-          width={dragOverlay.ghost.szel}
-          height={dragOverlay.ghost.mag}
-          fill={dragOverlay.ghostOk === false ? '#FECACA' : '#BBF7D0'}
-          fillOpacity={0.55}
-          stroke={dragOverlay.ghostOk === false ? '#DC2626' : '#15803D'}
-          strokeWidth={Math.max(2, bw * 0.0012)}
-          pointerEvents="none"
-        />
+        <g pointerEvents="none">
+          <rect
+            x={dragOverlay.ghost.x}
+            y={bh - dragOverlay.ghost.y - dragOverlay.ghost.mag}
+            width={dragOverlay.ghost.szel}
+            height={dragOverlay.ghost.mag}
+            fill={dragOverlay.ghostOk === false ? '#FECACA' : '#BBF7D0'}
+            fillOpacity={0.55}
+            stroke={dragOverlay.ghostOk === false ? '#DC2626' : '#15803D'}
+            strokeWidth={Math.max(2, bw * 0.0012)}
+          />
+          {(dragOverlay.cellak?.length ?? 0) > 1
+            ? dragOverlay.cellak!.map((c, i) => (
+                <g key={`ghost-cell-${c.id}`}>
+                  <rect
+                    x={c.x}
+                    y={bh - c.y - c.mag}
+                    width={c.szel}
+                    height={c.mag}
+                    fill="none"
+                    stroke={
+                      dragOverlay.ghostOk === false ? '#DC2626' : '#15803D'
+                    }
+                    strokeOpacity={0.7}
+                    strokeWidth={Math.max(1, bw * 0.0008)}
+                  />
+                  <text
+                    x={c.x + 4}
+                    y={bh - c.y - c.mag + Math.min(16, c.mag * 0.35)}
+                    fontSize={Math.min(16, Math.max(10, c.mag * 0.2))}
+                    fontWeight={650}
+                    fill={
+                      dragOverlay.ghostOk === false ? '#991B1B' : '#166534'
+                    }
+                    className="tabular-nums"
+                    style={{
+                      fontFamily: 'var(--font-sans), Inter, system-ui'
+                    }}
+                  >
+                    {i + 1}
+                  </text>
+                </g>
+              ))
+            : null}
+        </g>
       ) : null}
     </svg>
   )

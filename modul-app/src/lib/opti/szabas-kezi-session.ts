@@ -4,6 +4,7 @@
  */
 
 import { MOTOR_VERZIO } from '@/lib/opti/engine/savos-adapter'
+import type { Csoport } from '@/lib/opti/engine/szerkeszto'
 import type { AnyagTerv } from '@/lib/opti/engine/szabasterkep'
 
 export type KeziSessionPayload = {
@@ -11,6 +12,8 @@ export type KeziSessionPayload = {
   /** Optimalizált alap lenyomata (hossz + hash). */
   alap: string
   terv: AnyagTerv
+  /** Szálegybefutó / összetartozó darabok. */
+  csoportok?: Csoport[]
 }
 
 export function keziSessionKey(
@@ -37,14 +40,16 @@ export function saveKeziSession(
   materialId: string,
   machineId: string,
   alap: AnyagTerv,
-  terv: AnyagTerv
+  terv: AnyagTerv,
+  csoportok: Csoport[] = []
 ): void {
   if (typeof window === 'undefined') return
   try {
     const payload: KeziSessionPayload = {
       motorVerzio: MOTOR_VERZIO,
       alap: alapFingerprint(alap),
-      terv
+      terv,
+      csoportok
     }
     window.sessionStorage.setItem(
       keziSessionKey(quoteId, materialId, machineId),
@@ -55,12 +60,17 @@ export function saveKeziSession(
   }
 }
 
+export type KeziSessionLoad = {
+  terv: AnyagTerv
+  csoportok: Csoport[]
+}
+
 export function loadKeziSession(
   quoteId: string,
   materialId: string,
   machineId: string,
   expectedAlap: AnyagTerv
-): AnyagTerv | null {
+): KeziSessionLoad | null {
   if (typeof window === 'undefined') return null
   try {
     const raw = window.sessionStorage.getItem(
@@ -77,7 +87,10 @@ export function loadKeziSession(
       return null
     }
     if (!data.terv || !Array.isArray(data.terv.tablak)) return null
-    return data.terv
+    return {
+      terv: data.terv,
+      csoportok: Array.isArray(data.csoportok) ? data.csoportok : []
+    }
   } catch {
     return null
   }
@@ -116,6 +129,7 @@ export function clearAllKeziSessionsForQuote(quoteId: string): void {
 export type HydrateKeziResult<TMat extends { material_id: string }> = {
   materials: TMat[]
   anyagById: Record<string, AnyagTerv>
+  csoportokById: Record<string, Csoport[]>
   edited: Record<string, boolean>
 }
 
@@ -130,6 +144,7 @@ export function hydrateKeziMaterials<
   syncFn: (m: TMat, terv: AnyagTerv) => TMat
 ): HydrateKeziResult<TMat> {
   const anyagById: Record<string, AnyagTerv> = {}
+  const csoportokById: Record<string, Csoport[]> = {}
   const edited: Record<string, boolean> = {}
   const next = materials.map((mat) => {
     const alap = alapOf(mat)
@@ -140,10 +155,11 @@ export function hydrateKeziMaterials<
       alap
     )
     if (!restored) return mat
-    if (alapFingerprint(restored) === alapFingerprint(alap)) return mat
-    anyagById[mat.material_id] = restored
+    if (alapFingerprint(restored.terv) === alapFingerprint(alap)) return mat
+    anyagById[mat.material_id] = restored.terv
+    csoportokById[mat.material_id] = restored.csoportok
     edited[mat.material_id] = true
-    return syncFn(mat, restored)
+    return syncFn(mat, restored.terv)
   })
-  return { materials: next, anyagById, edited }
+  return { materials: next, anyagById, csoportokById, edited }
 }

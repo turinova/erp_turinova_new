@@ -27,6 +27,7 @@ import {
 } from '@/lib/opti/engine/szabasterkep'
 import {
   forditHelyben,
+  csoportEgyezik,
   helyek,
   holVan,
   legjobbHely,
@@ -34,8 +35,10 @@ import {
   miertNem,
   nelkul,
   tapad,
+  ujCsoport,
   ujTabla,
   varolistara,
+  type Csoport,
   type Hely
 } from '@/lib/opti/engine/szerkeszto'
 import {
@@ -165,11 +168,17 @@ type DragState = {
   hoverBoardId: number | null
 }
 
+/** Egy lépés: terv + csoportok (szálegybefutó). */
+type EditSnapshot = {
+  terv: AnyagTerv
+  csoportok: Csoport[]
+}
+
 /** Anyagonkénti visszavonás (Zustand helyett — nincs a stackben). */
 type EditHistory = {
-  mult: AnyagTerv[]
-  jelen: AnyagTerv
-  jovo: AnyagTerv[]
+  mult: EditSnapshot[]
+  jelen: EditSnapshot
+  jovo: EditSnapshot[]
 }
 
 const HISTORY_MAX = 100
@@ -254,6 +263,12 @@ export function SzabasTerkepClient({
   const [anyagTervById, setAnyagTervById] = useState<
     Record<string, AnyagTerv>
   >({})
+  /** Szálegybefutó csoportok anyagonként. */
+  const [csoportokById, setCsoportokById] = useState<
+    Record<string, Csoport[]>
+  >({})
+  /** Várakozó kijelölés sorrendben (csoportkészítéshez). */
+  const [waitingSel, setWaitingSel] = useState<string[]>([])
   /** Optimalizált alap (Eredeti terv). */
   const [alapTervById, setAlapTervById] = useState<Record<string, AnyagTerv>>(
     {}
@@ -299,6 +314,8 @@ export function SzabasTerkepClient({
       if (summarized.materials.length === 0 && !opts?.previousMaterials?.length) {
         setMaterials([])
         setAnyagTervById({})
+        setCsoportokById({})
+        setWaitingSel([])
         setEditedMaterialIds({})
         setHistoryById({})
         setExportError(null)
@@ -338,6 +355,8 @@ export function SzabasTerkepClient({
       )
       const nextPlan = { ...plan, materials: hydrated.materials }
       setAnyagTervById(hydrated.anyagById)
+      setCsoportokById(hydrated.csoportokById)
+      setWaitingSel([])
       setEditedMaterialIds(hydrated.edited)
       setSavedPlan(nextPlan)
       savePlanToStorage(nextPlan)
@@ -430,6 +449,8 @@ export function SzabasTerkepClient({
       )
       const nextPlan = { ...cached, materials: hydrated.materials }
       setAnyagTervById(hydrated.anyagById)
+      setCsoportokById(hydrated.csoportokById)
+      setWaitingSel([])
       setEditedMaterialIds(hydrated.edited)
       setCsikokKihagy(nextPlan.csikokKihagy ?? [])
       setSavedPlan(nextPlan)
@@ -642,6 +663,8 @@ export function SzabasTerkepClient({
     setExportError(null)
     setEditedMaterialIds({})
     setAnyagTervById({})
+    setCsoportokById({})
+    setWaitingSel([])
     setHistoryById({})
     setVagasiNezet('terv')
     setMachineId(nextId)
@@ -897,12 +920,17 @@ export function SzabasTerkepClient({
     boardHoverTargetRef.current = null
   }
 
-  function syncPlanFromAnyagTerv(materialId: string, next: AnyagTerv) {
+  function syncPlanFromAnyagTerv(
+    materialId: string,
+    next: AnyagTerv,
+    nextCsoportok: Csoport[]
+  ) {
     if (!savedPlan || !machineId) return
     const mat = savedPlan.materials.find((m) => m.material_id === materialId)
     if (!mat) return
     const synced = syncMaterialPlanFromAnyagTerv(mat, next)
     setAnyagTervById((prev) => ({ ...prev, [materialId]: next }))
+    setCsoportokById((prev) => ({ ...prev, [materialId]: nextCsoportok }))
     setSavedPlan({
       ...savedPlan,
       materials: savedPlan.materials.map((m) =>
@@ -916,7 +944,8 @@ export function SzabasTerkepClient({
     const alap =
       alapTervById[materialId] ?? anyagTervFromPlan(mat)
     const sameAsAlap =
-      alapFingerprint(next) === alapFingerprint(alap)
+      alapFingerprint(next) === alapFingerprint(alap) &&
+      nextCsoportok.length === 0
     if (sameAsAlap) {
       setEditedMaterialIds((prev) => {
         if (!prev[materialId]) return prev
@@ -927,21 +956,42 @@ export function SzabasTerkepClient({
       clearKeziSession(quoteId, materialId, machineId)
     } else {
       setEditedMaterialIds((prev) => ({ ...prev, [materialId]: true }))
-      saveKeziSession(quoteId, materialId, machineId, alap, next)
+      saveKeziSession(
+        quoteId,
+        materialId,
+        machineId,
+        alap,
+        next,
+        nextCsoportok
+      )
     }
   }
 
   /** Egy szerkesztő lépés + előzmény. */
-  function applyAnyagTerv(materialId: string, next: AnyagTerv) {
+  function applyAnyagTerv(
+    materialId: string,
+    next: AnyagTerv,
+    nextCsoportok?: Csoport[]
+  ) {
     if (!savedPlan) return
     const mat = savedPlan.materials.find((m) => m.material_id === materialId)
     if (!mat) return
     const current =
       anyagTervById[materialId] ?? anyagTervFromPlan(mat)
+    const currentCsoportok = csoportokById[materialId] ?? []
+    const csoportok = nextCsoportok ?? currentCsoportok
+    const snapJelen: EditSnapshot = {
+      terv: structuredClone(current),
+      csoportok: structuredClone(currentCsoportok)
+    }
+    const snapNext: EditSnapshot = {
+      terv: structuredClone(next),
+      csoportok: structuredClone(csoportok)
+    }
     setHistoryById((prev) => {
       const h = prev[materialId] ?? {
         mult: [],
-        jelen: structuredClone(current),
+        jelen: snapJelen,
         jovo: []
       }
       const mult = [...h.mult, structuredClone(h.jelen)].slice(-HISTORY_MAX)
@@ -949,7 +999,7 @@ export function SzabasTerkepClient({
         ...prev,
         [materialId]: {
           mult,
-          jelen: structuredClone(next),
+          jelen: snapNext,
           jovo: []
         }
       }
@@ -960,7 +1010,7 @@ export function SzabasTerkepClient({
         [materialId]: structuredClone(current)
       }))
     }
-    syncPlanFromAnyagTerv(materialId, next)
+    syncPlanFromAnyagTerv(materialId, next, csoportok)
     setEditNotice(null)
   }
 
@@ -977,7 +1027,11 @@ export function SzabasTerkepClient({
         jovo: [structuredClone(h.jelen), ...h.jovo].slice(0, HISTORY_MAX)
       }
     }))
-    syncPlanFromAnyagTerv(selectedMaterialId, prev)
+    syncPlanFromAnyagTerv(
+      selectedMaterialId,
+      prev.terv,
+      prev.csoportok
+    )
   }
 
   function redoEdit() {
@@ -993,20 +1047,42 @@ export function SzabasTerkepClient({
         jovo: h.jovo.slice(1)
       }
     }))
-    syncPlanFromAnyagTerv(selectedMaterialId, next)
+    syncPlanFromAnyagTerv(
+      selectedMaterialId,
+      next.terv,
+      next.csoportok
+    )
   }
 
   function restoreOriginalPlan() {
     if (!selectedMaterialId) return
     const alap = alapTervById[selectedMaterialId]
     if (!alap) return
-    applyAnyagTerv(selectedMaterialId, structuredClone(alap))
+    applyAnyagTerv(selectedMaterialId, structuredClone(alap), [])
+    setWaitingSel([])
+  }
+
+  function materialCsoportok(materialId: string): Csoport[] {
+    return csoportokById[materialId] ?? []
+  }
+
+  function findCsoport(
+    materialId: string,
+    pieceId: string
+  ): Csoport | undefined {
+    return materialCsoportok(materialId).find((c) =>
+      c.darabok.some((d) => d.id === pieceId)
+    )
   }
 
   function rotateSelectedInPlace() {
     if (!selectedMaterialId || !selectedPlanMaterial || !selectedPieceId) return
     if (!selectedPlanMaterial.beallitas.forgathato) {
       setEditNotice('Szálirányos anyag, nem forgatható')
+      return
+    }
+    if (findCsoport(selectedMaterialId, selectedPieceId)) {
+      setEditNotice('Csoporttagot előbb bontsd szét')
       return
     }
     const anyag =
@@ -1057,6 +1133,12 @@ export function SzabasTerkepClient({
 
     const beallitas = selectedPlanMaterial.beallitas
     const hatarok = selectedPlanMaterial.hatarok
+    const dragCsoportok = materialCsoportok(selectedMaterialId)
+    const dragCsoport = findCsoport(selectedMaterialId, piece.id)
+    const dragMit: string | Csoport = dragCsoport ?? piece.id
+    const dragIdk = dragCsoport
+      ? dragCsoport.darabok.map((d) => d.id)
+      : [piece.id]
     const ti = selectedBoardId - 1
     const tabla = anyag.tablak[ti]
     if (!tabla && !fromWaiting) return
@@ -1073,8 +1155,19 @@ export function SzabasTerkepClient({
     let regiCel: Maradek | null = null
     if (!fromWaiting && fromTabla === ti && tabla) {
       const rajz = elhelyez(tabla, beallitas)
-      const d = rajz.darabok.find((q) => q.id === piece.id)
-      if (d) regiCel = { x: d.x, y: d.y, szel: d.szel, mag: d.mag }
+      const cells = dragIdk
+        .map((id) => rajz.darabok.find((q) => q.id === id))
+        .filter(Boolean) as { x: number; y: number; szel: number; mag: number }[]
+      if (cells.length) {
+        const x = Math.min(...cells.map((c) => c.x))
+        const y = Math.min(...cells.map((c) => c.y))
+        regiCel = {
+          x,
+          y,
+          szel: Math.max(...cells.map((c) => c.x + c.szel)) - x,
+          mag: Math.max(...cells.map((c) => c.y + c.mag)) - y
+        }
+      }
     }
 
     const grabOffX = pt && regiCel ? pt.x - (regiCel.x + regiCel.szel / 2) : 0
@@ -1112,7 +1205,14 @@ export function SzabasTerkepClient({
 
     function switchTargetBoard(curr: DragState, newTi: number): DragState {
       if (newTi === curr.targetTabla) return curr
-      const lista = helyek(curr.eredeti, newTi, piece.id, beallitas, hatarok)
+      const lista = helyek(
+        curr.eredeti,
+        newTi,
+        dragMit,
+        beallitas,
+        hatarok,
+        dragCsoportok
+      )
       setSelectedBoardId(newTi + 1)
       return {
         ...curr,
@@ -1128,9 +1228,10 @@ export function SzabasTerkepClient({
       const lista = helyek(
         curr.eredeti,
         curr.targetTabla,
-        piece.id,
+        dragMit,
         beallitas,
-        hatarok
+        hatarok,
+        dragCsoportok
       )
       return { ...curr, active: true, helyLista: lista }
     }
@@ -1245,14 +1346,14 @@ export function SzabasTerkepClient({
 
       if (isOverWaiting(e.clientX, e.clientY)) {
         if (curr.fromWaiting) return
-        applyAnyagTerv(selectedMaterialId, varolistara(curr.eredeti, piece.id))
+        // Csoport: minden tag várakozóba, csoport megmarad.
+        let next = curr.eredeti
+        for (const id of dragIdk) next = varolistara(next, id)
+        applyAnyagTerv(selectedMaterialId, next)
         return
       }
       if (curr.hely) {
-        applyAnyagTerv(
-          selectedMaterialId,
-          lerak(curr.eredeti, piece.id, curr.hely)
-        )
+        applyAnyagTerv(selectedMaterialId, lerak(curr.eredeti, curr.hely))
         return
       }
       // Elengedés másik tábla thumb fölött, mielőtt megnyílt volna.
@@ -1260,19 +1361,21 @@ export function SzabasTerkepClient({
       if (hoverBid != null) {
         const hely = legjobbHely(
           curr.eredeti,
-          piece.id,
+          dragMit,
           beallitas,
           hatarok,
-          hoverBid - 1
+          hoverBid - 1,
+          dragCsoportok
         )
         if (hely) {
           setSelectedBoardId(hoverBid)
-          applyAnyagTerv(
-            selectedMaterialId,
-            lerak(curr.eredeti, piece.id, hely)
-          )
+          applyAnyagTerv(selectedMaterialId, lerak(curr.eredeti, hely))
         } else {
-          setEditNotice('Ide nem fér')
+          setEditNotice(
+            dragCsoport
+              ? 'Egyben sehová nem fér, kell hozzá új tábla'
+              : 'Ide nem fér'
+          )
         }
       }
     }
@@ -1322,23 +1425,95 @@ export function SzabasTerkepClient({
     window.addEventListener('keydown', onKey)
   }
 
+  function toggleWaitingSel(id: string) {
+    setWaitingSel((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id)
+      return [...prev, id]
+    })
+  }
+
+  function handleCreateCsoport(irany: Csoport['irany']) {
+    if (!selectedMaterialId || !selectedPlanMaterial) return
+    const anyag =
+      anyagTervById[selectedMaterialId] ??
+      anyagTervFromPlan(selectedPlanMaterial)
+    const c = ujCsoport(
+      anyag,
+      crypto.randomUUID(),
+      waitingSel,
+      irany
+    )
+    if (typeof c === 'string') {
+      setEditNotice(c)
+      return
+    }
+    if (!csoportEgyezik(c)) {
+      setEditNotice('A darabok közös oldala nem egyforma')
+    } else {
+      setEditNotice(null)
+    }
+    const prev = materialCsoportok(selectedMaterialId).filter(
+      (g) => !g.darabok.some((d) => waitingSel.includes(d.id))
+    )
+    applyAnyagTerv(selectedMaterialId, anyag, [...prev, c])
+    setWaitingSel([])
+  }
+
+  function handleBreakCsoport(groupId: string) {
+    if (!selectedMaterialId || !selectedPlanMaterial) return
+    const anyag =
+      anyagTervById[selectedMaterialId] ??
+      anyagTervFromPlan(selectedPlanMaterial)
+    const next = materialCsoportok(selectedMaterialId).filter(
+      (g) => g.id !== groupId
+    )
+    applyAnyagTerv(selectedMaterialId, anyag, next)
+  }
+
+  function handleSetCsoportIrany(
+    groupId: string,
+    irany: Csoport['irany']
+  ) {
+    if (!selectedMaterialId || !selectedPlanMaterial) return
+    const anyag =
+      anyagTervById[selectedMaterialId] ??
+      anyagTervFromPlan(selectedPlanMaterial)
+    const next = materialCsoportok(selectedMaterialId).map((g) =>
+      g.id === groupId ? { ...g, irany } : g
+    )
+    const g = next.find((x) => x.id === groupId)
+    if (g && !csoportEgyezik(g)) {
+      setEditNotice('A darabok közös oldala nem egyforma')
+    }
+    applyAnyagTerv(selectedMaterialId, anyag, next)
+  }
+
   function handleReturnFromWaiting(pieceId: string) {
     if (!selectedMaterialId || !selectedPlanMaterial) return
     const anyag =
       anyagTervById[selectedMaterialId] ??
       anyagTervFromPlan(selectedPlanMaterial)
+    const csoportok = materialCsoportok(selectedMaterialId)
+    const g = findCsoport(selectedMaterialId, pieceId)
+    const mit: string | Csoport = g ?? pieceId
     const hely = legjobbHely(
       anyag,
-      pieceId,
+      mit,
       selectedPlanMaterial.beallitas,
-      selectedPlanMaterial.hatarok
+      selectedPlanMaterial.hatarok,
+      undefined,
+      csoportok
     )
     if (!hely) {
-      setExportError('Egyik táblára sem fér')
+      setExportError(
+        g
+          ? 'Egyben sehová nem fér, kell hozzá új tábla'
+          : 'Egyik táblára sem fér'
+      )
       return
     }
     setExportError(null)
-    applyAnyagTerv(selectedMaterialId, lerak(anyag, pieceId, hely))
+    applyAnyagTerv(selectedMaterialId, lerak(anyag, hely))
   }
 
   function handleAddEmptyBoard() {
@@ -1368,6 +1543,7 @@ export function SzabasTerkepClient({
 
   function handleSelectMaterial(materialId: string) {
     setSelectedMaterialId(materialId)
+    setWaitingSel([])
     const result = materials.find((m) => m.material_id === materialId)
     if (!result) {
       setSelectedBoardId(null)
@@ -1448,12 +1624,49 @@ export function SzabasTerkepClient({
     if (drag?.active && drag.piece.id) {
       const showTi = drag.targetTabla
       if (showTi !== ti) return base
-      return nelkul(drag.eredeti, showTi, drag.piece.id)
+      const g = selectedMaterialId
+        ? findCsoport(selectedMaterialId, drag.piece.id)
+        : undefined
+      const ids = g ? g.darabok.map((d) => d.id) : drag.piece.id
+      return nelkul(drag.eredeti, showTi, ids)
     }
     return base
-  }, [selectedAnyagTerv, selectedBoardId, drag])
+  }, [selectedAnyagTerv, selectedBoardId, drag, selectedMaterialId, csoportokById])
+
+  const selectedCsoportok = selectedMaterialId
+    ? materialCsoportok(selectedMaterialId)
+    : []
 
   const selectedBeallitas = selectedPlanMaterial?.beallitas ?? null
+
+  /** Lerakott csoportok kerete a főtáblán (elhelyez koordináták). */
+  const boardGroupFrames = useMemo(() => {
+    if (!selectedTabla || !selectedBeallitas || !selectedCsoportok.length) {
+      return [] as { id: string; cells: (Maradek & { id: string })[] }[]
+    }
+    const rajz = elhelyez(selectedTabla, selectedBeallitas)
+    return selectedCsoportok
+      .map((g) => {
+        const cells = g.darabok
+          .map((d) => {
+            const q = rajz.darabok.find((x) => x.id === d.id)
+            return q
+              ? { id: d.id, x: q.x, y: q.y, szel: q.szel, mag: q.mag }
+              : null
+          })
+          .filter(Boolean) as (Maradek & { id: string })[]
+        return cells.length === g.darabok.length
+          ? { id: g.id, cells }
+          : null
+      })
+      .filter(Boolean) as { id: string; cells: (Maradek & { id: string })[] }[]
+  }, [selectedTabla, selectedBeallitas, selectedCsoportok])
+
+  const dragGroupIds = useMemo(() => {
+    if (!drag?.active || !selectedMaterialId) return [] as string[]
+    const g = findCsoport(selectedMaterialId, drag.piece.id)
+    return g ? g.darabok.map((d) => d.id) : [drag.piece.id]
+  }, [drag, selectedMaterialId, csoportokById])
 
   const canUndo = Boolean(
     selectedMaterialId && (historyById[selectedMaterialId]?.mult.length ?? 0) > 0
@@ -1487,10 +1700,14 @@ export function SzabasTerkepClient({
           anyagTervById[selectedMaterialId] ??
           anyagTervFromPlan(selectedPlanMaterial)
         if (holVan(anyag, selectedPieceId) < 0) return
-        applyAnyagTerv(
-          selectedMaterialId,
-          varolistara(anyag, selectedPieceId)
-        )
+        const g = findCsoport(selectedMaterialId, selectedPieceId)
+        let next = anyag
+        if (g) {
+          for (const d of g.darabok) next = varolistara(next, d.id)
+        } else {
+          next = varolistara(next, selectedPieceId)
+        }
+        applyAnyagTerv(selectedMaterialId, next)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -1501,6 +1718,7 @@ export function SzabasTerkepClient({
     selectedPieceId,
     selectedPlanMaterial,
     anyagTervById,
+    csoportokById,
     historyById
   ])
 
@@ -1987,17 +2205,21 @@ export function SzabasTerkepClient({
                 draggingPieceId={
                   drag?.active ? drag.piece.id : null
                 }
+                draggingPieceIds={drag?.active ? dragGroupIds : undefined}
+                groupFrames={boardGroupFrames}
                 dragOverlay={
                   drag?.active && !drag.overWaiting
                     ? (() => {
                         const tb = selectedTablaBeallitas
+                        const cellak = drag.hely?.cellak
                         if (!tb) {
                           return {
                             regi: drag.regiCel,
                             cel: drag.hely?.cel ?? null,
                             mozgat: drag.hely?.mozgat,
                             ghost: drag.hely?.cel ?? null,
-                            ghostOk: Boolean(drag.hely)
+                            ghostOk: Boolean(drag.hely),
+                            cellak
                           }
                         }
                         if (drag.hely) {
@@ -2006,7 +2228,8 @@ export function SzabasTerkepClient({
                             cel: drag.hely.cel,
                             mozgat: drag.hely.mozgat,
                             ghost: drag.hely.cel,
-                            ghostOk: true
+                            ghostOk: true,
+                            cellak
                           }
                         }
                         const pt = clientToBoardMm(drag.x, drag.y, tb)
@@ -2044,7 +2267,9 @@ export function SzabasTerkepClient({
           ) : exportError ? (
             <span className="flex min-w-0 items-center gap-2" role="alert">
               <span className="truncate text-danger-ink">{exportError}</span>
-              {exportError === 'Egyik táblára sem fér' ? (
+              {exportError === 'Egyik táblára sem fér' ||
+              exportError ===
+                'Egyben sehová nem fér, kell hozzá új tábla' ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -2167,56 +2392,231 @@ export function SzabasTerkepClient({
                 : 'Húzd ide a panelt a tábláról'}
             </p>
           ) : (
-            waitingPieces.map((w) => (
-              <div
-                key={w.id}
-                className="flex min-h-8 flex-col gap-1 rounded-md border border-border bg-surface px-2 py-1.5 text-ink shadow-sm"
-              >
-                <div
-                  className="flex cursor-grab items-center gap-1.5 active:cursor-grabbing"
-                  style={{ touchAction: 'none' }}
-                  title="Húzd vissza a táblára"
-                  onPointerDown={(e) => {
-                    if (e.button !== 0) return
-                    e.preventDefault()
-                    try {
-                      e.currentTarget.setPointerCapture(e.pointerId)
-                    } catch {
-                      /* ignore */
-                    }
-                    handlePieceDragStart(
-                      {
-                        id: w.id,
-                        wMm: w.wMm,
-                        hMm: w.hMm,
-                        sizeText: w.sizeText,
-                        fill: w.fill
-                      },
-                      e,
-                      { fromWaiting: true }
-                    )
-                  }}
-                >
-                  <span
-                    className="size-3.5 shrink-0 rounded-[2px] border border-border"
-                    style={{ backgroundColor: w.fill }}
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug break-words tabular-nums">
-                    {w.sizeText}
-                  </span>
+            <>
+              {waitingSel.length >= 2 ? (
+                <div className="mb-1 space-y-1.5 rounded-md border border-border bg-surface px-2 py-1.5">
+                  <p className="text-[12px] text-ink">
+                    {waitingSel.length} darab kijelölve
+                  </p>
+                  <div className="flex gap-1.5">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-7 flex-1"
+                      title="Egymás alá — 1. felül (fekvő táblán)"
+                      onClick={() => handleCreateCsoport('alatt')}
+                    >
+                      Egymás alá
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-7 flex-1"
+                      title="Egymás mellé — 1. balra (fekvő táblán)"
+                      onClick={() => handleCreateCsoport('mellett')}
+                    >
+                      Egymás mellé
+                    </Button>
+                  </div>
                 </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="h-7 w-full"
-                  onClick={() => handleReturnFromWaiting(w.id)}
-                >
-                  Vissza a táblára
-                </Button>
-              </div>
-            ))
+              ) : null}
+
+              {selectedCsoportok
+                .filter((g) =>
+                  g.darabok.every((d) =>
+                    waitingPieces.some((w) => w.id === d.id)
+                  )
+                )
+                .map((g) => {
+                  const fills = g.darabok.map(
+                    (d) =>
+                      waitingPieces.find((w) => w.id === d.id)?.fill ??
+                      '#ccc'
+                  )
+                  const first = waitingPieces.find(
+                    (w) => w.id === g.darabok[0]?.id
+                  )
+                  if (!first) return null
+                  return (
+                    <div
+                      key={g.id}
+                      className="flex min-h-8 flex-col gap-1 rounded-md border border-border bg-surface px-2 py-1.5 text-ink shadow-sm"
+                    >
+                      <div
+                        className="flex cursor-grab items-center gap-1.5 active:cursor-grabbing"
+                        style={{ touchAction: 'none' }}
+                        title="Csoport húzása a táblára"
+                        onPointerDown={(e) => {
+                          if (e.button !== 0) return
+                          e.preventDefault()
+                          try {
+                            e.currentTarget.setPointerCapture(e.pointerId)
+                          } catch {
+                            /* ignore */
+                          }
+                          handlePieceDragStart(
+                            {
+                              id: first.id,
+                              wMm: first.wMm,
+                              hMm: first.hMm,
+                              sizeText: `${g.darabok.length} db · ${g.irany === 'alatt' ? 'alá' : 'mellé'}`,
+                              fill: fills[0] ?? first.fill
+                            },
+                            e,
+                            { fromWaiting: true }
+                          )
+                        }}
+                      >
+                        <span className="text-[11px] font-medium text-ink-muted">
+                          Csoport · {g.darabok.length}
+                        </span>
+                      </div>
+                      <ol className="space-y-0.5 text-[12px] tabular-nums text-ink-secondary">
+                        {g.darabok.map((d, i) => {
+                          const w = waitingPieces.find((x) => x.id === d.id)
+                          return (
+                            <li key={d.id} className="flex items-center gap-1.5">
+                              <span className="w-4 shrink-0 text-ink-muted">
+                                {i + 1}.
+                              </span>
+                              <span
+                                className="size-2.5 shrink-0 rounded-[2px] border border-border"
+                                style={{
+                                  backgroundColor: w?.fill ?? fills[i]
+                                }}
+                                aria-hidden
+                              />
+                              <span>
+                                {w?.sizeText ??
+                                  `${Math.round(d.mag)} × ${Math.round(d.szel)}`}
+                              </span>
+                            </li>
+                          )
+                        })}
+                      </ol>
+                      <div className="flex gap-1">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="h-7 flex-1"
+                          onClick={() =>
+                            handleSetCsoportIrany(g.id, 'alatt')
+                          }
+                        >
+                          Alá
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="h-7 flex-1"
+                          onClick={() =>
+                            handleSetCsoportIrany(g.id, 'mellett')
+                          }
+                        >
+                          Mellé
+                        </Button>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-7 w-full"
+                        onClick={() => handleReturnFromWaiting(first.id)}
+                      >
+                        Vissza a táblára
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 w-full"
+                        onClick={() => handleBreakCsoport(g.id)}
+                      >
+                        Szétbontás
+                      </Button>
+                    </div>
+                  )
+                })}
+
+              {waitingPieces
+                .filter(
+                  (w) =>
+                    !selectedCsoportok.some((g) =>
+                      g.darabok.some((d) => d.id === w.id)
+                    )
+                )
+                .map((w) => {
+                  const selIdx = waitingSel.indexOf(w.id)
+                  return (
+                    <div
+                      key={w.id}
+                      className="flex min-h-8 flex-col gap-1 rounded-md border border-border bg-surface px-2 py-1.5 text-ink shadow-sm"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          className="size-3.5 shrink-0 accent-primary"
+                          checked={selIdx >= 0}
+                          onChange={() => toggleWaitingSel(w.id)}
+                          aria-label="Kijelölés csoporthoz"
+                        />
+                        {selIdx >= 0 ? (
+                          <span className="w-4 shrink-0 text-[11px] tabular-nums text-ink-muted">
+                            {selIdx + 1}.
+                          </span>
+                        ) : null}
+                        <div
+                          className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 active:cursor-grabbing"
+                          style={{ touchAction: 'none' }}
+                          title="Húzd vissza a táblára"
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return
+                            e.preventDefault()
+                            try {
+                              e.currentTarget.setPointerCapture(e.pointerId)
+                            } catch {
+                              /* ignore */
+                            }
+                            handlePieceDragStart(
+                              {
+                                id: w.id,
+                                wMm: w.wMm,
+                                hMm: w.hMm,
+                                sizeText: w.sizeText,
+                                fill: w.fill
+                              },
+                              e,
+                              { fromWaiting: true }
+                            )
+                          }}
+                        >
+                          <span
+                            className="size-3.5 shrink-0 rounded-[2px] border border-border"
+                            style={{ backgroundColor: w.fill }}
+                            aria-hidden
+                          />
+                          <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug break-words tabular-nums">
+                            {w.sizeText}
+                          </span>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-7 w-full"
+                        onClick={() => handleReturnFromWaiting(w.id)}
+                      >
+                        Vissza a táblára
+                      </Button>
+                    </div>
+                  )
+                })}
+            </>
           )}
         </div>
 
