@@ -56,6 +56,9 @@ export type SzabasTerkepLeftRailProps = {
   overrideLabel?: string | null
   onOpenSettings?: () => void
   onResetOverride?: () => void
+  /** Műhelyszabály által módosított rendeléssorok száma (ezen az anyagon). */
+  modositottSorCount?: number
+  onOpenModositott?: () => void
 }
 
 function placementsByBoard(placements: Placement[]) {
@@ -114,7 +117,9 @@ export function SzabasTerkepLeftRail({
   onSelectBoard,
   overrideLabel = null,
   onOpenSettings,
-  onResetOverride
+  onResetOverride,
+  modositottSorCount = 0,
+  onOpenModositott
 }: SzabasTerkepLeftRailProps) {
   const selected = useMemo(
     () => materials.find((m) => m.material_id === selectedMaterialId) ?? null,
@@ -233,17 +238,30 @@ export function SzabasTerkepLeftRail({
         ) : null}
       </section>
 
-      {status === 'ready' && selected && onOpenSettings ? (
+      {status === 'ready' && selected && (onOpenSettings || onOpenModositott) ? (
         <section className="shrink-0 space-y-1.5 border-b border-border px-2 py-2">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="w-full"
-            onClick={onOpenSettings}
-          >
-            Beállítások
-          </Button>
+          {onOpenSettings ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              onClick={onOpenSettings}
+            >
+              Beállítások
+            </Button>
+          ) : null}
+          {onOpenModositott && modositottSorCount > 0 ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              onClick={onOpenModositott}
+            >
+              {modositottSorCount} sor módosult
+            </Button>
+          ) : null}
           {overrideLabel ? (
             <div className="space-y-1">
               <p className="text-[11px] leading-snug text-ink-secondary">

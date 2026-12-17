@@ -56,6 +56,8 @@ import {
   type SavosPlanMaterialOverride
 } from '@/lib/opti/build-optimize-request'
 import { SzabasAnyagBeallitasokDialog } from '@/components/quotes/szabas-anyag-beallitasok-dialog'
+import { SzabasCsikModositottDialog } from '@/components/quotes/szabas-csik-modositott-dialog'
+import { listModositottSorok } from '@/lib/opti/csik-modositott'
 import {
   buildGyartasiSorok,
   resolveGyartasiSor
@@ -232,6 +234,9 @@ export function SzabasTerkepClient({
     Record<string, SavosPlanMaterialOverride>
   >({})
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [modositottOpen, setModositottOpen] = useState(false)
+  /** Műhelyszabály kikapcsolva ezeken a rendeléssorokon (panel id). */
+  const [csikokKihagy, setCsikokKihagy] = useState<string[]>([])
   /** Kézi átrendezés anyagonként — újraszámolás előtt rákérdez. */
   const [editedMaterialIds, setEditedMaterialIds] = useState<
     Record<string, boolean>
@@ -262,6 +267,8 @@ export function SzabasTerkepClient({
   selectedBoardIdRef.current = selectedBoardId
   const overridesRef = useRef(overridesByMaterialId)
   overridesRef.current = overridesByMaterialId
+  const csikokKihagyRef = useRef(csikokKihagy)
+  csikokKihagyRef.current = csikokKihagy
 
   const applyResults = useCallback(
     (
@@ -273,10 +280,12 @@ export function SzabasTerkepClient({
         overrides?: Record<string, SavosPlanMaterialOverride>
         previousMaterials?: SzabasSavedPlan['materials']
         keepSelection?: boolean
+        csikokKihagy?: string[]
       }
     ) => {
       const summarized = summarizeOptimizeResults(data)
       const overrides = opts?.overrides ?? overridesRef.current
+      const kihagy = opts?.csikokKihagy ?? csikokKihagyRef.current
 
       if (summarized.materials.length === 0 && !opts?.previousMaterials?.length) {
         setMaterials([])
@@ -286,6 +295,7 @@ export function SzabasTerkepClient({
         setExportError(null)
         setStatus('empty')
         setSavedPlan(null)
+        setCsikokKihagy([])
         clearPlanStorage(quoteId)
         clearAllKeziSessionsForQuote(quoteId)
         setSelectedMaterialId(null)
@@ -300,8 +310,10 @@ export function SzabasTerkepClient({
         profile: activeProfile,
         results: summarized.materials,
         overridesByMaterialId: overrides,
-        previousMaterials: opts?.previousMaterials
+        previousMaterials: opts?.previousMaterials,
+        csikokKihagy: kihagy
       })
+      setCsikokKihagy(kihagy)
       const alapMap = Object.fromEntries(
         plan.materials.map((m) => [m.material_id, anyagTervFromPlan(m)])
       )
@@ -355,6 +367,7 @@ export function SzabasTerkepClient({
       setMaterials([])
       setAnyagTervById({})
       setSavedPlan(null)
+      setCsikokKihagy([])
       return
     }
 
@@ -409,6 +422,7 @@ export function SzabasTerkepClient({
       const nextPlan = { ...cached, materials: hydrated.materials }
       setAnyagTervById(hydrated.anyagById)
       setEditedMaterialIds(hydrated.edited)
+      setCsikokKihagy(nextPlan.csikokKihagy ?? [])
       setSavedPlan(nextPlan)
       setMaterials(nextPlan.materials.map((m) => m.result))
       setStatus('ready')
@@ -437,7 +451,10 @@ export function SzabasTerkepClient({
           sheetMaterials,
           profile!,
           edgeMaterials,
-          { overridesByMaterialId: overridesSnapshot }
+          {
+            overridesByMaterialId: overridesSnapshot,
+            csikokKihagy: csikokKihagyRef.current
+          }
         )
         if (body.materials.length === 0) {
           if (!cancelled) {
@@ -511,11 +528,13 @@ export function SzabasTerkepClient({
 
   async function reoptimizeMaterials(
     materialIds: string[] | undefined,
-    nextOverrides: Record<string, SavosPlanMaterialOverride>
+    nextOverrides: Record<string, SavosPlanMaterialOverride>,
+    nextKihagy?: string[]
   ) {
     if (!profile || !selectedMachine) return
     setStatus('loading')
     setErrorMessage(null)
+    const kihagy = nextKihagy ?? csikokKihagyRef.current
     const clearIds =
       materialIds ??
       savedPlan?.materials.map((m) => m.material_id) ??
@@ -531,7 +550,8 @@ export function SzabasTerkepClient({
         edgeMaterials,
         {
           overridesByMaterialId: nextOverrides,
-          onlyMaterialIds: materialIds
+          onlyMaterialIds: materialIds,
+          csikokKihagy: kihagy
         }
       )
       if (body.materials.length === 0) {
@@ -564,7 +584,8 @@ export function SzabasTerkepClient({
                 (m) => !materialIds.includes(m.material_id)
               )
             : undefined,
-        keepSelection: Boolean(materialIds)
+        keepSelection: Boolean(materialIds),
+        csikokKihagy: kihagy
       })
       if (materialIds) {
         setEditedMaterialIds((prev) => {
@@ -581,12 +602,33 @@ export function SzabasTerkepClient({
     }
   }
 
+  async function handleCsikToggle(forrasId: string, active: boolean) {
+    if (!selectedMaterialId) return
+    if (editedMaterialIds[selectedMaterialId]) {
+      const ok = window.confirm(
+        'A kézi átrendezés elvész. Újraszámoljuk?'
+      )
+      if (!ok) return
+    }
+    const next = active
+      ? csikokKihagy.filter((id) => id !== forrasId)
+      : [...new Set([...csikokKihagy, forrasId])]
+    csikokKihagyRef.current = next
+    setCsikokKihagy(next)
+    await reoptimizeMaterials(
+      [selectedMaterialId],
+      overridesByMaterialId,
+      next
+    )
+  }
+
   function handleMachineChange(nextId: string) {
     if (nextId === machineId) return
     // Gépváltás: átállított értékek maradnak, minden anyag újraszámolódik.
     clearPlanStorage(quoteId)
     clearAllKeziSessionsForQuote(quoteId)
     setSavedPlan(null)
+    setCsikokKihagy([])
     setMaterials([])
     setExportError(null)
     setEditedMaterialIds({})
@@ -1461,11 +1503,35 @@ export function SzabasTerkepClient({
     [selectedTabla, selectedBeallitas]
   )
 
+  const effectiveCsikok = useMemo(() => {
+    if (!profile) return undefined
+    return csikokKihagy.length
+      ? { ...profile.csikok, kihagy: csikokKihagy }
+      : profile.csikok
+  }, [profile, csikokKihagy])
+
+  const materialPanels = useMemo(
+    () =>
+      selectedMaterialId
+        ? panels.filter((p) => p.sheetMaterialId === selectedMaterialId)
+        : [],
+    [panels, selectedMaterialId]
+  )
+
+  const modositottSorok = useMemo(() => {
+    if (!effectiveCsikok || materialPanels.length === 0) return []
+    return listModositottSorok(
+      materialPanels,
+      edgeMaterials,
+      effectiveCsikok
+    )
+  }, [materialPanels, edgeMaterials, effectiveCsikok])
+
   const vagasiAdat = useMemo(() => {
     const out: Record<string, { hossz: number; szel: number }> = {}
     const gyartasi =
-      profile != null
-        ? buildGyartasiSorok(panels, edgeMaterials, profile.csikok)
+      effectiveCsikok != null
+        ? buildGyartasiSorok(panels, edgeMaterials, effectiveCsikok)
         : null
     for (const p of boardPlacements) {
       if (gyartasi) {
@@ -1485,7 +1551,7 @@ export function SzabasTerkepClient({
       }
     }
     return out
-  }, [boardPlacements, panels, edgeMaterials, profile])
+  }, [boardPlacements, panels, edgeMaterials, effectiveCsikok])
 
   const vagasiSzinek = useMemo(
     () =>
@@ -1788,7 +1854,7 @@ export function SzabasTerkepClient({
           sheetMaterials={sheetMaterials}
           panels={panels}
           edgeMaterials={edgeMaterials}
-          csikok={profile?.csikok}
+          csikok={effectiveCsikok}
           eltehetoMin={eltehetoMin}
           selectedTerv={selectedAnyagTerv?.tablak ?? null}
           selectedBeallitas={selectedBeallitas}
@@ -1815,6 +1881,8 @@ export function SzabasTerkepClient({
             if (!selectedMaterialId) return
             void applyMaterialOverride(selectedMaterialId, null)
           }}
+          modositottSorCount={modositottSorok.length}
+          onOpenModositott={() => setModositottOpen(true)}
         />
       </aside>
 
@@ -1900,7 +1968,7 @@ export function SzabasTerkepClient({
                 tabla={selectedTabla}
                 beallitas={selectedBeallitas}
                 edgeMaterials={edgeMaterials}
-                csikok={profile?.csikok}
+                csikok={effectiveCsikok}
                 eltehetoMin={eltehetoMin}
                 onPieceDragStart={
                   cutViewActive || vagasiNezet !== 'terv'
@@ -2267,6 +2335,18 @@ export function SzabasTerkepClient({
           }}
         />
       ) : null}
+
+      <SzabasCsikModositottDialog
+        open={modositottOpen}
+        onOpenChange={setModositottOpen}
+        rows={modositottSorok}
+        kihagy={csikokKihagy}
+        minElzart={profile?.csikok.minElzart ?? 130}
+        onToggle={(forrasId, active) => {
+          void handleCsikToggle(forrasId, active)
+        }}
+        busy={status === 'loading'}
+      />
     </div>
   )
 }
