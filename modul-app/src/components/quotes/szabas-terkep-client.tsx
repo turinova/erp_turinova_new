@@ -1,0 +1,1779 @@
+'use client'
+
+import Link from 'next/link'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Download, Undo2, X } from 'lucide-react'
+
+import {
+  VagasiTerkep,
+  type VagasiNezet
+} from '@/components/opti/vagasi-terkep'
+import {
+  SzabasTerkepBoardCanvas,
+  type SzabasDragPiece
+} from '@/components/quotes/szabas-terkep-board-canvas'
+import { SzabasTerkepLeftRail } from '@/components/quotes/szabas-terkep-left-rail'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Select } from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import type { SavosResult } from '@/lib/opti/engine/savos-adapter'
+import {
+  elhelyez,
+  meretSzinek,
+  tablaBeallitas,
+  type AnyagTerv,
+  type Maradek,
+  type Tabla
+} from '@/lib/opti/engine/szabasterkep'
+import {
+  helyek,
+  holVan,
+  legjobbHely,
+  lerak,
+  miertNem,
+  nelkul,
+  tapad,
+  ujTabla,
+  varolistara,
+  type Hely
+} from '@/lib/opti/engine/szerkeszto'
+import {
+  anyagTervFromPlan,
+  syncMaterialPlanFromAnyagTerv
+} from '@/lib/opti/szabas-terv-sync'
+import {
+  buildSavosOptimizeRequest,
+  describeMaterialOverride,
+  summarizeOptimizeResults,
+  type SavosPlanMaterialOverride
+} from '@/lib/opti/build-optimize-request'
+import { SzabasAnyagBeallitasokDialog } from '@/components/quotes/szabas-anyag-beallitasok-dialog'
+import {
+  buildGyartasiSorok,
+  resolveGyartasiSor
+} from '@/lib/opti/gyartasi-sorok'
+import {
+  canExportMachineFiles,
+  eltehetoMinFromProfile,
+  FURESZ_VALTOZOTT_UZENET,
+  planKerfMatchesProfile,
+  resolveCutMachineProfile,
+  type CutMachineKind,
+  type CutMachineProfile
+} from '@/lib/opti/machine-profile'
+import { ELTEHETO_ALAP } from '@/lib/quotes/szabas-terkep-design'
+import { resolveOrderPanel } from '@/lib/opti/szabas-cimke'
+import type { OptiPanelDraft } from '@/lib/opti/panel-draft'
+import type {
+  OptimizationResult,
+  Placement
+} from '@/lib/opti/optimization-types'
+import type { OptiSheetMaterialOption } from '@/lib/opti/queries'
+import type { OptiEdgeMaterialOption } from '@/lib/opti/queries'
+import {
+  buildSavedPlan,
+  clearPlanStorage,
+  downloadExportFilesAsZip,
+  exportAllMachineFilesFromPlan,
+  exportMachineFilesFromPlan,
+  listUnplacedFromPlan,
+  loadPlanFromStorage,
+  planHasTervHiba,
+  planHasUnplaced,
+  planMatchesPanels,
+  planMaterialTervHibak,
+  planMotorVerzioOk,
+  REGI_MOTOR_UZENET,
+  savePlanToStorage,
+  slugMunkaNev,
+  zipNameFromExportFiles,
+  type SzabasSavedPlan
+} from '@/lib/opti/szabas-plan'
+import { SZABAS } from '@/lib/quotes/szabas-terkep-design'
+import { cn } from '@/lib/utils'
+
+export type SzabasMachineOption = {
+  id: string
+  name: string
+  machine_type: 'manual' | 'auto'
+  cut_controller?: CutMachineKind | null
+  cut_settings?: Record<string, unknown> | null
+}
+
+export type SzabasTerkepClientProps = {
+  quoteId: string
+  customerName: string
+  projectName: string | null
+  exitHref: string
+  panels: OptiPanelDraft[]
+  sheetMaterials: OptiSheetMaterialOption[]
+  edgeMaterials?: OptiEdgeMaterialOption[]
+  machines: SzabasMachineOption[]
+}
+
+type OptimizeStatus = 'loading' | 'ready' | 'error' | 'empty'
+
+/** Várakozó megjelenítés (AnyagTerv.varakozo). */
+type WaitingPiece = {
+  id: string
+  wMm: number
+  hMm: number
+  sizeText: string
+  fill: string
+}
+
+type DragState = {
+  piece: SzabasDragPiece
+  x: number
+  y: number
+  overWaiting: boolean
+  /** Aktív húzás (5 px után). */
+  active: boolean
+  fromWaiting: boolean
+  /** Kiindulási tábla index, -1 = várakozó. */
+  fromTabla: number
+  /** Snapshot visszaállításhoz. */
+  eredeti: AnyagTerv
+  helyLista: Hely[]
+  hely: Hely | null
+  okText: string | null
+  fordulva: boolean
+  /** Régi hely a táblán (halvány keret). */
+  regiCel: Maradek | null
+  /** Pointer → darab közép offset (mm, bal alsó). */
+  grabOffX: number
+  grabOffY: number
+  /** Darab méret a húzott állásban. */
+  dragSzel: number
+  dragMag: number
+}
+
+export function SzabasTerkepClient({
+  quoteId,
+  customerName,
+  projectName,
+  exitHref,
+  panels,
+  sheetMaterials,
+  edgeMaterials = [],
+  machines
+}: SzabasTerkepClientProps) {
+  const projectLabel = projectName?.trim() || null
+
+  const cutMachines = useMemo(
+    () =>
+      machines.filter((m) => resolveCutMachineProfile(m) != null),
+    [machines]
+  )
+
+  const [machineId, setMachineId] = useState<string | null>(
+    () => cutMachines[0]?.id ?? null
+  )
+  const selectedMachine = useMemo(
+    () => machines.find((m) => m.id === machineId) ?? null,
+    [machines, machineId]
+  )
+  const selectedCutSettingsKey = selectedMachine?.cut_settings
+    ? JSON.stringify(selectedMachine.cut_settings)
+    : ''
+  const profile: CutMachineProfile | null = useMemo(
+    () =>
+      selectedMachine
+        ? resolveCutMachineProfile(selectedMachine, selectedMachine.cut_settings)
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      selectedMachine?.id,
+      selectedMachine?.cut_controller,
+      selectedCutSettingsKey
+    ]
+  )
+  const canExportThisMachine = Boolean(
+    selectedMachine && canExportMachineFiles(selectedMachine) && profile
+  )
+  const eltehetoMin = profile
+    ? eltehetoMinFromProfile(profile)
+    : ELTEHETO_ALAP
+
+  const [status, setStatus] = useState<OptimizeStatus>(() =>
+    panels.length === 0 ? 'empty' : 'loading'
+  )
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [materials, setMaterials] = useState<OptimizationResult[]>([])
+  const [savedPlan, setSavedPlan] = useState<SzabasSavedPlan | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(
+    null
+  )
+  const [selectedBoardId, setSelectedBoardId] = useState<number | null>(null)
+  /** Szabásterv anyagonkénti felülírások (CURSOR 12.). */
+  const [overridesByMaterialId, setOverridesByMaterialId] = useState<
+    Record<string, SavosPlanMaterialOverride>
+  >({})
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  /** Kézi átrendezés anyagonként — újraszámolás előtt rákérdez. */
+  const [editedMaterialIds, setEditedMaterialIds] = useState<
+    Record<string, boolean>
+  >({})
+  /** Anyagonkénti kézi terv (tablak + varakozo). Hiányzik → mentett terv. */
+  const [anyagTervById, setAnyagTervById] = useState<
+    Record<string, AnyagTerv>
+  >({})
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [vagasiNezet, setVagasiNezet] = useState<VagasiNezet>('terv')
+  const waitingZoneRef = useRef<HTMLDivElement>(null)
+  const boardSurfaceRef = useRef<HTMLDivElement>(null)
+  const dragRafRef = useRef<number | null>(null)
+  const dragRef = useRef<DragState | null>(null)
+  dragRef.current = drag
+  const overridesRef = useRef(overridesByMaterialId)
+  overridesRef.current = overridesByMaterialId
+
+  const applyResults = useCallback(
+    (
+      data: OptimizationResult[],
+      activeProfile: CutMachineProfile,
+      mId: string,
+      mName: string,
+      opts?: {
+        overrides?: Record<string, SavosPlanMaterialOverride>
+        previousMaterials?: SzabasSavedPlan['materials']
+        keepSelection?: boolean
+      }
+    ) => {
+      const summarized = summarizeOptimizeResults(data)
+      const overrides = opts?.overrides ?? overridesRef.current
+
+      if (summarized.materials.length === 0 && !opts?.previousMaterials?.length) {
+        setMaterials([])
+        setAnyagTervById({})
+        setExportError(null)
+        setStatus('empty')
+        setSavedPlan(null)
+        clearPlanStorage(quoteId)
+        setSelectedMaterialId(null)
+        setSelectedBoardId(null)
+        return
+      }
+
+      const plan = buildSavedPlan({
+        quoteId,
+        machineId: mId,
+        machineName: mName,
+        profile: activeProfile,
+        results: summarized.materials,
+        overridesByMaterialId: overrides,
+        previousMaterials: opts?.previousMaterials
+      })
+      setSavedPlan(plan)
+      savePlanToStorage(plan)
+      setMaterials(plan.materials.map((m) => m.result))
+      setAnyagTervById({})
+      setExportError(null)
+      setStatus('ready')
+      setOverridesByMaterialId((prev) => {
+        const next = overrides
+        if (
+          Object.keys(prev).length === Object.keys(next).length &&
+          Object.keys(next).every(
+            (k) => JSON.stringify(prev[k]) === JSON.stringify(next[k])
+          )
+        ) {
+          return prev
+        }
+        return next
+      })
+
+      if (!opts?.keepSelection) {
+        const first = plan.materials[0]
+        setSelectedMaterialId(first.material_id)
+        const firstBoard =
+          first.result.placements
+            .map((p) => p.board_id || 1)
+            .sort((a, b) => a - b)[0] ?? 1
+        setSelectedBoardId(firstBoard)
+      }
+    },
+    [quoteId]
+  )
+
+  useEffect(() => {
+    if (panels.length === 0) {
+      setStatus('empty')
+      setMaterials([])
+      setAnyagTervById({})
+      setSavedPlan(null)
+      return
+    }
+
+    if (!profile || !selectedMachine) {
+      setStatus('error')
+      setErrorMessage(
+        cutMachines.length === 0
+          ? 'Nincs Gabbiani/Sigma gép a tenantnál. Add hozzá a gyártási gépekhez.'
+          : 'Válassz Gabbiani vagy Sigma gépet.'
+      )
+      setMaterials([])
+      setSavedPlan(null)
+      return
+    }
+
+    // Mentett terv: ugyanaz a gép + placement ID-k a jelenlegi panelekre mutatnak.
+    const cached = loadPlanFromStorage(quoteId)
+    if (
+      cached &&
+      cached.machineId === selectedMachine.id &&
+      cached.materials.length > 0 &&
+      planMatchesPanels(cached, panels) &&
+      planMotorVerzioOk(cached)
+    ) {
+      setSavedPlan(cached)
+      setMaterials(cached.materials.map((m) => m.result))
+      const cachedOv = cached.overridesByMaterialId ?? {}
+      setOverridesByMaterialId((prev) => {
+        if (
+          Object.keys(prev).length === Object.keys(cachedOv).length &&
+          Object.keys(cachedOv).every(
+            (k) => JSON.stringify(prev[k]) === JSON.stringify(cachedOv[k])
+          )
+        ) {
+          return prev
+        }
+        return cachedOv
+      })
+      setAnyagTervById({})
+      setEditedMaterialIds({})
+      setStatus('ready')
+      const first = cached.materials[0]
+      setSelectedMaterialId(first.material_id)
+      const firstBoard =
+        first.result.placements
+          .map((p) => p.board_id || 1)
+          .sort((a, b) => a - b)[0] ?? 1
+      setSelectedBoardId(firstBoard)
+      return
+    }
+    if (cached) clearPlanStorage(quoteId)
+
+    let cancelled = false
+    const overridesSnapshot = overridesRef.current
+
+    async function run() {
+      setStatus('loading')
+      setErrorMessage(null)
+      setSavedPlan(null)
+      clearPlanStorage(quoteId)
+      try {
+        const body = buildSavosOptimizeRequest(
+          panels,
+          sheetMaterials,
+          profile!,
+          edgeMaterials,
+          { overridesByMaterialId: overridesSnapshot }
+        )
+        if (body.materials.length === 0) {
+          if (!cancelled) {
+            setStatus('empty')
+            setMaterials([])
+            setAnyagTervById({})
+          }
+          return
+        }
+
+        // Szabástérkép: sávos motor. Árajánlat /opti továbbra is ensemble.
+        const response = await fetch('/api/optimize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        })
+        const data = (await response.json()) as
+          | OptimizationResult[]
+          | { error?: string; detail?: string }
+
+        if (cancelled) return
+
+        if (!response.ok) {
+          setStatus('error')
+          setErrorMessage(
+            !Array.isArray(data)
+              ? data.detail || data.error || 'Az optimalizálás sikertelen.'
+              : 'Az optimalizálás sikertelen.'
+          )
+          setMaterials([])
+          return
+        }
+
+        if (!Array.isArray(data)) {
+          setStatus('error')
+          setErrorMessage('Érvénytelen válasz az optimalizálástól.')
+          setMaterials([])
+          return
+        }
+
+        applyResults(data, profile!, selectedMachine!.id, selectedMachine!.name, {
+          overrides: overridesSnapshot
+        })
+        setEditedMaterialIds({})
+      } catch {
+        if (!cancelled) {
+          setStatus('error')
+          setErrorMessage('Nem sikerült elérni az optimalizálást.')
+          setMaterials([])
+          setAnyagTervById({})
+        }
+      }
+    }
+
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    panels,
+    sheetMaterials,
+    edgeMaterials,
+    profile,
+    selectedMachine?.id,
+    selectedMachine?.name,
+    cutMachines.length,
+    quoteId,
+    applyResults,
+    machineId
+  ])
+
+  async function reoptimizeMaterials(
+    materialIds: string[] | undefined,
+    nextOverrides: Record<string, SavosPlanMaterialOverride>
+  ) {
+    if (!profile || !selectedMachine) return
+    setStatus('loading')
+    setErrorMessage(null)
+    try {
+      const body = buildSavosOptimizeRequest(
+        panels,
+        sheetMaterials,
+        profile,
+        edgeMaterials,
+        {
+          overridesByMaterialId: nextOverrides,
+          onlyMaterialIds: materialIds
+        }
+      )
+      if (body.materials.length === 0) {
+        setStatus('error')
+        setErrorMessage('Nincs optimalizálható anyag.')
+        return
+      }
+      const response = await fetch('/api/optimize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      })
+      const data = (await response.json()) as
+        | OptimizationResult[]
+        | { error?: string; detail?: string }
+      if (!response.ok || !Array.isArray(data)) {
+        setStatus('error')
+        setErrorMessage(
+          !Array.isArray(data)
+            ? data.detail || data.error || 'Az optimalizálás sikertelen.'
+            : 'Az optimalizálás sikertelen.'
+        )
+        return
+      }
+      applyResults(data, profile, selectedMachine.id, selectedMachine.name, {
+        overrides: nextOverrides,
+        previousMaterials:
+          materialIds && savedPlan
+            ? savedPlan.materials.filter(
+                (m) => !materialIds.includes(m.material_id)
+              )
+            : undefined,
+        keepSelection: Boolean(materialIds)
+      })
+      if (materialIds) {
+        setEditedMaterialIds((prev) => {
+          const n = { ...prev }
+          for (const id of materialIds) delete n[id]
+          return n
+        })
+      } else {
+        setEditedMaterialIds({})
+      }
+    } catch {
+      setStatus('error')
+      setErrorMessage('Nem sikerült elérni az optimalizálást.')
+    }
+  }
+
+  function handleMachineChange(nextId: string) {
+    if (nextId === machineId) return
+    // Gépváltás: átállított értékek maradnak, minden anyag újraszámolódik.
+    clearPlanStorage(quoteId)
+    setSavedPlan(null)
+    setMaterials([])
+    setExportError(null)
+    setEditedMaterialIds({})
+    setVagasiNezet('terv')
+    setMachineId(nextId)
+  }
+
+  async function applyMaterialOverride(
+    materialId: string,
+    next: SavosPlanMaterialOverride | null
+  ) {
+    if (editedMaterialIds[materialId]) {
+      const ok = window.confirm(
+        'A kézi átrendezés elvész. Újraszámoljuk?'
+      )
+      if (!ok) return
+    }
+    const nextOverrides = { ...overridesByMaterialId }
+    if (!next || Object.keys(next).length === 0) {
+      delete nextOverrides[materialId]
+    } else {
+      nextOverrides[materialId] = next
+    }
+    setOverridesByMaterialId(nextOverrides)
+    await reoptimizeMaterials([materialId], nextOverrides)
+  }
+
+  useEffect(() => {
+    setVagasiNezet('terv')
+  }, [selectedMaterialId, selectedBoardId])
+
+  async function handleDownloadMachineFiles() {
+    setExportError(null)
+    if (!savedPlan || !machineId || !selectedMaterialId || !profile) {
+      setExportError('Nincs mentett terv ehhez a géphez.')
+      return
+    }
+    if (!canExportThisMachine) {
+      setExportError('Ehhez a géphez nem készül gépfájl (nincs vezérlés).')
+      return
+    }
+    if (!planMotorVerzioOk(savedPlan)) {
+      setExportError(REGI_MOTOR_UZENET)
+      return
+    }
+    const mat = savedPlan.materials.find(
+      (m) => m.material_id === selectedMaterialId
+    )
+    if (
+      !mat ||
+      !planKerfMatchesProfile(mat.beallitas?.furesz, profile.kerfMm)
+    ) {
+      setExportError(FURESZ_VALTOZOTT_UZENET)
+      return
+    }
+    if (planHasUnplaced(savedPlan)) {
+      const u = listUnplacedFromPlan(savedPlan)
+      setExportError(
+        `Kimaradt darabok (${u.length}): ${u
+          .slice(0, 6)
+          .map((x) => `${x.h_mm}×${x.w_mm}${x.reason ? ` (${x.reason})` : ''}`)
+          .join(', ')}${u.length > 6 ? '…' : ''}`
+      )
+      return
+    }
+    if (planHasTervHiba(savedPlan, selectedMaterialId)) {
+      const hibak = planMaterialTervHibak(savedPlan, selectedMaterialId).filter(
+        (h) => h.suly === 'hiba'
+      )
+      setExportError(
+        hibak.map((h) => `${h.tabla}. tábla: ${h.szoveg}`).join(' · ')
+      )
+      return
+    }
+    const figyelmeztetesek = planMaterialTervHibak(
+      savedPlan,
+      selectedMaterialId
+    ).filter((h) => h.suly === 'figyelmeztetes')
+    if (figyelmeztetesek.length) {
+      const ok = window.confirm(
+        `Figyelmeztetés a tervben:\n${figyelmeztetesek
+          .map((h) => `• ${h.tabla}. tábla: ${h.szoveg}`)
+          .join('\n')}\n\nMégis letöltöd a gépfájlt?`
+      )
+      if (!ok) return
+    }
+    try {
+      const { files, warnings } = exportMachineFilesFromPlan({
+        plan: savedPlan,
+        machineId,
+        materialId: selectedMaterialId,
+        panels,
+        sheetMaterials,
+        customerName,
+        edgeMaterials
+      })
+      const zipBase = zipNameFromExportFiles(
+        files,
+        slugMunkaNev(customerName, 'anyag')
+      )
+      await downloadExportFilesAsZip(files, `${zipBase}.zip`)
+      if (warnings.length) {
+        setExportError(warnings.slice(0, 3).join(' · '))
+      }
+    } catch (e) {
+      setExportError(
+        e instanceof Error ? e.message : 'A gépfájl letöltése sikertelen.'
+      )
+    }
+  }
+
+  async function handleDownloadAllMachineFiles() {
+    setExportError(null)
+    if (!savedPlan || !machineId || !profile) {
+      setExportError('Nincs mentett terv ehhez a géphez.')
+      return
+    }
+    if (!canExportThisMachine) {
+      setExportError('Ehhez a géphez nem készül gépfájl (nincs vezérlés).')
+      return
+    }
+    if (!planMotorVerzioOk(savedPlan)) {
+      setExportError(REGI_MOTOR_UZENET)
+      return
+    }
+    if (
+      !savedPlan.materials.every((m) =>
+        planKerfMatchesProfile(m.beallitas?.furesz, profile.kerfMm)
+      )
+    ) {
+      setExportError(FURESZ_VALTOZOTT_UZENET)
+      return
+    }
+    if (planHasUnplaced(savedPlan)) {
+      const u = listUnplacedFromPlan(savedPlan)
+      setExportError(
+        `Kimaradt darabok (${u.length}): ${u
+          .slice(0, 6)
+          .map((x) => `${x.h_mm}×${x.w_mm}${x.reason ? ` (${x.reason})` : ''}`)
+          .join(', ')}${u.length > 6 ? '…' : ''}`
+      )
+      return
+    }
+    if (planHasTervHiba(savedPlan)) {
+      setExportError('A tervben hiba van — gépfájl nem tölthető le.')
+      return
+    }
+    const figyelmeztetesek = savedPlan.materials.flatMap((m) =>
+      planMaterialTervHibak(savedPlan, m.material_id)
+        .filter((h) => h.suly === 'figyelmeztetes')
+        .map((h) => `${m.material_name}: ${h.tabla}. tábla: ${h.szoveg}`)
+    )
+    if (figyelmeztetesek.length) {
+      const ok = window.confirm(
+        `Figyelmeztetés a tervben:\n${figyelmeztetesek
+          .slice(0, 8)
+          .map((s) => `• ${s}`)
+          .join('\n')}${figyelmeztetesek.length > 8 ? '\n…' : ''}\n\nMégis letöltöd az összes gépfájlt?`
+      )
+      if (!ok) return
+    }
+    try {
+      const { files, warnings } = exportAllMachineFilesFromPlan({
+        plan: savedPlan,
+        machineId,
+        panels,
+        sheetMaterials,
+        customerName,
+        edgeMaterials
+      })
+      const zipBase = slugMunkaNev(customerName, 'osszes')
+      await downloadExportFilesAsZip(files, `${zipBase}.zip`)
+      if (warnings.length) {
+        setExportError(warnings.slice(0, 3).join(' · '))
+      }
+    } catch (e) {
+      setExportError(
+        e instanceof Error ? e.message : 'Az összes gépfájl letöltése sikertelen.'
+      )
+    }
+  }
+
+  const hasUnplaced = savedPlan ? planHasUnplaced(savedPlan) : false
+  const motorVerzioOk = savedPlan ? planMotorVerzioOk(savedPlan) : false
+  const hasTervHiba = savedPlan ? planHasTervHiba(savedPlan) : false
+  const kerfMatchesProfile = Boolean(
+    savedPlan &&
+      profile &&
+      savedPlan.materials.every((m) =>
+        planKerfMatchesProfile(m.beallitas?.furesz, profile.kerfMm)
+      )
+  )
+  const selectedAnyagTerv = useMemo((): AnyagTerv | null => {
+    if (!selectedMaterialId || !savedPlan) return null
+    const mat = savedPlan.materials.find(
+      (m) => m.material_id === selectedMaterialId
+    )
+    if (!mat) return null
+    return anyagTervById[selectedMaterialId] ?? anyagTervFromPlan(mat)
+  }, [anyagTervById, savedPlan, selectedMaterialId])
+
+  const waitingCount = selectedAnyagTerv?.varakozo.length ?? 0
+
+  const canExportMachine =
+    Boolean(savedPlan) &&
+    canExportThisMachine &&
+    !hasUnplaced &&
+    !hasTervHiba &&
+    motorVerzioOk &&
+    kerfMatchesProfile &&
+    savedPlan?.machineId === machineId &&
+    waitingCount === 0
+  const trimReduced = savedPlan?.materials.some((m) => m.szelezesCsokkentve) ?? false
+
+  function isOverWaiting(clientX: number, clientY: number): boolean {
+    const el = waitingZoneRef.current
+    if (!el) return false
+    const r = el.getBoundingClientRect()
+    return (
+      clientX >= r.left &&
+      clientX <= r.right &&
+      clientY >= r.top &&
+      clientY <= r.bottom
+    )
+  }
+
+  function applyAnyagTerv(materialId: string, next: AnyagTerv) {
+    if (!savedPlan) return
+    const mat = savedPlan.materials.find((m) => m.material_id === materialId)
+    if (!mat) return
+    const synced = syncMaterialPlanFromAnyagTerv(mat, next)
+    setAnyagTervById((prev) => ({ ...prev, [materialId]: next }))
+    setEditedMaterialIds((prev) => ({ ...prev, [materialId]: true }))
+    setSavedPlan({
+      ...savedPlan,
+      materials: savedPlan.materials.map((m) =>
+        m.material_id === materialId ? synced : m
+      )
+    })
+    setMaterials((prev) =>
+      prev.map((m) => (m.material_id === materialId ? synced.result : m))
+    )
+  }
+
+  function clientToBoardMm(
+    clientX: number,
+    clientY: number,
+    tb: { hossz: number; szel: number }
+  ): { x: number; y: number } | null {
+    const el = boardSurfaceRef.current
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    if (r.width < 1 || r.height < 1) return null
+    const x = ((clientX - r.left) / r.width) * tb.hossz
+    const ySvg = ((clientY - r.top) / r.height) * tb.szel
+    return { x, y: tb.szel - ySvg }
+  }
+
+  function handlePieceDragStart(
+    piece: SzabasDragPiece,
+    event: { clientX: number; clientY: number; pointerId: number },
+    opts?: { fromWaiting?: boolean }
+  ) {
+    if (!selectedMaterialId || !selectedPlanMaterial || selectedBoardId == null)
+      return
+    const fromWaiting = Boolean(opts?.fromWaiting)
+    const anyag =
+      anyagTervById[selectedMaterialId] ??
+      anyagTervFromPlan(selectedPlanMaterial)
+    const fromTabla = fromWaiting ? -1 : holVan(anyag, piece.id)
+    if (!fromWaiting && fromTabla < 0) return
+    if (fromWaiting && holVan(anyag, piece.id) >= 0) return
+
+    const beallitas = selectedPlanMaterial.beallitas
+    const hatarok = selectedPlanMaterial.hatarok
+    const ti = selectedBoardId - 1
+    const tabla = anyag.tablak[ti]
+    if (!tabla && !fromWaiting) return
+    const tb = tabla
+      ? tablaBeallitas(tabla, beallitas)
+      : { hossz: beallitas.hossz, szel: beallitas.szel }
+
+    const pt = clientToBoardMm(event.clientX, event.clientY, tb)
+    let regiCel: Maradek | null = null
+    if (!fromWaiting && fromTabla === ti) {
+      const rajz = elhelyez(tabla!, beallitas)
+      const d = rajz.darabok.find((q) => q.id === piece.id)
+      if (d) regiCel = { x: d.x, y: d.y, szel: d.szel, mag: d.mag }
+    }
+
+    const grabOffX = pt && regiCel ? pt.x - (regiCel.x + regiCel.szel / 2) : 0
+    const grabOffY = pt && regiCel ? pt.y - (regiCel.y + regiCel.mag / 2) : 0
+
+    const start: DragState = {
+      piece,
+      x: event.clientX,
+      y: event.clientY,
+      overWaiting: isOverWaiting(event.clientX, event.clientY),
+      active: false,
+      fromWaiting,
+      fromTabla,
+      eredeti: structuredClone(anyag),
+      helyLista: [],
+      hely: null,
+      okText: null,
+      fordulva: false,
+      regiCel,
+      grabOffX,
+      grabOffY,
+      dragSzel: piece.wMm,
+      dragMag: piece.hMm
+    }
+    setDrag(start)
+    dragRef.current = start
+
+    const pointerId = event.pointerId
+    const startX = event.clientX
+    const startY = event.clientY
+
+    function activate(curr: DragState): DragState {
+      const lista = helyek(curr.eredeti, ti, piece.id, beallitas, hatarok)
+      return { ...curr, active: true, helyLista: lista }
+    }
+
+    function updateFromPointer(e: PointerEvent, curr: DragState): DragState {
+      const overWaiting = isOverWaiting(e.clientX, e.clientY)
+      let next = {
+        ...curr,
+        x: e.clientX,
+        y: e.clientY,
+        overWaiting
+      }
+      if (!next.active) {
+        const dist = Math.hypot(e.clientX - startX, e.clientY - startY)
+        if (dist < 5) return next
+        next = activate(next)
+      }
+      if (overWaiting) {
+        return { ...next, hely: null, okText: null }
+      }
+      const boardPt = clientToBoardMm(e.clientX, e.clientY, tb)
+      if (!boardPt) return { ...next, hely: null, okText: 'Ide nem fér' }
+      const kx = boardPt.x - next.grabOffX
+      const ky = boardPt.y - next.grabOffY
+      const hely = tapad(
+        next.helyLista,
+        kx,
+        ky,
+        next.hely,
+        40 * Math.max(tb.hossz / Math.max(boardSurfaceRef.current?.clientWidth ?? 1, 1), 0.5),
+        next.fordulva
+      )
+      const okText = hely ? null : miertNem(next.helyLista, kx, ky)
+      let dragSzel = next.dragSzel
+      let dragMag = next.dragMag
+      if (hely) {
+        dragSzel = hely.cel.szel
+        dragMag = hely.cel.mag
+      }
+      return { ...next, hely, okText, dragSzel, dragMag }
+    }
+
+    function onMove(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return
+      if (dragRafRef.current != null) cancelAnimationFrame(dragRafRef.current)
+      dragRafRef.current = requestAnimationFrame(() => {
+        const curr = dragRef.current
+        if (!curr) return
+        const next = updateFromPointer(e, curr)
+        dragRef.current = next
+        setDrag(next)
+      })
+    }
+
+    function finish(e: PointerEvent, cancelled: boolean) {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('keydown', onKey)
+      if (dragRafRef.current != null) {
+        cancelAnimationFrame(dragRafRef.current)
+        dragRafRef.current = null
+      }
+      const curr = dragRef.current
+      setDrag(null)
+      dragRef.current = null
+      if (!curr || !selectedMaterialId) return
+      if (cancelled || !curr.active) return
+
+      if (isOverWaiting(e.clientX, e.clientY)) {
+        if (curr.fromWaiting) return
+        applyAnyagTerv(selectedMaterialId, varolistara(curr.eredeti, piece.id))
+        return
+      }
+      if (curr.hely) {
+        applyAnyagTerv(
+          selectedMaterialId,
+          lerak(curr.eredeti, piece.id, curr.hely)
+        )
+      }
+    }
+
+    function onUp(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return
+      finish(e, false)
+    }
+    function onCancel(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return
+      finish(e, true)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        finish(
+          {
+            pointerId,
+            clientX: dragRef.current?.x ?? 0,
+            clientY: dragRef.current?.y ?? 0
+          } as PointerEvent,
+          true
+        )
+      }
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('keydown', onKey)
+  }
+
+  function handleReturnFromWaiting(pieceId: string) {
+    if (!selectedMaterialId || !selectedPlanMaterial) return
+    const anyag =
+      anyagTervById[selectedMaterialId] ??
+      anyagTervFromPlan(selectedPlanMaterial)
+    const hely = legjobbHely(
+      anyag,
+      pieceId,
+      selectedPlanMaterial.beallitas,
+      selectedPlanMaterial.hatarok
+    )
+    if (!hely) {
+      setExportError('Egyik táblára sem fér')
+      return
+    }
+    setExportError(null)
+    applyAnyagTerv(selectedMaterialId, lerak(anyag, pieceId, hely))
+  }
+
+  function handleAddEmptyBoard() {
+    if (!selectedMaterialId || !selectedAnyagTerv) return
+    /** Gép allas=fekvo vagy szálirányos: csak fekvő új tábla. */
+    const onlyFekvo =
+      (savedPlan?.profile.allas ?? 'vegyes') === 'fekvo'
+    applyAnyagTerv(
+      selectedMaterialId,
+      ujTabla(selectedAnyagTerv, onlyFekvo ? false : false)
+    )
+    setExportError(null)
+    setSelectedBoardId(selectedAnyagTerv.tablak.length + 1)
+  }
+
+  function boardIdsForMaterial(
+    result: OptimizationResult,
+    tervLength?: number
+  ): number[] {
+    // Motor sorrendje: terv index → board_id; ne rendezgessük át (állók egymás után).
+    if (tervLength && tervLength > 0) {
+      return Array.from({ length: tervLength }, (_, i) => i + 1)
+    }
+    const fromPlacements = result.placements.map((p) => p.board_id || 1)
+    return [...new Set(fromPlacements)].sort((a, b) => a - b)
+  }
+
+  function handleSelectMaterial(materialId: string) {
+    setSelectedMaterialId(materialId)
+    const result = materials.find((m) => m.material_id === materialId)
+    if (!result) {
+      setSelectedBoardId(null)
+      return
+    }
+    const tervLen =
+      (result as SavosResult).terv?.length ??
+      savedPlan?.materials.find((m) => m.material_id === materialId)?.terv
+        .length
+    const boardIds = boardIdsForMaterial(result, tervLen)
+    setSelectedBoardId(boardIds[0] ?? null)
+  }
+
+  const selectedResult = useMemo(
+    () => materials.find((m) => m.material_id === selectedMaterialId) ?? null,
+    [materials, selectedMaterialId]
+  )
+
+  const selectedSheet = useMemo(
+    () =>
+      selectedResult
+        ? (sheetMaterials.find((s) => s.id === selectedResult.material_id) ??
+          null)
+        : null,
+    [selectedResult, sheetMaterials]
+  )
+
+  const selectedPlanMaterial = useMemo(
+    () =>
+      savedPlan?.materials.find((m) => m.material_id === selectedMaterialId) ??
+      null,
+    [savedPlan, selectedMaterialId]
+  )
+
+  const waitingPieces = useMemo((): WaitingPiece[] => {
+    if (!selectedAnyagTerv?.varakozo.length) return []
+    const colors = meretSzinek(
+      selectedAnyagTerv.varakozo.map((d) => `${d.mag} × ${d.szel}`)
+    )
+    return selectedAnyagTerv.varakozo.map((d) => {
+      const sizeText = `${Math.round(d.mag)} × ${Math.round(d.szel)}`
+      return {
+        id: d.id,
+        wMm: d.szel,
+        hMm: d.mag,
+        sizeText,
+        fill: colors[`${d.mag} × ${d.szel}`] ?? '#FFFFFF'
+      }
+    })
+  }, [selectedAnyagTerv])
+
+  const selectedBoardIds = useMemo(() => {
+    if (selectedAnyagTerv?.tablak.length) {
+      return Array.from(
+        { length: selectedAnyagTerv.tablak.length },
+        (_, i) => i + 1
+      )
+    }
+    if (!selectedResult) return [] as number[]
+    const tervLen =
+      (selectedResult as SavosResult).terv?.length ??
+      selectedPlanMaterial?.terv.length
+    return boardIdsForMaterial(selectedResult, tervLen)
+  }, [selectedAnyagTerv, selectedResult, selectedPlanMaterial])
+
+  const boardPlacements = useMemo((): Placement[] => {
+    if (!selectedResult || selectedBoardId == null) return []
+    return selectedResult.placements.filter(
+      (p) => (p.board_id || 1) === selectedBoardId
+    )
+  }, [selectedResult, selectedBoardId])
+
+  const selectedTabla = useMemo((): Tabla | null => {
+    if (selectedBoardId == null || !selectedAnyagTerv) return null
+    const ti = selectedBoardId - 1
+    const base = selectedAnyagTerv.tablak[ti] ?? null
+    if (!base) return null
+    if (
+      drag?.active &&
+      !drag.fromWaiting &&
+      drag.fromTabla === ti &&
+      drag.piece.id
+    ) {
+      return nelkul(drag.eredeti, ti, drag.piece.id)
+    }
+    return base
+  }, [selectedAnyagTerv, selectedBoardId, drag])
+
+  const selectedBeallitas = selectedPlanMaterial?.beallitas ?? null
+
+  const selectedTablaBeallitas = useMemo(
+    () =>
+      selectedTabla && selectedBeallitas
+        ? tablaBeallitas(selectedTabla, selectedBeallitas)
+        : selectedBeallitas,
+    [selectedTabla, selectedBeallitas]
+  )
+
+  const vagasiAdat = useMemo(() => {
+    const out: Record<string, { hossz: number; szel: number }> = {}
+    const gyartasi =
+      profile != null
+        ? buildGyartasiSorok(panels, edgeMaterials, profile.csikok)
+        : null
+    for (const p of boardPlacements) {
+      if (gyartasi) {
+        try {
+          const sor = resolveGyartasiSor(p.id, gyartasi)
+          out[p.id] = { hossz: sor.hossz, szel: sor.szel }
+          continue
+        } catch {
+          /* fallback */
+        }
+      }
+      try {
+        const panel = resolveOrderPanel(p.id, panels)
+        out[p.id] = { hossz: panel.grainMm, szel: panel.crossMm }
+      } catch {
+        out[p.id] = { hossz: p.h_mm, szel: p.w_mm }
+      }
+    }
+    return out
+  }, [boardPlacements, panels, edgeMaterials, profile])
+
+  const vagasiSzinek = useMemo(
+    () =>
+      meretSzinek(
+        Object.values(vagasiAdat).map((a) => `${a.hossz} × ${a.szel}`)
+      ),
+    [vagasiAdat]
+  )
+
+  const cutViewActive = vagasiNezet !== 'terv'
+
+  const boardW =
+    selectedTablaBeallitas?.hossz ||
+    selectedResult?.debug?.board_width ||
+    selectedSheet?.width_mm ||
+    1
+  const boardH =
+    selectedTablaBeallitas?.szel ||
+    selectedResult?.debug?.board_height ||
+    selectedSheet?.length_mm ||
+    1
+
+  const showGrain = Boolean(selectedSheet?.grain_direction)
+
+  /** Anyagonkénti összesítő: tábla + vágáshossz. */
+  const anyagOsszesito = useMemo(() => {
+    if (!selectedResult) return null
+    return {
+      boards: selectedResult.metrics.boards_used,
+      cutM: selectedResult.metrics.total_cut_length_mm / 1000,
+      name: selectedResult.material_name
+    }
+  }, [selectedResult])
+
+  /** Teljes projekt: minden anyag összevonva. */
+  const projektOsszesito = useMemo(() => {
+    if (!savedPlan?.materials.length) return null
+    let boards = 0
+    let cutMm = 0
+    for (const mat of savedPlan.materials) {
+      boards += mat.result.metrics.boards_used
+      cutMm += mat.result.metrics.total_cut_length_mm
+    }
+    return {
+      boards,
+      cutM: cutMm / 1000,
+      anyagok: savedPlan.materials.length
+    }
+  }, [savedPlan])
+
+  const tablaAllasFelirat = selectedTabla?.allo
+    ? 'ÁLLÓ TÁBLA'
+    : selectedTabla
+      ? 'FEKVŐ TÁBLA'
+      : null
+
+  const boardKnown =
+    selectedBoardId != null && selectedBoardIds.includes(selectedBoardId)
+
+  let centerMessage: string | null = null
+  if (status === 'loading') centerMessage = 'Optimalizálás…'
+  else if (status === 'error')
+    centerMessage = errorMessage ?? 'Az optimalizálás sikertelen.'
+  else if (status === 'empty')
+    centerMessage = 'Nincs táblás anyag ezen az ajánlaton.'
+  else if (!selectedResult || selectedBoardId == null || !boardKnown)
+    centerMessage = 'Válassz anyagot és táblát a bal oldalon.'
+  /** Empty board (Új tábla): show blank canvas — full eltehető remnant. */
+
+  return (
+    <div
+      className={cn(
+        'grid h-dvh min-h-[600px] overflow-hidden bg-app',
+        '[grid-template-columns:var(--sidebar-width)_minmax(0,1fr)_180px]',
+        'min-[1600px]:[grid-template-columns:260px_minmax(0,1fr)_180px]',
+        '[grid-template-rows:var(--topbar-height)_minmax(0,1fr)]'
+      )}
+    >
+      <header className="col-span-3 flex h-topbar items-center gap-2 border-b border-border bg-surface px-3 md:px-4">
+        <Link
+          href={exitHref}
+          className={cn(
+            buttonVariants({ variant: 'secondary', size: 'md' }),
+            'shrink-0 no-underline'
+          )}
+        >
+          <X className="size-3.5" aria-hidden />
+          Kilépés
+        </Link>
+
+        <div className="min-w-0 flex-1 truncate">
+          <span className="text-h1 text-ink">{customerName}</span>
+          {projectLabel ? (
+            <span className="ml-2 text-body font-normal text-ink-secondary">
+              {projectLabel}
+            </span>
+          ) : null}
+          <span
+            className="ml-2 inline-flex align-middle rounded-md border border-border bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary"
+            title="A sávos motor csak itt fut; az árajánlat Opti változatlan."
+          >
+            Teszt · sávos
+          </span>
+        </div>
+
+        {cutMachines.length > 0 ? (
+          <label className="hidden items-center gap-1.5 sm:flex">
+            <span className="sr-only">Gép</span>
+            <Select
+              className="h-8 w-[min(11rem,28vw)]"
+              value={machineId ?? ''}
+              onChange={(e) => handleMachineChange(e.target.value)}
+              aria-label="Vágógép"
+            >
+              {cutMachines.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
+
+        <Button type="button" variant="ghost" size="md" disabled title="Hamarosan">
+          <Undo2 className="size-3.5" aria-hidden />
+          Visszavonás
+        </Button>
+
+        <span
+          className={cn(
+            'hidden text-hint sm:inline',
+            savedPlan ? 'text-ink-muted' : 'text-ink-disabled'
+          )}
+          title={
+            savedPlan
+              ? `Mentve · ${savedPlan.machineName} · ${new Date(savedPlan.savedAt).toLocaleString('hu-HU')}`
+              : undefined
+          }
+        >
+          {savedPlan ? 'Mentve' : '—'}
+        </span>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="md"
+          className="shrink-0"
+          disabled={
+            status !== 'ready' ||
+            !canExportMachine ||
+            !profile ||
+            !selectedMaterialId
+          }
+          title={
+            savedPlan && !motorVerzioOk
+              ? REGI_MOTOR_UZENET
+              : savedPlan && !kerfMatchesProfile
+                ? FURESZ_VALTOZOTT_UZENET
+                : waitingCount > 0
+                  ? `${waitingCount} darab még vár`
+                  : hasUnplaced
+                    ? 'Van kimaradt darab — gépfájl nem készíthető.'
+                    : !savedPlan || savedPlan.machineId !== machineId
+                      ? 'A gépfájl a mentett tervből készül; gépváltás után újra kell optimalizálni.'
+                      : 'Kiválasztott anyag: ZIP xPrg/ + xMix/ (vagy Sigma prg/ + lst/)'
+          }
+          onClick={() => void handleDownloadMachineFiles()}
+        >
+          <Download className="size-3.5" aria-hidden />
+          Ez az anyag
+        </Button>
+
+        <Button
+          type="button"
+          variant="primary"
+          size="md"
+          className="shrink-0"
+          disabled={status !== 'ready' || !canExportMachine || !profile}
+          title={
+            savedPlan && !motorVerzioOk
+              ? REGI_MOTOR_UZENET
+              : savedPlan && !kerfMatchesProfile
+                ? FURESZ_VALTOZOTT_UZENET
+                : hasUnplaced
+                  ? 'Van kimaradt darab — gépfájl nem készíthető.'
+                  : !savedPlan || savedPlan.machineId !== machineId
+                    ? 'A gépfájl a mentett tervből készül; gépváltás után újra kell optimalizálni.'
+                    : 'Minden anyag: ZIP xPrg/ + xMix/ (munkalistákkal)'
+          }
+          onClick={() => void handleDownloadAllMachineFiles()}
+        >
+          <Download className="size-3.5" aria-hidden />
+          Összes gépfájl
+        </Button>
+      </header>
+
+      <aside
+        className="min-h-0 overflow-hidden border-r border-border bg-surface"
+        aria-label="Anyagok és táblák"
+      >
+        <SzabasTerkepLeftRail
+          status={status}
+          errorMessage={errorMessage}
+          materials={materials}
+          sheetMaterials={sheetMaterials}
+          panels={panels}
+          edgeMaterials={edgeMaterials}
+          csikok={profile?.csikok}
+          eltehetoMin={eltehetoMin}
+          selectedTerv={selectedAnyagTerv?.tablak ?? null}
+          selectedBeallitas={selectedBeallitas}
+          hatarok={selectedPlanMaterial?.hatarok ?? null}
+          selectedMaterialId={selectedMaterialId}
+          selectedBoardId={selectedBoardId}
+          onSelectMaterial={handleSelectMaterial}
+          onSelectBoard={setSelectedBoardId}
+          overrideLabel={
+            selectedMaterialId && selectedSheet && profile
+              ? describeMaterialOverride(
+                  overridesByMaterialId[selectedMaterialId],
+                  {
+                    trimMm: profile.trimMm,
+                    maxForgatas: profile.maxForgatas,
+                    lengthMm: selectedSheet.length_mm,
+                    widthMm: selectedSheet.width_mm
+                  }
+                )
+              : null
+          }
+          onOpenSettings={() => setSettingsOpen(true)}
+          onResetOverride={() => {
+            if (!selectedMaterialId) return
+            void applyMaterialOverride(selectedMaterialId, null)
+          }}
+        />
+      </aside>
+
+      <main className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_32px] gap-0">
+        {!centerMessage && status === 'ready' ? (
+          <div className="mx-4 mt-3 flex flex-wrap items-center gap-3">
+            <ToggleGroup
+              type="single"
+              value={vagasiNezet}
+              onValueChange={(v) => {
+                if (!v) return
+                setVagasiNezet(v as VagasiNezet)
+                if (v !== 'terv') setDrag(null)
+              }}
+              aria-label="Nézet"
+            >
+              <ToggleGroupItem value="terv">Terv</ToggleGroupItem>
+              <ToggleGroupItem value="vagasok" className="px-3">
+                Vágások
+              </ToggleGroupItem>
+              <ToggleGroupItem value="lepesek" className="px-3">
+                Lépésenként
+              </ToggleGroupItem>
+            </ToggleGroup>
+            {cutViewActive && !selectedTabla?.savok.length ? (
+              <span className="text-hint text-ink-muted">
+                Ehhez a táblához nincs mentett sávos terv (pl. üres új tábla).
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <div />
+        )}
+
+        <div
+          className="m-4 mb-1 flex min-h-0 min-w-0 flex-col items-center justify-center gap-2"
+          style={{ containerType: 'size' }}
+        >
+          {!centerMessage && tablaAllasFelirat ? (
+            <p className="shrink-0 text-center text-[22px] font-semibold tracking-[0.04em] text-ink">
+              {tablaAllasFelirat}
+            </p>
+          ) : null}
+          {centerMessage ? (
+            <p
+              className={cn(
+                'text-body font-medium',
+                status === 'error' ? 'text-danger-ink' : 'text-ink-secondary'
+              )}
+            >
+              {centerMessage}
+            </p>
+          ) : cutViewActive && selectedTabla && selectedBeallitas ? (
+            <div className="flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden">
+              <VagasiTerkep
+                key={`${selectedMaterialId}-${selectedBoardId}-${vagasiNezet}`}
+                tabla={selectedTabla}
+                beallitas={selectedBeallitas}
+                adat={vagasiAdat}
+                szinek={vagasiSzinek}
+                eltehetoMin={eltehetoMin}
+                kezdoNezet={vagasiNezet}
+                hideTervTab
+                className="h-full"
+              />
+            </div>
+          ) : (
+            <div
+              ref={boardSurfaceRef}
+              className="max-h-full max-w-full overflow-hidden rounded-md"
+              style={{
+                aspectRatio: `${boardW} / ${boardH}`,
+                width: `min(100cqw, calc(100cqh * ${boardW} / ${boardH}))`
+              }}
+            >
+              <SzabasTerkepBoardCanvas
+                boardWidthMm={boardW}
+                boardHeightMm={boardH}
+                placements={boardPlacements}
+                colorSourcePlacements={selectedResult?.placements}
+                panels={panels}
+                material={selectedSheet}
+                tabla={selectedTabla}
+                beallitas={selectedBeallitas}
+                edgeMaterials={edgeMaterials}
+                csikok={profile?.csikok}
+                eltehetoMin={eltehetoMin}
+                onPieceDragStart={
+                  cutViewActive || vagasiNezet !== 'terv'
+                    ? undefined
+                    : (piece, e) => handlePieceDragStart(piece, e)
+                }
+                draggingPieceId={
+                  drag?.active ? drag.piece.id : null
+                }
+                dragOverlay={
+                  drag?.active && !drag.overWaiting
+                    ? (() => {
+                        const tb = selectedTablaBeallitas
+                        if (!tb) {
+                          return {
+                            regi: drag.regiCel,
+                            cel: drag.hely?.cel ?? null,
+                            mozgat: drag.hely?.mozgat,
+                            ghost: drag.hely?.cel ?? null,
+                            ghostOk: Boolean(drag.hely)
+                          }
+                        }
+                        if (drag.hely) {
+                          return {
+                            regi: drag.regiCel,
+                            cel: drag.hely.cel,
+                            mozgat: drag.hely.mozgat,
+                            ghost: drag.hely.cel,
+                            ghostOk: true
+                          }
+                        }
+                        const pt = clientToBoardMm(drag.x, drag.y, tb)
+                        const cx = pt
+                          ? pt.x - drag.grabOffX
+                          : tb.hossz / 2
+                        const cy = pt
+                          ? pt.y - drag.grabOffY
+                          : tb.szel / 2
+                        return {
+                          regi: drag.regiCel,
+                          cel: null,
+                          mozgat: false,
+                          ghost: {
+                            x: cx - drag.dragSzel / 2,
+                            y: cy - drag.dragMag / 2,
+                            szel: drag.dragSzel,
+                            mag: drag.dragMag
+                          },
+                          ghostOk: false
+                        }
+                      })()
+                    : null
+                }
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="mx-4 mb-1 flex h-8 items-center gap-3 truncate text-hint text-ink-secondary">
+          {exportError ? (
+            <span className="flex min-w-0 items-center gap-2" role="alert">
+              <span className="truncate text-danger-ink">{exportError}</span>
+              {exportError === 'Egyik táblára sem fér' ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 shrink-0"
+                  onClick={handleAddEmptyBoard}
+                >
+                  Új tábla
+                </Button>
+              ) : null}
+            </span>
+          ) : savedPlan && !motorVerzioOk ? (
+            <span className="truncate text-danger-ink" role="status">
+              {REGI_MOTOR_UZENET}
+            </span>
+          ) : waitingCount > 0 ? (
+            <span className="truncate text-danger-ink" role="status">
+              {waitingCount} darab még vár
+            </span>
+          ) : hasUnplaced ? (
+            <span className="truncate text-danger-ink" role="status">
+              Kimaradt darabok — gépfájl nem tölthető le.
+            </span>
+          ) : hasTervHiba ? (
+            <span className="truncate text-danger-ink" role="status">
+              Tervhiba — gépfájl nem tölthető le.
+            </span>
+          ) : trimReduced ? (
+            <span className="truncate text-ink" role="status">
+              Szélezés 10 mm (hosszú darab miatt)
+              {!centerMessage ? (
+                <span className="text-ink-muted">
+                  {' '}
+                  · {Math.round(boardW)} × {Math.round(boardH)} mm
+                </span>
+              ) : null}
+            </span>
+          ) : !centerMessage ? (
+            <>
+              <span className="tabular-nums font-medium text-ink">
+                {Math.round(boardW)} × {Math.round(boardH)} mm
+              </span>
+              {showGrain ? (
+                <span style={{ color: SZABAS.grainLabel }}>↔ Szálirány</span>
+              ) : null}
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-block size-3 rounded-[2px]"
+                  style={{ backgroundColor: SZABAS.szelezes }}
+                  aria-hidden
+                />
+                Szélezés
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-block size-3 rounded-[2px]"
+                  style={{ backgroundColor: SZABAS.remnant }}
+                  aria-hidden
+                />
+                Eltehető
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-block size-3 rounded-[2px]"
+                  style={{
+                    backgroundColor: SZABAS.waste,
+                    backgroundImage:
+                      'repeating-linear-gradient(45deg, transparent, transparent 2px, rgba(74,81,86,0.25) 2px, rgba(74,81,86,0.25) 3px)'
+                  }}
+                  aria-hidden
+                />
+                Hulladék
+              </span>
+            </>
+          ) : null}
+        </div>
+      </main>
+
+      <aside
+        className="flex min-h-0 flex-col overflow-hidden border-l border-border bg-surface px-2 py-3"
+        aria-label="Várakozó és anyagösszesítő"
+      >
+        <div className="mb-1 flex items-baseline gap-1.5 px-2">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+            Várakozó
+          </p>
+          {waitingPieces.length > 0 ? (
+            <span className="text-hint tabular-nums text-ink-muted">
+              {waitingPieces.length}
+            </span>
+          ) : null}
+        </div>
+
+        <div
+          ref={waitingZoneRef}
+          data-szabas-waiting
+          className={cn(
+            'flex min-h-0 flex-1 flex-col overflow-auto',
+            waitingPieces.length === 0
+              ? cn(
+                  'mx-1 rounded-lg border border-dashed px-2 py-3',
+                  drag?.overWaiting
+                    ? 'border-primary bg-primary-soft'
+                    : 'border-border bg-subtle'
+                )
+              : cn(
+                  'gap-1.5 px-1',
+                  drag?.overWaiting && 'rounded-md bg-primary-soft'
+                )
+          )}
+        >
+          {waitingPieces.length === 0 ? (
+            <p className="m-auto px-1 text-center text-hint text-ink-secondary">
+              {drag
+                ? 'Engedd el ide'
+                : 'Húzd ide a panelt a tábláról'}
+            </p>
+          ) : (
+            waitingPieces.map((w) => (
+              <div
+                key={w.id}
+                className="flex min-h-8 flex-col gap-1 rounded-md border border-border bg-surface px-2 py-1.5 text-ink shadow-sm"
+              >
+                <div
+                  className="flex cursor-grab items-center gap-1.5 active:cursor-grabbing"
+                  style={{ touchAction: 'none' }}
+                  title="Húzd vissza a táblára"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return
+                    e.preventDefault()
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                    } catch {
+                      /* ignore */
+                    }
+                    handlePieceDragStart(
+                      {
+                        id: w.id,
+                        wMm: w.wMm,
+                        hMm: w.hMm,
+                        sizeText: w.sizeText,
+                        fill: w.fill
+                      },
+                      e,
+                      { fromWaiting: true }
+                    )
+                  }}
+                >
+                  <span
+                    className="size-3.5 shrink-0 rounded-[2px] border border-border"
+                    style={{ backgroundColor: w.fill }}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug break-words tabular-nums">
+                    {w.sizeText}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 w-full"
+                  onClick={() => handleReturnFromWaiting(w.id)}
+                >
+                  Vissza a táblára
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+
+        {status === 'ready' && anyagOsszesito ? (
+          <section
+            className="mt-2 shrink-0 border-t border-border px-2 pt-2"
+            aria-label="Anyag összesítő"
+            title={`${anyagOsszesito.name}: ${anyagOsszesito.boards} db tábla, ${anyagOsszesito.cutM.toFixed(1)} m`}
+          >
+            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+              Anyag
+            </p>
+            <dl className="space-y-1 tabular-nums text-ink">
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-hint text-ink-muted">Tábla</dt>
+                <dd className="text-[15px] font-semibold leading-none">
+                  {anyagOsszesito.boards} db
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-hint text-ink-muted">Vágás</dt>
+                <dd className="text-[13px] font-medium leading-none">
+                  {anyagOsszesito.cutM.toFixed(1).replace('.', ',')} m
+                </dd>
+              </div>
+            </dl>
+            {selectedPlanMaterial?.szelezesCsokkentve ? (
+              <p className="mt-1 text-[11px] leading-snug text-ink">
+                Szélezés 10 mm
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+
+        {status === 'ready' && projektOsszesito ? (
+          <section
+            className="mt-2 shrink-0 border-t border-border px-1.5 pt-2"
+            aria-label="Projekt összesítő"
+            title={`Összes: ${projektOsszesito.boards} db tábla, ${projektOsszesito.cutM.toFixed(1)} m, ${projektOsszesito.anyagok} anyag`}
+          >
+            <div className="rounded-md bg-subtle px-2 py-2">
+              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+                Összes
+              </p>
+              <dl className="space-y-1 tabular-nums text-ink-secondary">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-hint text-ink-muted">Tábla</dt>
+                  <dd className="text-[13px] font-medium leading-none">
+                    {projektOsszesito.boards} db
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-hint text-ink-muted">Vágás</dt>
+                  <dd className="text-[13px] font-medium leading-none">
+                    {projektOsszesito.cutM.toFixed(1).replace('.', ',')} m
+                  </dd>
+                </div>
+              </dl>
+              <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">
+                {projektOsszesito.anyagok} anyag
+              </p>
+            </div>
+          </section>
+        ) : null}
+      </aside>
+
+      {drag?.active ? (
+        <div
+          className={cn(
+            'pointer-events-none fixed z-50 flex max-w-xs items-center gap-1.5 rounded-md border bg-surface px-2.5 py-1.5 shadow-md',
+            drag.hely || drag.overWaiting
+              ? 'border-border'
+              : 'border-danger-ink'
+          )}
+          style={{
+            left: drag.x + 12,
+            top: drag.y + 12
+          }}
+          aria-hidden
+        >
+          <span
+            className="size-3.5 shrink-0 rounded-[2px] border border-border"
+            style={{ backgroundColor: drag.piece.fill }}
+          />
+          <span className="text-[13px] font-medium tabular-nums text-ink">
+            {drag.piece.sizeText}
+          </span>
+          {drag.okText && !drag.overWaiting ? (
+            <span className="text-hint text-danger-ink">{drag.okText}</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {selectedMaterialId && selectedSheet && profile ? (
+        <SzabasAnyagBeallitasokDialog
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          materialName={selectedResult?.material_name ?? selectedSheet.name}
+          defaults={{
+            trimMm: profile.trimMm,
+            maxForgatas: profile.maxForgatas,
+            lengthMm: selectedSheet.length_mm,
+            widthMm: selectedSheet.width_mm
+          }}
+          value={overridesByMaterialId[selectedMaterialId] ?? {}}
+          onApply={(next) => {
+            void applyMaterialOverride(selectedMaterialId, next)
+          }}
+          onReset={() => {
+            void applyMaterialOverride(selectedMaterialId, null)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
