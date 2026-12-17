@@ -285,6 +285,11 @@ export const APP_PAGES: AppPageDef[] = [
     key: '/beallitasok/feedek',
     label: 'Termékfeedek',
     category: 'Beállítások'
+  },
+  {
+    key: '/beallitasok/muhelyszabalyok',
+    label: 'Műhelyszabályok',
+    category: 'Beállítások'
   }
 ]
 // Append-only: bitset catalog order — új kulcs mindig a lista végére.

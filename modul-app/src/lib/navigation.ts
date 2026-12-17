@@ -665,6 +665,13 @@ const allNavSections: NavSection[] = [
             },
             {
               type: 'link',
+              label: 'Műhelyszabályok',
+              href: '/beallitasok/muhelyszabalyok',
+              icon: Ruler,
+              accent: 'slate'
+            },
+            {
+              type: 'link',
               label: 'Kiosk beállítások',
               href: '/beallitasok/kiosk',
               icon: TabletSmartphone,

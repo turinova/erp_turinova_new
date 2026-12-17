@@ -21,5 +21,6 @@ export const LAPSZABASZAT_PAGE_KEYS = [
   '/torzsadatok/rendszer/gyartogepek',
   '/torzsadatok/rendszer/berendezes',
   '/beallitasok/opti',
+  '/beallitasok/muhelyszabalyok',
   '/beallitasok/kiosk'
 ] as const

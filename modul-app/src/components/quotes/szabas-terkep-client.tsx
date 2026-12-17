@@ -58,6 +58,7 @@ import {
 import { SzabasAnyagBeallitasokDialog } from '@/components/quotes/szabas-anyag-beallitasok-dialog'
 import { SzabasCsikModositottDialog } from '@/components/quotes/szabas-csik-modositott-dialog'
 import { listModositottSorok } from '@/lib/opti/csik-modositott'
+import type { CsikBeallitas } from '@/lib/opti/engine/csikok'
 import {
   buildGyartasiSorok,
   resolveGyartasiSor
@@ -119,6 +120,8 @@ export type SzabasTerkepClientProps = {
   sheetMaterials: OptiSheetMaterialOption[]
   edgeMaterials?: OptiEdgeMaterialOption[]
   machines: SzabasMachineOption[]
+  /** Céges műhelyszabályok → profil csikok. */
+  workshopCsikok?: CsikBeallitas | null
 }
 
 type OptimizeStatus = 'loading' | 'ready' | 'error' | 'empty'
@@ -179,7 +182,8 @@ export function SzabasTerkepClient({
   panels,
   sheetMaterials,
   edgeMaterials = [],
-  machines
+  machines,
+  workshopCsikok = null
 }: SzabasTerkepClientProps) {
   const projectLabel = projectName?.trim() || null
 
@@ -202,13 +206,18 @@ export function SzabasTerkepClient({
   const profile: CutMachineProfile | null = useMemo(
     () =>
       selectedMachine
-        ? resolveCutMachineProfile(selectedMachine, selectedMachine.cut_settings)
+        ? resolveCutMachineProfile(
+            selectedMachine,
+            selectedMachine.cut_settings,
+            workshopCsikok
+          )
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       selectedMachine?.id,
       selectedMachine?.cut_controller,
-      selectedCutSettingsKey
+      selectedCutSettingsKey,
+      workshopCsikok
     ]
   )
   const canExportThisMachine = Boolean(
