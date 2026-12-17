@@ -297,6 +297,7 @@ export function SzabasTerkepLeftRail({
                   <button
                     key={boardId}
                     type="button"
+                    data-szabas-board={boardId}
                     onClick={() => onSelectBoard(boardId)}
                     className={cn(
                       selectRowClass(active),

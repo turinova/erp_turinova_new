@@ -26,6 +26,7 @@ import {
   type Tabla
 } from '@/lib/opti/engine/szabasterkep'
 import {
+  forditHelyben,
   helyek,
   holVan,
   legjobbHely,
@@ -132,6 +133,8 @@ type DragState = {
   fromWaiting: boolean
   /** Kiindulási tábla index, -1 = várakozó. */
   fromTabla: number
+  /** Aktuális cél tábla index (húzás közben válthat). */
+  targetTabla: number
   /** Snapshot visszaállításhoz. */
   eredeti: AnyagTerv
   helyLista: Hely[]
@@ -146,7 +149,18 @@ type DragState = {
   /** Darab méret a húzott állásban. */
   dragSzel: number
   dragMag: number
+  /** Thumb fölött (board_id), 0,5 mp után vált. */
+  hoverBoardId: number | null
 }
+
+/** Anyagonkénti visszavonás (Zustand helyett — nincs a stackben). */
+type EditHistory = {
+  mult: AnyagTerv[]
+  jelen: AnyagTerv
+  jovo: AnyagTerv[]
+}
+
+const HISTORY_MAX = 100
 
 export function SzabasTerkepClient({
   quoteId,
@@ -219,6 +233,15 @@ export function SzabasTerkepClient({
   const [anyagTervById, setAnyagTervById] = useState<
     Record<string, AnyagTerv>
   >({})
+  /** Optimalizált alap (Eredeti terv). */
+  const [alapTervById, setAlapTervById] = useState<Record<string, AnyagTerv>>(
+    {}
+  )
+  const [historyById, setHistoryById] = useState<Record<string, EditHistory>>(
+    {}
+  )
+  const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null)
+  const [editNotice, setEditNotice] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [vagasiNezet, setVagasiNezet] = useState<VagasiNezet>('terv')
   const waitingZoneRef = useRef<HTMLDivElement>(null)
@@ -226,6 +249,10 @@ export function SzabasTerkepClient({
   const dragRafRef = useRef<number | null>(null)
   const dragRef = useRef<DragState | null>(null)
   dragRef.current = drag
+  const boardHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const boardHoverTargetRef = useRef<number | null>(null)
+  const selectedBoardIdRef = useRef(selectedBoardId)
+  selectedBoardIdRef.current = selectedBoardId
   const overridesRef = useRef(overridesByMaterialId)
   overridesRef.current = overridesByMaterialId
 
@@ -268,7 +295,14 @@ export function SzabasTerkepClient({
       setSavedPlan(plan)
       savePlanToStorage(plan)
       setMaterials(plan.materials.map((m) => m.result))
-      setAnyagTervById({})
+        setAnyagTervById({})
+      setAlapTervById(
+        Object.fromEntries(
+          plan.materials.map((m) => [m.material_id, anyagTervFromPlan(m)])
+        )
+      )
+      setHistoryById({})
+      setSelectedPieceId(null)
       setExportError(null)
       setStatus('ready')
       setOverridesByMaterialId((prev) => {
@@ -342,6 +376,13 @@ export function SzabasTerkepClient({
         return cachedOv
       })
       setAnyagTervById({})
+      setAlapTervById(
+        Object.fromEntries(
+          cached.materials.map((m) => [m.material_id, anyagTervFromPlan(m)])
+        )
+      )
+      setHistoryById({})
+      setSelectedPieceId(null)
       setEditedMaterialIds({})
       setStatus('ready')
       const first = cached.materials[0]
@@ -737,7 +778,23 @@ export function SzabasTerkepClient({
     )
   }
 
-  function applyAnyagTerv(materialId: string, next: AnyagTerv) {
+  function boardIdUnderPoint(clientX: number, clientY: number): number | null {
+    const el = document.elementFromPoint(clientX, clientY)
+    const node = el?.closest?.('[data-szabas-board]') as HTMLElement | null
+    if (!node) return null
+    const n = Number(node.getAttribute('data-szabas-board'))
+    return Number.isFinite(n) && n > 0 ? n : null
+  }
+
+  function clearBoardHoverTimer() {
+    if (boardHoverTimerRef.current != null) {
+      clearTimeout(boardHoverTimerRef.current)
+      boardHoverTimerRef.current = null
+    }
+    boardHoverTargetRef.current = null
+  }
+
+  function syncPlanFromAnyagTerv(materialId: string, next: AnyagTerv) {
     if (!savedPlan) return
     const mat = savedPlan.materials.find((m) => m.material_id === materialId)
     if (!mat) return
@@ -753,6 +810,101 @@ export function SzabasTerkepClient({
     setMaterials((prev) =>
       prev.map((m) => (m.material_id === materialId ? synced.result : m))
     )
+  }
+
+  /** Egy szerkesztő lépés + előzmény. */
+  function applyAnyagTerv(materialId: string, next: AnyagTerv) {
+    if (!savedPlan) return
+    const mat = savedPlan.materials.find((m) => m.material_id === materialId)
+    if (!mat) return
+    const current =
+      anyagTervById[materialId] ?? anyagTervFromPlan(mat)
+    setHistoryById((prev) => {
+      const h = prev[materialId] ?? {
+        mult: [],
+        jelen: structuredClone(current),
+        jovo: []
+      }
+      const mult = [...h.mult, structuredClone(h.jelen)].slice(-HISTORY_MAX)
+      return {
+        ...prev,
+        [materialId]: {
+          mult,
+          jelen: structuredClone(next),
+          jovo: []
+        }
+      }
+    })
+    if (!alapTervById[materialId]) {
+      setAlapTervById((prev) => ({
+        ...prev,
+        [materialId]: structuredClone(current)
+      }))
+    }
+    syncPlanFromAnyagTerv(materialId, next)
+    setEditNotice(null)
+  }
+
+  function undoEdit() {
+    if (!selectedMaterialId) return
+    const h = historyById[selectedMaterialId]
+    if (!h?.mult.length) return
+    const prev = h.mult[h.mult.length - 1]!
+    setHistoryById((all) => ({
+      ...all,
+      [selectedMaterialId]: {
+        mult: h.mult.slice(0, -1),
+        jelen: structuredClone(prev),
+        jovo: [structuredClone(h.jelen), ...h.jovo].slice(0, HISTORY_MAX)
+      }
+    }))
+    syncPlanFromAnyagTerv(selectedMaterialId, prev)
+  }
+
+  function redoEdit() {
+    if (!selectedMaterialId) return
+    const h = historyById[selectedMaterialId]
+    if (!h?.jovo.length) return
+    const next = h.jovo[0]!
+    setHistoryById((all) => ({
+      ...all,
+      [selectedMaterialId]: {
+        mult: [...h.mult, structuredClone(h.jelen)].slice(-HISTORY_MAX),
+        jelen: structuredClone(next),
+        jovo: h.jovo.slice(1)
+      }
+    }))
+    syncPlanFromAnyagTerv(selectedMaterialId, next)
+  }
+
+  function restoreOriginalPlan() {
+    if (!selectedMaterialId) return
+    const alap = alapTervById[selectedMaterialId]
+    if (!alap) return
+    applyAnyagTerv(selectedMaterialId, structuredClone(alap))
+  }
+
+  function rotateSelectedInPlace() {
+    if (!selectedMaterialId || !selectedPlanMaterial || !selectedPieceId) return
+    if (!selectedPlanMaterial.beallitas.forgathato) {
+      setEditNotice('Szálirányos anyag, nem forgatható')
+      return
+    }
+    const anyag =
+      anyagTervById[selectedMaterialId] ??
+      anyagTervFromPlan(selectedPlanMaterial)
+    const out = forditHelyben(
+      anyag,
+      selectedPieceId,
+      selectedPlanMaterial.beallitas,
+      selectedPlanMaterial.hatarok
+    )
+    if (typeof out === 'string') {
+      setEditNotice(out)
+      return
+    }
+    setEditNotice(null)
+    applyAnyagTerv(selectedMaterialId, out)
   }
 
   function clientToBoardMm(
@@ -789,14 +941,19 @@ export function SzabasTerkepClient({
     const ti = selectedBoardId - 1
     const tabla = anyag.tablak[ti]
     if (!tabla && !fromWaiting) return
-    const tb = tabla
-      ? tablaBeallitas(tabla, beallitas)
-      : { hossz: beallitas.hossz, szel: beallitas.szel }
 
-    const pt = clientToBoardMm(event.clientX, event.clientY, tb)
+    function tbFor(tiIdx: number) {
+      const t = anyag.tablak[tiIdx]
+      return t
+        ? tablaBeallitas(t, beallitas)
+        : { hossz: beallitas.hossz, szel: beallitas.szel }
+    }
+    const tb0 = tbFor(ti)
+
+    const pt = clientToBoardMm(event.clientX, event.clientY, tb0)
     let regiCel: Maradek | null = null
-    if (!fromWaiting && fromTabla === ti) {
-      const rajz = elhelyez(tabla!, beallitas)
+    if (!fromWaiting && fromTabla === ti && tabla) {
+      const rajz = elhelyez(tabla, beallitas)
       const d = rajz.darabok.find((q) => q.id === piece.id)
       if (d) regiCel = { x: d.x, y: d.y, szel: d.szel, mag: d.mag }
     }
@@ -812,6 +969,7 @@ export function SzabasTerkepClient({
       active: false,
       fromWaiting,
       fromTabla,
+      targetTabla: ti,
       eredeti: structuredClone(anyag),
       helyLista: [],
       hely: null,
@@ -821,23 +979,46 @@ export function SzabasTerkepClient({
       grabOffX,
       grabOffY,
       dragSzel: piece.wMm,
-      dragMag: piece.hMm
+      dragMag: piece.hMm,
+      hoverBoardId: null
     }
     setDrag(start)
     dragRef.current = start
+    setSelectedPieceId(piece.id)
+    setEditNotice(null)
 
     const pointerId = event.pointerId
     const startX = event.clientX
     const startY = event.clientY
 
+    function switchTargetBoard(curr: DragState, newTi: number): DragState {
+      if (newTi === curr.targetTabla) return curr
+      const lista = helyek(curr.eredeti, newTi, piece.id, beallitas, hatarok)
+      setSelectedBoardId(newTi + 1)
+      return {
+        ...curr,
+        targetTabla: newTi,
+        helyLista: lista,
+        hely: null,
+        okText: null,
+        hoverBoardId: newTi + 1
+      }
+    }
+
     function activate(curr: DragState): DragState {
-      const lista = helyek(curr.eredeti, ti, piece.id, beallitas, hatarok)
+      const lista = helyek(
+        curr.eredeti,
+        curr.targetTabla,
+        piece.id,
+        beallitas,
+        hatarok
+      )
       return { ...curr, active: true, helyLista: lista }
     }
 
     function updateFromPointer(e: PointerEvent, curr: DragState): DragState {
       const overWaiting = isOverWaiting(e.clientX, e.clientY)
-      let next = {
+      let next: DragState = {
         ...curr,
         x: e.clientX,
         y: e.clientY,
@@ -848,19 +1029,53 @@ export function SzabasTerkepClient({
         if (dist < 5) return next
         next = activate(next)
       }
+
+      const hoverBid = overWaiting ? null : boardIdUnderPoint(e.clientX, e.clientY)
+      next = { ...next, hoverBoardId: hoverBid }
+
+      if (hoverBid != null && hoverBid !== next.targetTabla + 1) {
+        if (boardHoverTargetRef.current !== hoverBid) {
+          clearBoardHoverTimer()
+          boardHoverTargetRef.current = hoverBid
+          boardHoverTimerRef.current = setTimeout(() => {
+            const c = dragRef.current
+            if (!c?.active) return
+            const switched = switchTargetBoard(c, hoverBid - 1)
+            dragRef.current = switched
+            setDrag(switched)
+          }, 500)
+        }
+      } else {
+        clearBoardHoverTimer()
+      }
+
       if (overWaiting) {
         return { ...next, hely: null, okText: null }
       }
+
+      const tb = tbFor(next.targetTabla)
       const boardPt = clientToBoardMm(e.clientX, e.clientY, tb)
-      if (!boardPt) return { ...next, hely: null, okText: 'Ide nem fér' }
+      if (!boardPt) {
+        // Másik tábla thumb fölött: nincs főtábla mm — csak várjuk a váltást / elengedést.
+        if (hoverBid != null) {
+          return { ...next, hely: null, okText: null }
+        }
+        return { ...next, hely: null, okText: 'Ide nem fér' }
+      }
       const kx = boardPt.x - next.grabOffX
       const ky = boardPt.y - next.grabOffY
+      const kozel =
+        40 *
+        Math.max(
+          tb.hossz / Math.max(boardSurfaceRef.current?.clientWidth ?? 1, 1),
+          0.5
+        )
       const hely = tapad(
         next.helyLista,
         kx,
         ky,
         next.hely,
-        40 * Math.max(tb.hossz / Math.max(boardSurfaceRef.current?.clientWidth ?? 1, 1), 0.5),
+        kozel,
         next.fordulva
       )
       const okText = hely ? null : miertNem(next.helyLista, kx, ky)
@@ -869,6 +1084,10 @@ export function SzabasTerkepClient({
       if (hely) {
         dragSzel = hely.cel.szel
         dragMag = hely.cel.mag
+      } else if (next.fordulva && !hely) {
+        // R után a húzott kép fordítható, ha még nincs tapadás.
+        dragSzel = Math.abs(piece.hMm)
+        dragMag = Math.abs(piece.wMm)
       }
       return { ...next, hely, okText, dragSzel, dragMag }
     }
@@ -890,6 +1109,7 @@ export function SzabasTerkepClient({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
       window.removeEventListener('keydown', onKey)
+      clearBoardHoverTimer()
       if (dragRafRef.current != null) {
         cancelAnimationFrame(dragRafRef.current)
         dragRafRef.current = null
@@ -898,7 +1118,11 @@ export function SzabasTerkepClient({
       setDrag(null)
       dragRef.current = null
       if (!curr || !selectedMaterialId) return
-      if (cancelled || !curr.active) return
+      if (cancelled) return
+      if (!curr.active) {
+        setSelectedPieceId(piece.id)
+        return
+      }
 
       if (isOverWaiting(e.clientX, e.clientY)) {
         if (curr.fromWaiting) return
@@ -910,6 +1134,27 @@ export function SzabasTerkepClient({
           selectedMaterialId,
           lerak(curr.eredeti, piece.id, curr.hely)
         )
+        return
+      }
+      // Elengedés másik tábla thumb fölött, mielőtt megnyílt volna.
+      const hoverBid = boardIdUnderPoint(e.clientX, e.clientY)
+      if (hoverBid != null) {
+        const hely = legjobbHely(
+          curr.eredeti,
+          piece.id,
+          beallitas,
+          hatarok,
+          hoverBid - 1
+        )
+        if (hely) {
+          setSelectedBoardId(hoverBid)
+          applyAnyagTerv(
+            selectedMaterialId,
+            lerak(curr.eredeti, piece.id, hely)
+          )
+        } else {
+          setEditNotice('Ide nem fér')
+        }
       }
     }
 
@@ -932,6 +1177,23 @@ export function SzabasTerkepClient({
           } as PointerEvent,
           true
         )
+        return
+      }
+      if (
+        (e.key === 'r' || e.key === 'R') &&
+        beallitas.forgathato &&
+        dragRef.current?.active
+      ) {
+        e.preventDefault()
+        const c = dragRef.current
+        if (!c) return
+        const next = {
+          ...c,
+          fordulva: !c.fordulva,
+          hely: null
+        }
+        dragRef.current = next
+        setDrag(next)
       }
     }
 
@@ -1064,18 +1326,64 @@ export function SzabasTerkepClient({
     const ti = selectedBoardId - 1
     const base = selectedAnyagTerv.tablak[ti] ?? null
     if (!base) return null
-    if (
-      drag?.active &&
-      !drag.fromWaiting &&
-      drag.fromTabla === ti &&
-      drag.piece.id
-    ) {
-      return nelkul(drag.eredeti, ti, drag.piece.id)
+    if (drag?.active && drag.piece.id) {
+      const showTi = drag.targetTabla
+      if (showTi !== ti) return base
+      return nelkul(drag.eredeti, showTi, drag.piece.id)
     }
     return base
   }, [selectedAnyagTerv, selectedBoardId, drag])
 
   const selectedBeallitas = selectedPlanMaterial?.beallitas ?? null
+
+  const canUndo = Boolean(
+    selectedMaterialId && (historyById[selectedMaterialId]?.mult.length ?? 0) > 0
+  )
+  const canRedo = Boolean(
+    selectedMaterialId && (historyById[selectedMaterialId]?.jovo.length ?? 0) > 0
+  )
+  const canRestoreOriginal = Boolean(
+    selectedMaterialId && alapTervById[selectedMaterialId]
+  )
+  const forgathatoAnyag = Boolean(selectedBeallitas?.forgathato)
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (dragRef.current?.active) return
+      const meta = e.metaKey || e.ctrlKey
+      if (meta && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) redoEdit()
+        else undoEdit()
+        return
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (!selectedMaterialId || !selectedPieceId || !selectedPlanMaterial)
+          return
+        const t =
+          document.activeElement?.tagName?.toLowerCase() ?? ''
+        if (t === 'input' || t === 'textarea' || t === 'select') return
+        e.preventDefault()
+        const anyag =
+          anyagTervById[selectedMaterialId] ??
+          anyagTervFromPlan(selectedPlanMaterial)
+        if (holVan(anyag, selectedPieceId) < 0) return
+        applyAnyagTerv(
+          selectedMaterialId,
+          varolistara(anyag, selectedPieceId)
+        )
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    selectedMaterialId,
+    selectedPieceId,
+    selectedPlanMaterial,
+    anyagTervById,
+    historyById
+  ])
 
   const selectedTablaBeallitas = useMemo(
     () =>
@@ -1233,10 +1541,58 @@ export function SzabasTerkepClient({
           </label>
         ) : null}
 
-        <Button type="button" variant="ghost" size="md" disabled title="Hamarosan">
+        <Button
+          type="button"
+          variant="ghost"
+          size="md"
+          disabled={!canUndo}
+          title="Ctrl/Cmd+Z"
+          onClick={undoEdit}
+        >
           <Undo2 className="size-3.5" aria-hidden />
           Visszavonás
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="md"
+          disabled={!canRedo}
+          title="Shift+Ctrl/Cmd+Z"
+          onClick={redoEdit}
+        >
+          Előre
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="md"
+          disabled={!canRestoreOriginal}
+          title="Vissza az optimalizált tervhez (visszavonható)"
+          onClick={restoreOriginalPlan}
+        >
+          Eredeti terv
+        </Button>
+        {forgathatoAnyag ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            disabled={!selectedPieceId && !drag?.active}
+            title="R — forgatás húzás közben is"
+            onClick={() => {
+              if (dragRef.current?.active) {
+                const c = dragRef.current
+                const next = { ...c, fordulva: !c.fordulva, hely: null }
+                dragRef.current = next
+                setDrag(next)
+                return
+              }
+              rotateSelectedInPlace()
+            }}
+          >
+            Forgatás
+          </Button>
+        ) : null}
 
         <span
           className={cn(
@@ -1489,7 +1845,11 @@ export function SzabasTerkepClient({
         </div>
 
         <div className="mx-4 mb-1 flex h-8 items-center gap-3 truncate text-hint text-ink-secondary">
-          {exportError ? (
+          {editNotice ? (
+            <span className="truncate text-danger-ink" role="status">
+              {editNotice}
+            </span>
+          ) : exportError ? (
             <span className="flex min-w-0 items-center gap-2" role="alert">
               <span className="truncate text-danger-ink">{exportError}</span>
               {exportError === 'Egyik táblára sem fér' ? (
