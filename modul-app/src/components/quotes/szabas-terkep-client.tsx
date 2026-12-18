@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Download,
+  Factory,
   MoreHorizontal,
   Printer,
   Redo2,
@@ -3850,7 +3851,7 @@ export function SzabasTerkepClient({
               {topPrimary.kind !== 'munkalap' ? (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="activeOutline"
                   size="md"
                   className="gap-1.5"
                   disabled={!canPrintMunkalap}
@@ -3891,7 +3892,7 @@ export function SzabasTerkepClient({
           {topPrimary.kind === 'gyartasba' ? (
             <Button
               type="button"
-              variant="primary"
+              variant="warning"
               size="md"
               disabled={!canGyartasbaPipeline || kiadasBusy}
               title={
@@ -3902,26 +3903,28 @@ export function SzabasTerkepClient({
               loading={kiadasBusy}
               onClick={() => setAssignOpen(true)}
             >
+              <Factory className="size-3.5" aria-hidden />
               Gyártásba adás
             </Button>
           ) : null}
           {topPrimary.kind === 'ujra_kiadas' ? (
             <Button
               type="button"
-              variant="primary"
+              variant="warning"
               size="md"
               disabled={!canKiadas || kiadasBusy}
               title="Új kiadás + munkalap + kiküldés"
               loading={kiadasBusy}
               onClick={() => setUjraKiadasOpen(true)}
             >
+              <Factory className="size-3.5" aria-hidden />
               Újra kiadás
             </Button>
           ) : null}
           {topPrimary.kind === 'munkalap' ? (
             <Button
               type="button"
-              variant="primary"
+              variant="active"
               size="md"
               disabled={!canPrintMunkalap}
               title={munkalapTiltasOk}

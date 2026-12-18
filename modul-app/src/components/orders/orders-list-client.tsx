@@ -3,7 +3,13 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useState, useTransition } from 'react'
-import { ClipboardList, Factory, Search } from 'lucide-react'
+import {
+  CheckCircle2,
+  ClipboardList,
+  Factory,
+  Handshake,
+  Search
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { AssignProductionDialog } from '@/components/quotes/assign-production-dialog'
@@ -1028,18 +1034,19 @@ export function OrdersListClient({
                         {canReady ? (
                           <Button
                             type="button"
-                            variant="primary"
+                            variant="success"
                             size="sm"
                             disabled={pending}
                             onClick={() => handleMarkReady(row)}
                           >
+                            <CheckCircle2 className="size-3.5" aria-hidden />
                             Kész
                           </Button>
                         ) : null}
                         {canProduce && !canReady ? (
                           <Button
                             type="button"
-                            variant="primary"
+                            variant="warning"
                             size="sm"
                             onClick={() =>
                               router.push(
@@ -1054,10 +1061,11 @@ export function OrdersListClient({
                         {canHandover ? (
                           <Button
                             type="button"
-                            variant="primary"
+                            variant="info"
                             size="sm"
                             onClick={() => setHandoverTarget(row)}
                           >
+                            <Handshake className="size-3.5" aria-hidden />
                             Átadás
                           </Button>
                         ) : null}

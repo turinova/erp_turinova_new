@@ -13,7 +13,17 @@ const buttonVariants = cva(
         secondary:
           'border border-border bg-surface text-ink hover:bg-subtle',
         ghost: 'bg-transparent text-ink-secondary hover:bg-subtle hover:text-ink',
-        danger: 'bg-danger text-white hover:bg-danger-ink'
+        danger: 'bg-danger text-white hover:bg-danger-ink',
+        /** StatusBadge solid tonok — Következő lépés (cél-státusz). */
+        success: 'bg-success text-white hover:bg-success/90',
+        warning: 'bg-warning text-white hover:bg-warning/90',
+        info: 'bg-info text-white hover:bg-info/90',
+        /** Szabástérkép / Munkalap — status active (lila), nem pipeline-szín. */
+        active: 'bg-active text-white hover:bg-active/90',
+        activeOutline:
+          'border border-active/40 bg-surface text-active-ink hover:bg-active-soft',
+        dangerOutline:
+          'border border-danger/40 bg-surface text-danger-ink hover:bg-danger-soft'
       },
       size: {
         sm: 'h-7 min-h-7 px-2.5 text-hint',

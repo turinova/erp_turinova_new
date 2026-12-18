@@ -55,3 +55,29 @@ export function quoteNextStepLabel(status: QuoteStatus): string | null {
       return null
   }
 }
+
+/**
+ * Következő lépés gomb → cél-státusz badge solid színe (`quoteStatusTone`).
+ * order→ordered/success, production→in_production/warning,
+ * ready→ready/success, handover→finished/info.
+ */
+export type QuoteNextStepAction =
+  | 'order'
+  | 'production'
+  | 'ready'
+  | 'handover'
+
+export function quoteNextStepButtonVariant(
+  action: QuoteNextStepAction
+): 'success' | 'warning' | 'info' {
+  switch (action) {
+    case 'order':
+      return 'success'
+    case 'production':
+      return 'warning'
+    case 'ready':
+      return 'success'
+    case 'handover':
+      return 'info'
+  }
+}

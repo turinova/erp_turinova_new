@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import {
+  Ban,
   CheckCircle2,
   CreditCard,
   Factory,
@@ -145,6 +146,7 @@ import {
 } from '@/lib/quotes/reopen'
 import {
   QUOTE_STATUS_LABEL,
+  quoteNextStepButtonVariant,
   quoteStatusTone
 } from '@/lib/quotes/status-labels'
 import {
@@ -1897,9 +1899,7 @@ export function QuoteDetailClient({
                       </p>
                       <Button
                         type="button"
-                        variant={
-                          primaryAction === 'pdf' ? 'primary' : 'secondary'
-                        }
+                        variant="secondary"
                         className="w-full justify-start"
                         disabled={isGeneratingPdf}
                         loading={isGeneratingPdf}
@@ -1912,7 +1912,7 @@ export function QuoteDetailClient({
                       </Button>
                       <Button
                         type="button"
-                        variant="secondary"
+                        variant="active"
                         className="w-full justify-start"
                         onClick={() =>
                           router.push(
@@ -1955,7 +1955,7 @@ export function QuoteDetailClient({
                         {primaryAction === 'order' ? (
                           <Button
                             type="button"
-                            variant="primary"
+                            variant={quoteNextStepButtonVariant('order')}
                             className="w-full justify-start"
                             disabled={!canWrite || dialogOptionsLoading}
                             loading={dialogOptionsLoading}
@@ -1968,7 +1968,9 @@ export function QuoteDetailClient({
                           <>
                             <Button
                               type="button"
-                              variant="primary"
+                              variant={quoteNextStepButtonVariant(
+                                'production'
+                              )}
                               className="w-full justify-start"
                               onClick={() => openTurinovaGyartasba()}
                             >
@@ -1989,7 +1991,7 @@ export function QuoteDetailClient({
                         ) : primaryAction === 'ready' ? (
                           <Button
                             type="button"
-                            variant="primary"
+                            variant={quoteNextStepButtonVariant('ready')}
                             className="w-full justify-start"
                             disabled={pending}
                             loading={pending}
@@ -2001,7 +2003,7 @@ export function QuoteDetailClient({
                         ) : (
                           <Button
                             type="button"
-                            variant="primary"
+                            variant={quoteNextStepButtonVariant('handover')}
                             className="w-full justify-start"
                             disabled={dialogOptionsLoading}
                             loading={dialogOptionsLoading}
@@ -2112,9 +2114,7 @@ export function QuoteDetailClient({
                       </p>
                       <Button
                         type="button"
-                        variant={
-                          primaryAction === 'pdf' ? 'primary' : 'secondary'
-                        }
+                        variant="secondary"
                         className="w-full justify-start"
                         disabled={isGeneratingPdf}
                         loading={isGeneratingPdf}
@@ -2128,7 +2128,7 @@ export function QuoteDetailClient({
                       <Button
                         type="button"
                         variant="secondary"
-                        className="w-full justify-start border-transparent bg-info text-white hover:bg-info/90 hover:text-white"
+                        className="w-full justify-start"
                         disabled={isExportingExcel || exportTargetsLoading}
                         loading={isExportingExcel || exportTargetsLoading}
                         title={
@@ -2154,7 +2154,7 @@ export function QuoteDetailClient({
                       </Button>
                       <Button
                         type="button"
-                        variant="secondary"
+                        variant="active"
                         className="w-full justify-start"
                         onClick={() =>
                           router.push(
@@ -2177,9 +2177,7 @@ export function QuoteDetailClient({
                       </p>
                       <Button
                         type="button"
-                        variant={
-                          primaryAction === 'opti' ? 'primary' : 'secondary'
-                        }
+                        variant="secondary"
                         className="w-full justify-start"
                         disabled={!canEditInOpti}
                         title={
@@ -2294,13 +2292,14 @@ export function QuoteDetailClient({
                         <Button
                           type="button"
                           variant="danger"
-                          className="w-full"
+                          className="w-full justify-start"
                           disabled={!canCancelOrder}
                           title={
                             !cancelGate.ok ? cancelGate.message : undefined
                           }
                           onClick={() => setCancelOpen(true)}
                         >
+                          <Ban className="size-3.5" aria-hidden />
                           Megrendelés lemondása
                         </Button>
                         {!cancelGate.ok ? (
