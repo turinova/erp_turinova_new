@@ -111,15 +111,12 @@ import {
   buildSavedPlan,
   clearPlanStorage,
   downloadExportFilesAsZip,
-  listUnplacedFromPlan,
   loadPlanFromStorage,
   planHasTervHiba,
   planHasUnplaced,
   planMatchesPanels,
-  planMaterialTervHibak,
   planMotorVerzioOk,
   REGI_MOTOR_UZENET,
-  type GepfajlMeta,
   type SzabasSavedPlan
 } from '@/lib/opti/szabas-plan'
 import {
@@ -1343,22 +1340,6 @@ export function SzabasTerkepClient({
     setVagasiNezet('terv')
   }, [selectedMaterialId, selectedBoardId])
 
-  function persistGepfajlMeta(
-    plan: SzabasSavedPlan,
-    updates: { materialId: string; meta: GepfajlMeta }[]
-  ) {
-    if (!updates.length) return
-    const byId = new Map(updates.map((u) => [u.materialId, u.meta]))
-    const next: SzabasSavedPlan = {
-      ...plan,
-      materials: plan.materials.map((m) => {
-        const meta = byId.get(m.material_id)
-        return meta ? { ...m, gepfajl: meta } : m
-      })
-    }
-    setSavedPlan(next)
-  }
-
   function controllerLabel(): string {
     const k = selectedMachine?.cut_controller
     if (k === 'sigma') return 'Sigma'
@@ -1661,80 +1642,6 @@ export function SzabasTerkepClient({
       setExportError(
         e instanceof Error ? e.message : 'A munkalap nyomtatása sikertelen.'
       )
-    }
-  }
-
-  /** Kiadás: snapshot + munkalap. Gépfájl → „Kiküldés a gépre” / ZIP. */
-  async function handleKiadas() {
-    setExportError(null)
-    setKiadasBusy(true)
-    try {
-      if (!persistEnabled) {
-        setExportError('Partner nézet — kiadás a cégnél.')
-        return
-      }
-      if (!savedPlan || !machineId || !profile) {
-        setExportError('Nincs mentett terv ehhez a géphez.')
-        return
-      }
-      if (dirty) {
-        setExportError('Nem mentett módosítás — előbb mentsd.')
-        return
-      }
-      const needGepfajl = canExportThisMachine && !isManualMachine
-      if (needGepfajl && !canExportMachine) {
-        setExportError(
-          kiadasExportBlock ??
-            (savedPlan && !motorVerzioOk
-              ? REGI_MOTOR_UZENET
-              : savedPlan && !kerfMatchesProfile
-                ? FURESZ_VALTOZOTT_UZENET
-                : hasUnplaced
-                  ? 'Van kimaradt darab — gépfájl nem készíthető.'
-                  : 'Gépfájl most nem készíthető.')
-        )
-        return
-      }
-      const gyartasIso = (
-        savedPlan?.munkalap?.gyartasIso ??
-        productionDate?.trim() ??
-        ''
-      ).trim()
-      if (!gyartasIso) {
-        const ok = window.confirm(
-          'Nincs megadva a gyártás napja.\nÍgy is kiadod?'
-        )
-        if (!ok) return
-      }
-      const row = await ensureKiadottSnapshot()
-      if (!row) return
-      try {
-        const nevInput = {
-          vevo: row.plan.munkalap?.vevo ?? customerName,
-          productionDate: row.plan.munkalap?.gyartasIso ?? productionDate,
-          orderNumber,
-          quoteNumber
-        }
-        const fajlnev = munkalapFajlnev(nevInput)
-        const lap = munkalapFromKiadasSnapshot(row, {
-          cegLogo: companyLogoDataUrl,
-          turinovaLogo: turinovaLogoDataUrl,
-          fajlnev,
-          nyomtatva: formatNyomtatva(),
-          vonalkodFallback: barcode
-        })
-        const html = munkalapHtml(lap)
-        await printHtmlDocument(html, {
-          fileTitle: fajlnev,
-          rendeles: gepfajlNevReszek(nevInput).rendeles
-        })
-      } catch (e) {
-        setExportError(
-          e instanceof Error ? e.message : 'A kiadás sikertelen.'
-        )
-      }
-    } finally {
-      setKiadasBusy(false)
     }
   }
 

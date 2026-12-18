@@ -57,7 +57,7 @@ export async function prepareKiadasForPipeline(input: {
   if (!loaded.ok) {
     return { ok: false, message: loaded.message }
   }
-  let planRow = loaded.row
+  const planRow = loaded.row
   if (planRow.verzio !== input.expectedVerzio) {
     return {
       ok: false,

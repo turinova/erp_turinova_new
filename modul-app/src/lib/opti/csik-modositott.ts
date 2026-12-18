@@ -72,8 +72,7 @@ export function listModositottSorok(
   const base = panelsToCsikSorok(panels, edgesById)
   const byId = new Map(base.map((b) => [b.id, b] as const))
   // Listázáshoz a szabályokat futtatjuk kihagy nélkül, hogy látszódjon, mi változna.
-  const { kihagy: _k, ...rest } = csikok
-  const prepared = keskenyekElokeszitese(base, { ...rest, kihagy: [] })
+  const prepared = keskenyekElokeszitese(base, { ...csikok, kihagy: [] })
   const kihagySet = new Set(csikok.kihagy ?? [])
 
   const groups = new Map<string, typeof prepared>()

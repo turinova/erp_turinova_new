@@ -19,7 +19,7 @@ function ellenoriz(tablak: Tabla[], K: number, b: { hossz: number; szel: number;
   const volt = new Map<string, number>()
   for (const t of tablak) {
     const [L, W] = t.allo ? [b.szel, b.hossz] : [b.hossz, b.szel]
-    let [y, forg, sorok] = [b.szelez, 0, 1]
+    let [y, sorok] = [b.szelez, 1]
     for (const s of t.savok) {
       const H = Math.max(...s.szeletek.map((z) => z.darabok.reduce((a, d) => a + d.mag + K, -K)))
       if (t.allo) expect(H).toBeLessThanOrEqual(2070.01)
@@ -31,12 +31,10 @@ function ellenoriz(tablak: Tabla[], K: number, b: { hossz: number; szel: number;
         const tobb = z.darabok.length > 1
         sorok += 1 + (teli ? Number(s.szeletek.length > 1) : z.darabok.reduce((n, d) => n + (d.szel < w - 0.06 || tobb ? 2 : 1), 0))
         if (!teli) {
-          forg++
           expect(w).toBeLessThanOrEqual(1500.01)
         }
         for (const d of z.darabok) {
           if (d.szel < w - 0.06) {
-            forg++
             expect(d.mag).toBeLessThanOrEqual(1500.01)
           }
           const id = d.id.slice(0, d.id.lastIndexOf('-'))

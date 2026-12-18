@@ -100,7 +100,7 @@ export function olvasXPrg(fajl: string): XTabla {
     const e = /\(\d*:([\d,]+)\)/.exec(a.EtiID ?? "");
     const koz = { ...(+a.Rip > 1 ? { ismetles: +a.Rip } : {}), ...(e ? { cimkek: e[1].split(",").map(Number) } : {}) };
     const sav = t.savok.at(-1)!;
-    const szelet = sav?.szeletek.at(-1)!;
+    const szelet = sav.szeletek.at(-1)!;
     if (a.T === "RY") t.szelezes = d;
     else if (a.T === "Y") t.savok.push({ mag: d, ...(+a.Rip > 1 ? { ismetles: +a.Rip } : {}), szelezes: 0, szeletek: [] });
     else if (a.T === "RX") sav.szelezes = d;
