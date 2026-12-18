@@ -149,14 +149,18 @@ export function budapestTodayYmd(now = new Date()): string {
 }
 
 /**
- * Elvárt munkanap-e (hiányzó / üres nap számoláshoz + /home jelenlét glance).
+ * Elvárt munkanap-e (hiányzó / üres nap teendő + /home jelenlét glance).
  * - vasárnap soha
- * - szombat csak ha `worksOnSaturday` (bolt / műszak)
+ * - szombat soha kötelező: `worksOnSaturday` csak rögzítési lehetőség, üres szombat nem teendő
  * - ünnep/pihenő (calendarRest) soha, kivéve áthelyezett munkanap
  * - csak eltelt napok (ymd < ma), ha onlyPast === true
+ *
+ * Hiányos szombati rögzítés (csak érkezés vagy csak távozás) a hívó oldalon
+ * külön számít — nem ezen a függvényen keresztül.
  */
 export function isExpectedAttendanceDay(input: {
   ymd: string
+  /** Megtartva API-kompatibilitás miatt; nem teszi kötelezővé a szombatot. */
   worksOnSaturday: boolean
   isCalendarRest?: boolean
   isRelocatedWork?: boolean
@@ -169,8 +173,8 @@ export function isExpectedAttendanceDay(input: {
   if (input.isCalendarRest) return false
   const d = parseYmd(input.ymd)
   const dow = d.getDay()
-  if (dow === 0) return false
-  if (dow === 6) return input.worksOnSaturday
+  // Hétvége: vasárnap soha; szombat opcionális (üres ≠ hiány).
+  if (dow === 0 || dow === 6) return false
   return true
 }
 

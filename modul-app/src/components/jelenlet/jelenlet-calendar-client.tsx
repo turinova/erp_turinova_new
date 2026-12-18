@@ -678,7 +678,8 @@ function computeGlance(data: CalendarMonthData) {
         onlyPast: true,
         todayYmd: today
       })
-      // Üres szombat nem teendő (lehetőség); hiányos rögzítés igen (távollét + egy idő is).
+      // Hiányos rögzítés mindig teendő (szombat is). Üres szombat nem —
+      // isExpectedAttendanceDay szombatot nem vár el (worksOnSaturday = lehetőség).
       if (cellIsIncompleteRecord(cell) && ymd < today) {
         incomplete += 1
         rowAttention[emp.id]!.incomplete += 1
