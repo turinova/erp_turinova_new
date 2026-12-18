@@ -13,6 +13,7 @@ export default defineConfig({
       'src/lib/opti/engine/szerkeszto.test.ts',
       'src/lib/opti/engine/terv-alairas.test.ts',
       'src/lib/opti/engine/munkalap.test.ts',
+      'src/lib/opti/engine/darab-felirat.test.ts',
       'src/lib/opti/machine-profile.test.ts',
       'src/lib/opti/machine-folder-send.test.ts',
       'src/lib/opti/szabas-cimke.test.ts',

@@ -153,7 +153,12 @@ import {
   PREVIEW_STATUS_MSG
 } from '@/lib/quotes/cutting-plan-ui'
 import { gepfajlNevReszek, munkalapFajlnev } from '@/lib/opti/gepfajl-nev'
-import { munkalapHtml } from '@/lib/opti/engine/munkalap'
+import {
+  munkalapHtml,
+  tetelTooltipById,
+  type LapAnyag,
+  type LapDarab
+} from '@/lib/opti/engine/munkalap'
 import {
   canUseDirectoryPicker,
   directoryHandleToAdapter,
@@ -3397,6 +3402,75 @@ export function SzabasTerkepClient({
     )
   }, [materialPanels, edgeMaterials, effectiveCsikok])
 
+  /** Tételszám = munkalap `tetelek()` — kiadás snapshot adat, hiányzó id gyártási sorból. */
+  const boardTetelById = useMemo(() => {
+    if (
+      !selectedPlanMaterial ||
+      !selectedAnyagTerv?.tablak.length ||
+      !selectedBeallitas
+    ) {
+      return undefined
+    }
+    const adat: Record<string, LapDarab> = {
+      ...(selectedPlanMaterial.adat ?? {})
+    }
+    const gyartasi =
+      effectiveCsikok != null
+        ? buildGyartasiSorok(materialPanels, edgeMaterials, effectiveCsikok)
+        : null
+    const ensure = (id: string) => {
+      if (adat[id]) return
+      if (gyartasi) {
+        try {
+          const sor = resolveGyartasiSor(id, gyartasi)
+          adat[id] = {
+            hossz: sor.hossz,
+            szel: sor.szel,
+            megjegyzes: sor.megjegyzes || undefined,
+            el1: sor.el1,
+            el2: sor.el2
+          }
+          return
+        } catch {
+          /* fallback */
+        }
+      }
+      try {
+        const panel = resolveOrderPanel(id, panels)
+        adat[id] = { hossz: panel.grainMm, szel: panel.crossMm }
+      } catch {
+        /* tetelek eldobja */
+      }
+    }
+    for (const t of selectedAnyagTerv.tablak) {
+      for (const s of t.savok) {
+        for (const z of s.szeletek) {
+          for (const d of z.darabok) ensure(d.id)
+        }
+      }
+    }
+    try {
+      const lap: LapAnyag = {
+        nev: selectedPlanMaterial.material_name,
+        vastagsag: selectedPlanMaterial.vastagsagMm ?? 18,
+        terv: selectedAnyagTerv.tablak,
+        beallitas: selectedBeallitas,
+        adat
+      }
+      return tetelTooltipById(lap)
+    } catch {
+      return undefined
+    }
+  }, [
+    selectedPlanMaterial,
+    selectedAnyagTerv,
+    selectedBeallitas,
+    effectiveCsikok,
+    materialPanels,
+    edgeMaterials,
+    panels
+  ])
+
   const vagasiAdat = useMemo(() => {
     const out: Record<string, { hossz: number; szel: number }> = {}
     const gyartasi =
@@ -4127,6 +4201,7 @@ export function SzabasTerkepClient({
                 edgeMaterials={edgeMaterials}
                 csikok={effectiveCsikok}
                 eltehetoMin={eltehetoMin}
+                tetelById={boardTetelById}
                 onPieceDragStart={
                   cutViewActive || vagasiNezet !== 'terv'
                     ? undefined

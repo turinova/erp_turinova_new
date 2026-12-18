@@ -3,13 +3,23 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import type { CsikBeallitas } from '@/lib/opti/engine/csikok'
+import {
+  FELIRAT_ALLO_M,
+  FELIRAT_FEKVO_M,
+  pieceTooltipText,
+  planPieceLabel,
+  szEgeszMm,
+  type PieceTooltipInfo
+} from '@/lib/opti/engine/darab-felirat'
 import {
   elhelyez,
   eltehetoE,
@@ -42,7 +52,7 @@ import {
 } from '@/lib/quotes/szabas-terkep-design'
 import { cn } from '@/lib/utils'
 
-const LABEL_TARGET_PX = 18
+const LABEL_MIN_PX = 10
 const WASTE_LABEL_MIN_MM = 75
 /** Approx tabular glyph width relative to fontSize (mm). */
 const LABEL_CHAR_WIDTH = 0.58
@@ -109,6 +119,11 @@ export type SzabasTerkepBoardCanvasProps = {
   } | null
   /** Élanyag-címke hiba — piros keret + title a darabon. */
   cimkeErrorByPlacementId?: Record<string, string>
+  /**
+   * Tételszám / tooltip a munkalap `tetelek()` szerint (kiadás snapshot vagy élő adat).
+   * Hiányzó id-nél a canvas gyártási sorból pótol.
+   */
+  tetelById?: Record<string, PieceTooltipInfo>
 }
 
 function resolvePanel(
@@ -134,8 +149,9 @@ type PieceView = {
   h: number
   fill: string
   sizeText: string
-  noteText?: string
   shortSide: number
+  tetel: PieceTooltipInfo
+  tooltip: string
 }
 
 /**
@@ -161,7 +177,8 @@ export function SzabasTerkepBoardCanvas({
   draggingPieceIds,
   groupFrames = [],
   dragOverlay = null,
-  cimkeErrorByPlacementId
+  cimkeErrorByPlacementId,
+  tetelById
 }: SzabasTerkepBoardCanvasProps) {
   const draggingIds = useMemo(() => {
     const set = new Set(draggingPieceIds ?? [])
@@ -179,7 +196,12 @@ export function SzabasTerkepBoardCanvas({
   /** Álló táblán a szál függőleges. */
   const grainVertical = Boolean(tabla?.allo && showGrain)
   const hatchId = useId().replace(/:/g, '')
+  const clipPrefix = useId().replace(/:/g, '')
   const useMaradek = Boolean(tabla && beallitas)
+  /** Ugyanaz a lépték, mint a munkalap nyomtatásán. */
+  const feliratM = tabla?.allo ? FELIRAT_ALLO_M : FELIRAT_FEKVO_M
+  const [tooltipId, setTooltipId] = useState<string | null>(null)
+  const [tooltipPinned, setTooltipPinned] = useState(false)
 
   /** Mind a négy szélezési sáv (SVG: y=0 felül) — tábla méreteihez igazítva. */
   const negySzelezesSav = useMemo(() => {
@@ -262,7 +284,9 @@ export function SzabasTerkepBoardCanvas({
         return {
           grainMm: sor.hossz,
           crossMm: sor.szel,
-          noteText: sor.megjegyzes || undefined
+          megjegyzes: sor.megjegyzes || undefined,
+          el1: sor.el1,
+          el2: sor.el2
         }
       } catch {
         /* fallback */
@@ -272,45 +296,74 @@ export function SzabasTerkepBoardCanvas({
     return {
       grainMm: panel?.grainMm ?? Math.max(wMm, hMm),
       crossMm: panel?.crossMm ?? Math.min(wMm, hMm),
-      noteText: undefined as string | undefined
+      megjegyzes: undefined as string | undefined,
+      el1: undefined as string | undefined,
+      el2: undefined as string | undefined
+    }
+  }
+
+  const resolveTetel = (
+    id: string,
+    wMm: number,
+    hMm: number,
+    fallbackSzam: number
+  ): PieceTooltipInfo => {
+    const fromProp = tetelById?.[id]
+    if (fromProp) return fromProp
+    const meta = labelForId(id, wMm, hMm)
+    return {
+      szam: fallbackSzam,
+      hossz: meta.grainMm,
+      szel: meta.crossMm,
+      megjegyzes: meta.megjegyzes,
+      el1: meta.el1,
+      el2: meta.el2
     }
   }
 
   /** Mentett terv: darabok az elhelyez()-ből (álló tábla is). */
   const pieces = useMemo((): PieceView[] => {
-    if (maradekRajz && tb) {
-      return maradekRajz.darabok.map((d) => {
-        const { grainMm, crossMm, noteText } = labelForId(d.id, d.szel, d.mag)
-        const key = sizeLabelKey(grainMm, crossMm)
-        return {
-          id: d.id,
-          x: d.x,
-          y: tb.szel - d.y - d.mag,
-          w: d.szel,
-          h: d.mag,
-          fill: colorBySize[key] ?? SZABAS.pieceWhite,
-          sizeText: `${grainMm} × ${crossMm}`,
-          noteText,
-          shortSide: Math.min(d.szel, d.mag)
-        }
-      })
-    }
-    return placements.map((p) => {
-      const { grainMm, crossMm, noteText } = labelForId(p.id, p.w_mm, p.h_mm)
-      const key = sizeLabelKey(grainMm, crossMm)
+    const build = (
+      id: string,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      fallbackSzam: number
+    ): PieceView => {
+      const meta = labelForId(id, w, h)
+      const key = sizeLabelKey(meta.grainMm, meta.crossMm)
+      const tetel = resolveTetel(id, w, h, fallbackSzam)
       return {
-        id: p.id,
-        x: p.x_mm,
-        y: p.y_mm,
-        w: p.w_mm,
-        h: p.h_mm,
+        id,
+        x,
+        y,
+        w,
+        h,
         fill: colorBySize[key] ?? SZABAS.pieceWhite,
-        sizeText: `${grainMm} × ${crossMm}`,
-        noteText,
-        shortSide: Math.min(p.w_mm, p.h_mm)
+        sizeText: `${szEgeszMm(meta.grainMm)} × ${szEgeszMm(meta.crossMm)}`,
+        shortSide: Math.min(w, h),
+        tetel,
+        tooltip: pieceTooltipText(tetel)
       }
-    })
-  }, [maradekRajz, tb, placements, materialPanels, colorBySize, gyartasi])
+    }
+    if (maradekRajz && tb) {
+      return maradekRajz.darabok.map((d, i) =>
+        build(d.id, d.x, tb.szel - d.y - d.mag, d.szel, d.mag, i + 1)
+      )
+    }
+    return placements.map((p, i) =>
+      build(p.id, p.x_mm, p.y_mm, p.w_mm, p.h_mm, i + 1)
+    )
+  }, [
+    maradekRajz,
+    tb,
+    placements,
+    materialPanels,
+    colorBySize,
+    gyartasi,
+    tetelById
+  ])
 
   const freeRects = useMemo(
     () => (useMaradek ? [] : approxFreeRects(bw, bh, placements)),
@@ -324,8 +377,90 @@ export function SzabasTerkepBoardCanvas({
   )
 
   const scale = Math.max(scalePxPerMm, 0.05)
-  /** One size for all panel labels (~18 CSS px on the board). */
-  const font18Mm = Math.min(LABEL_TARGET_PX / scale, bw * 0.0205)
+  /** Hulladék / maradék felirat ~14–18 CSS px. */
+  const fontWasteMm = Math.min(16 / scale, bw * 0.018)
+  const minFontMm = LABEL_MIN_PX / scale
+
+  const tooltipPiece = tooltipId
+    ? pieces.find((p) => p.id === tooltipId)
+    : null
+
+  /** Viewport-fixed tooltip — overflow:hidden szülőn kívül, él felé nyílik. */
+  const [tooltipBox, setTooltipBox] = useState<{
+    left: number
+    top: number
+    transform: string
+  } | null>(null)
+
+  useLayoutEffect(() => {
+    if (!tooltipPiece || !svgRef.current) {
+      setTooltipBox(null)
+      return
+    }
+    function place() {
+      const el = svgRef.current
+      if (!el || !tooltipPiece) {
+        setTooltipBox(null)
+        return
+      }
+      const svg = el.getBoundingClientRect()
+      if (svg.width <= 0 || svg.height <= 0) {
+        setTooltipBox(null)
+        return
+      }
+      const cx =
+        svg.left + ((tooltipPiece.x + tooltipPiece.w / 2) / bw) * svg.width
+      const cy =
+        svg.top + ((tooltipPiece.y + tooltipPiece.h / 2) / bh) * svg.height
+      const pad = 10
+      const estW = 220
+      const estH = 88
+      const spaceAbove = cy - pad
+      const spaceBelow = window.innerHeight - cy - pad
+      // Felső élhez közel → lefelé; alsóhoz → fölfelé.
+      const openBelow = spaceAbove < estH + 8 || spaceAbove < spaceBelow
+      const left = Math.min(
+        Math.max(cx, pad + estW / 2),
+        window.innerWidth - pad - estW / 2
+      )
+      setTooltipBox({
+        left,
+        top: openBelow ? cy + 10 : cy - 10,
+        transform: openBelow
+          ? 'translate(-50%, 0)'
+          : 'translate(-50%, -100%)'
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [tooltipPiece, bw, bh, scalePxPerMm])
+
+  useEffect(() => {
+    if (!tooltipPinned) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setTooltipPinned(false)
+        setTooltipId(null)
+      }
+    }
+    function onDocPointerDown(e: Event) {
+      const t = e.target as Element | null
+      if (t?.closest?.('[data-piece-tooltip]')) return
+      setTooltipPinned(false)
+      setTooltipId(null)
+    }
+    window.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDocPointerDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDocPointerDown, true)
+    }
+  }, [tooltipPinned])
 
   const grainLines = showGrain
     ? grainVertical
@@ -338,12 +473,13 @@ export function SzabasTerkepBoardCanvas({
     : []
 
   return (
+    <div className={cn('relative h-full w-full', className)}>
     <svg
       ref={svgRef}
       viewBox={`0 0 ${bw} ${bh}`}
       width="100%"
       height="100%"
-      className={cn('block touch-none select-none', className)}
+      className="block touch-none select-none"
       role="img"
       aria-label="Tábla elrendezés"
     >
@@ -364,6 +500,11 @@ export function SzabasTerkepBoardCanvas({
             strokeWidth="2"
           />
         </pattern>
+        {pieces.map((p) => (
+          <clipPath key={`clip-${p.id}`} id={`${clipPrefix}-${p.id}`}>
+            <rect x={p.x} y={p.y} width={p.w} height={p.h} />
+          </clipPath>
+        ))}
       </defs>
 
       {/* Board body / kerf — lighter than szélezés so trim strips read clearly. */}
@@ -395,14 +536,16 @@ export function SzabasTerkepBoardCanvas({
               !isRemnant && Math.min(m.szel, m.mag) >= WASTE_LABEL_MIN_MM
             const cx = m.x + m.szel / 2
             const cy = svgY + m.mag / 2
-            const label = `${Math.floor(Math.max(m.szel, m.mag))} × ${Math.floor(Math.min(m.szel, m.mag))}`
-            const fontSize = font18Mm
+            const label = isRemnant
+              ? `MARADÉK ${szEgeszMm(m.szel)} × ${szEgeszMm(m.mag)}`
+              : `${szEgeszMm(m.szel)} × ${szEgeszMm(m.mag)}`
+            const fontSize = fontWasteMm
             const labelW = label.length * fontSize * LABEL_CHAR_WIDTH
             const rotateLabel = labelW > m.szel - LABEL_PAD_MM
             const showLabel =
               !compact &&
               (isRemnant || showWasteLabel) &&
-              Math.min(m.szel, m.mag) >= 55 &&
+              Math.min(m.szel, m.mag) >= (isRemnant ? 55 : WASTE_LABEL_MIN_MM) &&
               (rotateLabel ? labelW <= m.mag - LABEL_PAD_MM : true)
             return (
               <g key={`maradek-${i}`}>
@@ -475,14 +618,16 @@ export function SzabasTerkepBoardCanvas({
               !isRemnant && Math.min(r.w, r.h) >= WASTE_LABEL_MIN_MM
             const cx = r.x + r.w / 2
             const cy = r.y + r.h / 2
-            const label = `${Math.round(r.w)} × ${Math.round(r.h)}`
-            const fontSize = font18Mm
+            const label = isRemnant
+              ? `MARADÉK ${szEgeszMm(r.w)} × ${szEgeszMm(r.h)}`
+              : `${szEgeszMm(r.w)} × ${szEgeszMm(r.h)}`
+            const fontSize = fontWasteMm
             const labelW = label.length * fontSize * LABEL_CHAR_WIDTH
             const rotateLabel = labelW > r.w - LABEL_PAD_MM
             const showLabel =
               !compact &&
               (isRemnant || showWasteLabel) &&
-              Math.min(r.w, r.h) >= 55 &&
+              Math.min(r.w, r.h) >= (isRemnant ? 55 : WASTE_LABEL_MIN_MM) &&
               (rotateLabel ? labelW <= r.h - LABEL_PAD_MM : true)
             return (
               <g key={`free-${i}`}>
@@ -573,6 +718,8 @@ export function SzabasTerkepBoardCanvas({
                       } catch {
                         /* ignore */
                       }
+                      setTooltipId(null)
+                      setTooltipPinned(false)
                       onPieceDragStart?.(dragPiece, e)
                     }
                   : undefined
@@ -583,6 +730,35 @@ export function SzabasTerkepBoardCanvas({
                       e.preventDefault()
                       e.stopPropagation()
                       onPieceDoubleClick(dragPiece)
+                    }
+                  : undefined
+              }
+              onPointerEnter={
+                !compact && !dragging
+                  ? () => {
+                      if (!tooltipPinned) setTooltipId(p.id)
+                    }
+                  : undefined
+              }
+              onPointerLeave={
+                !compact && !dragging
+                  ? () => {
+                      if (!tooltipPinned) setTooltipId(null)
+                    }
+                  : undefined
+              }
+              onClick={
+                !compact
+                  ? (e) => {
+                      if (interactive) return
+                      e.stopPropagation()
+                      if (tooltipPinned && tooltipId === p.id) {
+                        setTooltipPinned(false)
+                        setTooltipId(null)
+                      } else {
+                        setTooltipId(p.id)
+                        setTooltipPinned(true)
+                      }
                     }
                   : undefined
               }
@@ -599,6 +775,31 @@ export function SzabasTerkepBoardCanvas({
                 stroke={SZABAS.noFit}
                 strokeWidth={Math.max(2, Math.min(p.w, p.h) * 0.03)}
                 pointerEvents="none"
+              />
+            ) : null}
+            {/* Érintés / kattintás: tooltip pin (húzás mellett is). */}
+            {/* Tablet: bal felső sáv — tooltip pin húzás nélkül. */}
+            {!compact && interactive ? (
+              <rect
+                x={p.x}
+                y={p.y}
+                width={Math.min(44, Math.max(18, p.w * 0.22))}
+                height={Math.min(44, Math.max(18, p.h * 0.22))}
+                fill="transparent"
+                className="cursor-help"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (tooltipPinned && tooltipId === p.id) {
+                    setTooltipPinned(false)
+                    setTooltipId(null)
+                  } else {
+                    setTooltipId(p.id)
+                    setTooltipPinned(true)
+                  }
+                }}
               />
             ) : null}
           </g>
@@ -630,62 +831,120 @@ export function SzabasTerkepBoardCanvas({
       {!compact
         ? pieces.map((p) => {
             if (draggingIds.has(p.id)) return null
-            const fontSize = font18Mm
-            const lines = p.noteText
-              ? [p.sizeText, p.noteText]
-              : [p.sizeText]
-            const widest = Math.max(...lines.map((s) => s.length))
-            const labelW = widest * fontSize * LABEL_CHAR_WIDTH
-            /** Horizontal doesn't fit → rotate 90° clockwise. */
-            const rotateLabel = labelW > p.w - LABEL_PAD_MM
-            const lineBlock =
-              fontSize * (1 + (lines.length - 1) * 0.85)
-            const showSize =
-              p.shortSide >= 55 &&
-              (rotateLabel
-                ? labelW <= p.h - LABEL_PAD_MM &&
-                  lineBlock <= p.w - LABEL_PAD_MM
-                : lineBlock <= p.h - LABEL_PAD_MM)
-            const cx = p.x + p.w / 2
-            const cy = p.y + p.h / 2
-
-            if (!showSize) return null
+            const plan = planPieceLabel({
+              drawWMm: p.w,
+              drawHMm: p.h,
+              szam: p.tetel.szam,
+              megjegyzes: p.tetel.megjegyzes,
+              M: feliratM
+            })
+            if (plan.mode === 'hidden') return null
+            const fill = SZABAS.textSize
+            const fontFamily = 'var(--font-sans), Inter, system-ui'
+            /** Képernyő: min 10px, de a darabon belül marad (ne lógjon / ne vágódjon). */
+            const fit = (desiredMm: number, maxMm: number) =>
+              Math.min(Math.max(desiredMm, minFontMm), Math.max(maxMm, minFontMm * 0.85))
+            // Szám középen (a nyomtatási +offset fölfelé tolná / levágná).
+            const nx = p.x + p.w / 2
+            const ny = p.y + p.h / 2
+            const numFont =
+              plan.mode === 'full'
+                ? fit(plan.fontNumberMm, Math.min(p.h * 0.32, p.w * 0.28))
+                : plan.mode === 'inline'
+                  ? fit(plan.inlineFontMm, Math.min(p.w, p.h) * 0.45)
+                  : fit(plan.numberOnlyFontMm, Math.min(p.w, p.h) * 0.55)
+            const edgeFont = fit(
+              plan.fontEdgeMm * 0.85,
+              Math.min(p.h * 0.16, p.w * 0.12, numFont * 0.55)
+            )
+            const edgePadX = Math.max(edgeFont * 0.85, Math.min(p.w * 0.08, 14))
+            const edgePadY = Math.max(edgeFont * 0.85, Math.min(p.h * 0.1, 14))
 
             return (
-              <text
+              <g
                 key={`label-${p.id}`}
-                x={cx}
-                y={cy}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={fontSize}
-                fontWeight={650}
-                fill={SZABAS.textSize}
+                clipPath={`url(#${clipPrefix}-${p.id})`}
                 pointerEvents="none"
-                transform={
-                  rotateLabel ? `rotate(90 ${cx} ${cy})` : undefined
-                }
                 className="tabular-nums"
-                style={{
-                  fontFamily: 'var(--font-sans), Inter, system-ui'
-                }}
+                style={{ fontFamily }}
               >
-                {lines.map((line, i) => (
-                  <tspan
-                    key={`${p.id}-${i}`}
-                    x={cx}
-                    dy={
-                      i === 0
-                        ? `${-((lines.length - 1) / 2) * 1.1}em`
-                        : '1.1em'
+                {plan.mode === 'full' ? (
+                  <>
+                    <text
+                      x={nx}
+                      y={ny}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={numFont}
+                      fontWeight={700}
+                      fill={fill}
+                    >
+                      {plan.numberText}
+                    </text>
+                    <text
+                      x={nx}
+                      y={p.y + p.h - edgePadY}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={edgeFont}
+                      fontWeight={400}
+                      fill={fill}
+                      fillOpacity={0.85}
+                    >
+                      {plan.edgeW}
+                    </text>
+                    <text
+                      x={p.x + edgePadX}
+                      y={ny}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={edgeFont}
+                      fontWeight={400}
+                      fill={fill}
+                      fillOpacity={0.85}
+                      transform={`rotate(-90 ${p.x + edgePadX} ${ny})`}
+                    >
+                      {plan.edgeH}
+                    </text>
+                  </>
+                ) : null}
+                {plan.mode === 'inline' ? (
+                  <text
+                    x={nx}
+                    y={ny}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={numFont}
+                    fill={fill}
+                    transform={
+                      plan.inlineRotate
+                        ? `rotate(-90 ${nx} ${ny})`
+                        : undefined
                     }
-                    fontSize={i === 0 ? fontSize : fontSize * 0.75}
-                    fontWeight={i === 0 ? 650 : 400}
                   >
-                    {line}
-                  </tspan>
-                ))}
-              </text>
+                    <tspan fontWeight={700}>{plan.numberText}</tspan>
+                    <tspan fontWeight={400}>{`  ${plan.inlineDims}`}</tspan>
+                  </text>
+                ) : null}
+                {plan.mode === 'number' ? (
+                  <text
+                    x={nx}
+                    y={ny}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={numFont}
+                    fontWeight={700}
+                    fill={fill}
+                    transform={
+                      plan.numberOnlyRotate
+                        ? `rotate(-90 ${nx} ${ny})`
+                        : undefined
+                    }
+                  >
+                    {plan.numberText}
+                  </text>
+                ) : null}
+              </g>
             )
           })
         : null}
@@ -824,5 +1083,28 @@ export function SzabasTerkepBoardCanvas({
         </g>
       ) : null}
     </svg>
+    {tooltipPiece && tooltipBox && !compact && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            data-piece-tooltip
+            role="tooltip"
+            className="pointer-events-auto fixed z-[80] max-w-[220px] rounded-md border border-border bg-white px-2.5 py-1.5 text-[12px] leading-snug text-ink shadow-md"
+            style={{
+              left: tooltipBox.left,
+              top: tooltipBox.top,
+              transform: tooltipBox.transform
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {tooltipPiece.tooltip.split('\n').map((line) => (
+              <div key={line} className="whitespace-pre-wrap">
+                {line}
+              </div>
+            ))}
+          </div>,
+          document.body
+        )
+      : null}
+    </div>
   )
 }

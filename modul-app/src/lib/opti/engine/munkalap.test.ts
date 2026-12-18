@@ -142,6 +142,37 @@ describe('munkalap', () => {
     expect(h).not.toContain('3. sáv  70')
   })
 
+  it('80 / 130 mm darab: tételszám a térképen, szétv csillag', () => {
+    const a: LapAnyag = {
+      ...anyag,
+      terv: [
+        {
+          savok: [
+            {
+              szeletek: [
+                {
+                  darabok: [
+                    { id: 'h80', szel: 651, mag: 80 },
+                    { id: 'h130', szel: 842, mag: 130 }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      adat: {
+        h80: { hossz: 651, szel: 80 },
+        h130: { hossz: 842, szel: 130, megjegyzes: 'szétv 2db 40' }
+      }
+    }
+    const h = munkalapHtml({ ...lap, anyagok: [a] })
+    // hossz szerint: 842 → tétel 1*, 651 → tétel 2
+    expect(h).toMatch(/font-weight="700"[^>]*>1\*</)
+    expect(h).toMatch(/font-weight="700"[^>]*>2</)
+    expect(h).toMatch(/MARADÉK \d+ × \d+/)
+  })
+
   it('maradék / térkép: egész mm, nincs tizedes', () => {
     // Nagy szabad terület → eltehető maradék a térképen
     const egyDarab: LapAnyag = {

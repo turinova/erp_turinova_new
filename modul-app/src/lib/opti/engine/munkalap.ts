@@ -3,6 +3,12 @@
  * Összesítő lap, utána anyagonként új lapon: szabáslista, majd a szabástérképek.
  * Nincs függősége. Minden kimenő méret mm.
  */
+import {
+  planPieceLabel,
+  renderPieceLabelSvg,
+  szEgeszMm,
+  type PieceTooltipInfo
+} from './darab-felirat'
 import { elhelyez, eltehetoE, hatsoSzelE, tablaBeallitas, type Beallitas, type Elhelyezett, type Tabla } from './szabasterkep'
 
 export type LapDarab = { hossz: number; szel: number; megjegyzes?: string; el1?: string; el1Nev?: string; el2?: string; el2Nev?: string }
@@ -45,7 +51,7 @@ const ALLO = 12.8
 const ALLO_MIN = 18 // ennél kisebb rajz már nem jól olvasható
 const sz = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',')
 /** Szabástérkép / maradék: mindig egész mm (floor). */
-const szEgesz = (n: number) => String(Math.floor(n + 1e-9))
+const szEgesz = szEgeszMm
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /** FALC h-sz mellett a puszta „falc” token ne jelenjen meg (régi adat is). */
@@ -83,7 +89,7 @@ function vonalkod(s: string, mag: number, modul = 0.38): string {
   return `<svg class="vk" viewBox="0 0 ${x + 10} 1" preserveAspectRatio="none" style="width:${((x + 10) * modul).toFixed(2)}mm;height:${mag}mm" shape-rendering="crispEdges">${ki.join('')}</svg>`
 }
 
-type Tetel = LapDarab & { szam: number; db: number; tablak: Set<number>; idk: string[] }
+export type Tetel = LapDarab & { szam: number; db: number; tablak: Set<number>; idk: string[] }
 const kulcs = (d: LapDarab) => [d.hossz, d.szel, d.el1, d.el1Nev, d.el2, d.el2Nev, d.megjegyzes].join('|')
 
 /** Azonos darabok egy tételben. Sorrend: hossz, majd szél szerint csökkenő. A szám a térképen is ez. */
@@ -100,6 +106,33 @@ export function tetelek(a: LapAnyag): Tetel[] {
     m.set(k, q)
   }))))
   return [...m.values()].sort((p, q) => q.hossz - p.hossz || q.szel - p.szel).map((q, i) => ({ ...q, szam: i + 1 }))
+}
+
+/** Placement id → tétel (szabástérkép UI + munkalap közös számozás). */
+export function tetelByPlacementId(a: LapAnyag): Map<string, Tetel> {
+  return new Map(tetelek(a).flatMap((q) => q.idk.map((id) => [id, q] as const)))
+}
+
+export function tetelToTooltipInfo(q: Tetel): PieceTooltipInfo {
+  return {
+    szam: q.szam,
+    hossz: q.hossz,
+    szel: q.szel,
+    megjegyzes: q.megjegyzes,
+    el1: q.el1,
+    el1Nev: q.el1Nev,
+    el2: q.el2,
+    el2Nev: q.el2Nev
+  }
+}
+
+/** Placement id → tooltip / felirat info (UI). */
+export function tetelTooltipById(a: LapAnyag): Record<string, PieceTooltipInfo> {
+  const out: Record<string, PieceTooltipInfo> = {}
+  for (const [id, q] of tetelByPlacementId(a)) {
+    out[id] = tetelToTooltipInfo(q)
+  }
+  return out
 }
 
 /** "1-4, 7" */
@@ -168,25 +201,14 @@ function terkep(a: LapAnyag, ti: number, szamok: Map<string, Tetel>, M: number):
 
 function darab(d: Elhelyezett, M: number, y: number, p: LapDarab, q: Tetel): string {
   const [x, w, h] = [d.x / M, d.szel / M, d.mag / M]
-  const ki = [`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#000" stroke-width=".3"/>`]
-  const csillag = p.megjegyzes && p.megjegyzes !== '-' ? '*' : ''
-  const [a, b] = [szEgesz(d.szel), szEgesz(d.mag)]
-  const t = (tx: number, ty: number, s: string, m: number, fordul = false, vastag = false) =>
-    ki.push(`<text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" font-size="${m.toFixed(2)}" text-anchor="middle" dominant-baseline="central"${vastag ? ' font-weight="700"' : ''}${fordul ? ` transform="rotate(-90 ${tx.toFixed(2)} ${ty.toFixed(2)})"` : ''}>${s}</text>`)
-  if (w >= 15 && h >= 13) {
-    const m = Math.min(5.4, h * 0.3)
-    t(x + w / 2 + 1, y + h / 2 - 0.8, `${q.szam}${csillag}`, m, false, true)
-    t(x + w / 2, y + h - 3.2, a, 2.9)
-    t(x + 3.2, y + h / 2, b, 2.9, true)
-  } else {
-    const all = h > w
-    const [hosszu, rovid] = all ? [h, w] : [w, h]
-    const s = `<tspan font-weight="700">${q.szam}${csillag}</tspan>  ${all ? `${b}×${a}` : `${a}×${b}`}`
-    const m = Math.min(2.9, (rovid - 0.4) * 0.8, hosszu / ((`${q.szam}${csillag}`.length + a.length + b.length + 3) * 0.56))
-    if (m >= 1.75) t(x + w / 2, y + h / 2, s, m, all)
-    else t(x + w / 2, y + h / 2, `${q.szam}${csillag}`, Math.min(2.6, rovid * 0.75, hosszu * 0.5), all, true)
-  }
-  return ki.join('')
+  const plan = planPieceLabel({
+    drawWMm: d.szel,
+    drawHMm: d.mag,
+    szam: q.szam,
+    megjegyzes: p.megjegyzes,
+    M
+  })
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#000" stroke-width=".3"/>${renderPieceLabelSvg(plan, { x, y, M })}`
 }
 
 /**
