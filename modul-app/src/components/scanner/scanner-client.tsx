@@ -255,6 +255,13 @@ export function ScannerClient({
     }
 
     if (action === 'ready') {
+      if (order.status === 'ordered') {
+        showFeedback(
+          'danger',
+          'Ez a rendelés még nincs gyártásba adva.'
+        )
+        return
+      }
       if (order.status !== 'in_production') {
         showFeedback(
           'danger',

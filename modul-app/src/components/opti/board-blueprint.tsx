@@ -2,6 +2,7 @@
 
 import type { Placement } from '@/lib/opti/optimization-types'
 import type { OptiSheetMaterialOption } from '@/lib/opti/queries'
+import { cn } from '@/lib/utils'
 
 /** Notion-inspired area → fill (main-app Opti parity). */
 function panelFill(w: number, h: number): string {
@@ -21,6 +22,9 @@ type BoardBlueprintProps = {
   boardHeight: number
   placements: Placement[]
   material: OptiSheetMaterialOption | null
+  /** Mini lista thumbnail — nincs méretfelirat / kerf, kisebb padding. */
+  compact?: boolean
+  className?: string
 }
 
 /**
@@ -31,7 +35,9 @@ export function BoardBlueprint({
   boardWidth,
   boardHeight,
   placements,
-  material
+  material,
+  compact = false,
+  className
 }: BoardBlueprintProps) {
   const bw = Math.max(boardWidth, 1)
   const bh = Math.max(boardHeight, 1)
@@ -43,7 +49,14 @@ export function BoardBlueprint({
   const grain = Boolean(material?.grain_direction)
 
   return (
-    <div className="mx-auto w-full max-w-[700px] bg-white p-3 font-mono">
+    <div
+      className={cn(
+        compact
+          ? 'w-full bg-white font-mono'
+          : 'mx-auto w-full max-w-[700px] bg-white p-3 font-mono',
+        className
+      )}
+    >
       <div
         className="relative w-full overflow-hidden border border-ink bg-[#f0f8ff]"
         style={{ aspectRatio: `${bw} / ${bh}` }}
@@ -101,7 +114,7 @@ export function BoardBlueprint({
             }}
             title={`${placement.id}: ${placement.w_mm}×${placement.h_mm}`}
           >
-            {grain
+            {!compact && grain
               ? Array.from({ length: 8 }, (_, i) => (
                   <div
                     key={`grain-${placement.id}-${i}`}
@@ -110,27 +123,36 @@ export function BoardBlueprint({
                   />
                 ))
               : null}
-            <span className="absolute left-1/2 top-0 -translate-x-1/2 text-[10px] font-normal leading-none text-ink">
-              {placement.w_mm}
-            </span>
-            <span
-              className="absolute left-0 top-1/2 -translate-y-1/2 text-[10px] font-normal leading-none text-ink"
-              style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
-            >
-              {placement.h_mm}
-            </span>
+            {!compact ? (
+              <>
+                <span className="absolute left-1/2 top-0 -translate-x-1/2 text-[10px] font-normal leading-none text-ink">
+                  {placement.w_mm}
+                </span>
+                <span
+                  className="absolute left-0 top-1/2 -translate-y-1/2 text-[10px] font-normal leading-none text-ink"
+                  style={{
+                    writingMode: 'vertical-rl',
+                    textOrientation: 'mixed'
+                  }}
+                >
+                  {placement.h_mm}
+                </span>
+              </>
+            ) : null}
           </div>
         ))}
 
-        {placements.map((placement, index) => (
-          <KerfRing
-            key={`kerf-${placement.id}-${index}`}
-            placement={placement}
-            boardWidth={bw}
-            boardHeight={bh}
-            kerf={kerf}
-          />
-        ))}
+        {!compact
+          ? placements.map((placement, index) => (
+              <KerfRing
+                key={`kerf-${placement.id}-${index}`}
+                placement={placement}
+                boardWidth={bw}
+                boardHeight={bh}
+                kerf={kerf}
+              />
+            ))
+          : null}
       </div>
     </div>
   )

@@ -25,6 +25,7 @@
     "test:invoice-net-first": "npx --yes tsx --test src/lib/invoicing/net-first-lines.test.ts",
     "test:kiosk-customer-match": "npx --yes tsx --test src/lib/kiosk/customer-match-rules.test.ts",
     "test:kiosk-leftover": "npx --yes tsx --test src/lib/kiosk/leftover.test.ts",
+    "test:szabasterkep": "vitest run",
     "test:partner-price-check": "npx --yes tsx --test src/lib/quotes/partner-price-check.test.ts",
     "test:suggest-production": "npx --yes tsx --test src/lib/quotes/suggest-production.test.ts src/lib/quotes/production-eta.test.ts src/lib/quotes/production-machine-slip.test.ts",
     "test:auto-proforma-rules": "npx --yes tsx --test src/lib/partner/auto-proforma-rules.test.ts",
@@ -87,6 +88,7 @@
     "eslint-config-next": "^15.2.8",
     "postcss": "^8",
     "tailwindcss": "^3.4.17",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.4"
   }
 }

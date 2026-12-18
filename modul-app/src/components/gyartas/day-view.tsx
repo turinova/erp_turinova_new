@@ -304,6 +304,11 @@ function JobList({
                         Késik
                         {showCustomer ? ` · ${j.customer}` : ''}
                       </span>
+                    ) : j.missingIssue ? (
+                      <span className="mt-0.5 block text-hint font-medium text-warning-ink">
+                        Nincs kiadva
+                        {showCustomer ? ` · ${j.customer}` : ''}
+                      </span>
                     ) : doneLabel ? (
                       <span className="mt-0.5 block text-hint font-medium text-ink-muted">
                         {doneLabel}

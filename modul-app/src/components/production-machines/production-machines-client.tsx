@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useRef, useState, useTransition } from 'react'
 import { Cog, Plus, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -27,7 +27,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { MenuSelect } from '@/components/ui/menu-select'
-import { Textarea } from '@/components/ui/textarea'
+import { CutSettingsFields } from '@/components/production-machines/cut-settings-fields'
+import { MachineLocalFoldersPanel } from '@/components/production-machines/machine-local-folders-panel'
 import {
   createProductionMachine,
   softDeleteProductionMachine,
@@ -35,6 +36,14 @@ import {
 } from '@/lib/production-machines/actions'
 import type { ProductionMachineListItem } from '@/lib/production-machines/queries'
 import type { MachineSlipInfo } from '@/lib/quotes/production-machine-slip'
+import {
+  defaultEditableSettings,
+  editableFromProfile,
+  parseCutController,
+  resolveCutMachineProfile,
+  type CutMachineKind,
+  type CutSettingsEditable
+} from '@/lib/opti/machine-profile'
 import {
   EARLY_WORKDAYS,
   SLIP_HIT_DISARM,
@@ -60,6 +69,12 @@ const TYPE_OPTIONS = [
   { value: 'manual', label: 'Kézi' }
 ]
 
+const CONTROLLER_OPTIONS = [
+  { value: '', label: 'Nincs (kézi)' },
+  { value: 'sigma', label: 'Sigma' },
+  { value: 'gabbiani', label: 'Gabbiani' }
+]
+
 export function ProductionMachinesClient({
   initialRows,
   initialSlips = [],
@@ -76,8 +91,19 @@ export function ProductionMachinesClient({
   const [priorityRaw, setPriorityRaw] = useState('100')
   const [maxJobFmRaw, setMaxJobFmRaw] = useState('30')
   const [active, setActive] = useState(true)
+  const [cutController, setCutController] = useState<CutMachineKind | null>(
+    null
+  )
+  const [cutSettings, setCutSettings] = useState<CutSettingsEditable | null>(
+    null
+  )
+  const [showCutAdvanced, setShowCutAdvanced] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [pending, startTransition] = useTransition()
+  /**
+   * Finder nyitva — ref, NEM state (setState a picker előtt AbortError-t okoz Chrome-ban).
+   */
+  const folderPickingRef = useRef(false)
 
   const slipById = useMemo(() => {
     const map = new Map<string, MachineSlipInfo>()
@@ -106,6 +132,9 @@ export function ProductionMachinesClient({
     setPriorityRaw('100')
     setMaxJobFmRaw('30')
     setActive(true)
+    setCutController(null)
+    setCutSettings(null)
+    setShowCutAdvanced(false)
     setFieldErrors({})
     setEditor({ mode: 'create' })
   }
@@ -118,6 +147,22 @@ export function ProductionMachinesClient({
     setPriorityRaw(String(row.priority))
     setMaxJobFmRaw(row.max_job_fm != null ? String(row.max_job_fm) : '30')
     setActive(row.active)
+    const kind = parseCutController(row.cut_controller)
+    setCutController(kind)
+    if (kind) {
+      const profile = resolveCutMachineProfile(
+        { id: row.id, name: row.name, cut_controller: kind },
+        row.cut_settings
+      )
+      setCutSettings(
+        profile
+          ? editableFromProfile(profile)
+          : defaultEditableSettings(kind)
+      )
+    } else {
+      setCutSettings(null)
+    }
+    setShowCutAdvanced(false)
     setFieldErrors({})
     setEditor({ mode: 'edit', row })
   }
@@ -137,7 +182,11 @@ export function ProductionMachinesClient({
         machineType,
         priorityRaw,
         maxJobFmRaw,
-        active
+        active,
+        cutController,
+        cutSettings: cutController
+          ? (cutSettings ?? defaultEditableSettings(cutController))
+          : null
       }
       const result =
         editor.mode === 'edit'
@@ -328,14 +377,33 @@ export function ProductionMachinesClient({
         </DataTable>
       )}
 
+      {editorOpen ? (
+        <div
+          className="fixed inset-0 z-40 bg-black/50"
+          aria-hidden
+        />
+      ) : null}
       <Dialog
+        // modal=false: nincs focus-trap / body pointer-events:none —
+        // különben a showDirectoryPicker választás után AbortError (Chrome).
+        modal={false}
         open={editorOpen}
         onOpenChange={(open) => {
+          if (!open && folderPickingRef.current) return
           if (!open) closeEditor()
         }}
       >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
+        <DialogContent
+          className="flex max-h-[min(90dvh,880px)] w-[calc(100vw-1.5rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0"
+          // Bezárás: Mégse / X. Outside dismiss tilos (mappa-választó).
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+          onFocusOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            if (folderPickingRef.current) e.preventDefault()
+          }}
+        >
+          <DialogHeader className="shrink-0 border-b border-border px-4 py-3 pr-10">
             <DialogTitle>
               {editor.mode === 'edit'
                 ? 'Gyártógép szerkesztése'
@@ -346,118 +414,252 @@ export function ProductionMachinesClient({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            <FormField
-              label="Név"
-              htmlFor="production-machine-name"
-              required
-              error={fieldErrors.name}
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            {/*
+              <lg: 1 oszlop (scroll). lg+: 3 oszlop —
+              ki/mennyi | hogyan vág | hova küld.
+            */}
+            <div
+              className={
+                cutController
+                  ? 'grid gap-4 lg:grid-cols-3 lg:gap-0'
+                  : 'grid gap-4'
+              }
             >
-              <Input
-                id="production-machine-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={100}
-                autoFocus
-                disabled={pending}
-              />
-            </FormField>
-
-            <FormField
-              label="Típus"
-              htmlFor="production-machine-type"
-              required
-            >
-              <MenuSelect
-                id="production-machine-type"
-                value={machineType}
-                disabled={pending}
-                allowEmpty={false}
-                portal={false}
-                options={TYPE_OPTIONS}
-                onChange={(v) =>
-                  setMachineType(v === 'manual' ? 'manual' : 'auto')
+              {/* 1 — azonosító / kapacitás */}
+              <section
+                className={
+                  cutController
+                    ? 'space-y-2 lg:border-r lg:border-border lg:pr-4'
+                    : 'space-y-2'
                 }
-              />
-            </FormField>
-
-            <FormField
-              label="Napi kapacitás (fm)"
-              htmlFor="production-machine-limit"
-              required
-              hint="Tervezési plafon a javaslóhoz — ne a papír-csúcs."
-              error={fieldErrors.usageLimitPerDay}
-            >
-              <Input
-                id="production-machine-limit"
-                inputMode="numeric"
-                value={usageLimitRaw}
-                onChange={(e) => setUsageLimitRaw(e.target.value)}
-                disabled={pending}
-              />
-            </FormField>
-
-            <FormField
-              label="Prioritás"
-              htmlFor="production-machine-priority"
-              required
-              hint="Kisebb szám = előbb kap munkát (pl. Gabbiani 1, Sigma 2)."
-              error={fieldErrors.priority}
-            >
-              <Input
-                id="production-machine-priority"
-                inputMode="numeric"
-                value={priorityRaw}
-                onChange={(e) => setPriorityRaw(e.target.value)}
-                disabled={pending}
-              />
-            </FormField>
-
-            {machineType === 'manual' ? (
-              <FormField
-                label="Max. job fm"
-                htmlFor="production-machine-max-job"
-                required
-                hint="Ennél hosszabb szabás nem kerül kézi gépre."
-                error={fieldErrors.maxJobFm}
+                aria-label="Azonosító és kapacitás"
               >
-                <Input
-                  id="production-machine-max-job"
-                  inputMode="decimal"
-                  value={maxJobFmRaw}
-                  onChange={(e) => setMaxJobFmRaw(e.target.value)}
-                  disabled={pending}
-                />
-              </FormField>
-            ) : null}
+                <p className="text-label text-ink">Azonosító</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <FormField
+                    label="Név"
+                    htmlFor="production-machine-name"
+                    required
+                    error={fieldErrors.name}
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      id="production-machine-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={100}
+                      autoFocus
+                      disabled={pending}
+                    />
+                  </FormField>
 
-            <FormField
-              label="Megjegyzés"
-              htmlFor="production-machine-comment"
-              optionalLabel
-            >
-              <Textarea
-                id="production-machine-comment"
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                rows={2}
-                disabled={pending}
-              />
-            </FormField>
+                  <FormField
+                    label="Típus"
+                    htmlFor="production-machine-type"
+                    required
+                  >
+                    <MenuSelect
+                      id="production-machine-type"
+                      value={machineType}
+                      disabled={pending}
+                      allowEmpty={false}
+                      portal={false}
+                      options={TYPE_OPTIONS}
+                      onChange={(v) =>
+                        setMachineType(v === 'manual' ? 'manual' : 'auto')
+                      }
+                    />
+                  </FormField>
 
-            <label className="flex items-center gap-2 text-body text-ink">
-              <input
-                type="checkbox"
-                className="size-3.5 rounded border-border"
-                checked={active}
-                onChange={(e) => setActive(e.target.checked)}
-                disabled={pending}
-              />
-              Aktív (választható gyártásbaadáskor)
-            </label>
+                  <FormField
+                    label="Prioritás"
+                    htmlFor="production-machine-priority"
+                    required
+                    error={fieldErrors.priority}
+                  >
+                    <Input
+                      id="production-machine-priority"
+                      inputMode="numeric"
+                      title="Kisebb szám = előbb kap munkát"
+                      value={priorityRaw}
+                      onChange={(e) => setPriorityRaw(e.target.value)}
+                      disabled={pending}
+                    />
+                  </FormField>
+
+                  <FormField
+                    label="Napi kapacitás (fm)"
+                    htmlFor="production-machine-limit"
+                    required
+                    error={fieldErrors.usageLimitPerDay}
+                  >
+                    <Input
+                      id="production-machine-limit"
+                      inputMode="numeric"
+                      title="Tervezési plafon a javaslóhoz"
+                      value={usageLimitRaw}
+                      onChange={(e) => setUsageLimitRaw(e.target.value)}
+                      disabled={pending}
+                    />
+                  </FormField>
+
+                  {machineType === 'manual' ? (
+                    <FormField
+                      label="Max. job fm"
+                      htmlFor="production-machine-max-job"
+                      required
+                      error={fieldErrors.maxJobFm}
+                    >
+                      <Input
+                        id="production-machine-max-job"
+                        inputMode="decimal"
+                        title="Ennél hosszabb szabás nem kerül kézi gépre"
+                        value={maxJobFmRaw}
+                        onChange={(e) => setMaxJobFmRaw(e.target.value)}
+                        disabled={pending}
+                      />
+                    </FormField>
+                  ) : null}
+
+                  <FormField
+                    label="Megjegyzés"
+                    htmlFor="production-machine-comment"
+                    optionalLabel
+                    className={
+                      machineType === 'manual' ? 'sm:col-span-2' : undefined
+                    }
+                  >
+                    <Input
+                      id="production-machine-comment"
+                      value={comment}
+                      onChange={(e) => setComment(e.target.value)}
+                      disabled={pending}
+                    />
+                  </FormField>
+                </div>
+
+                <label className="flex items-center gap-2 text-body text-ink">
+                  <input
+                    type="checkbox"
+                    className="size-3.5 rounded border-border"
+                    checked={active}
+                    onChange={(e) => setActive(e.target.checked)}
+                    disabled={pending}
+                  />
+                  Aktív (választható gyártásbaadáskor)
+                </label>
+              </section>
+
+              {/* 2 — vezérlés + vágóprofil */}
+              {cutController ? (
+                <section
+                  className="space-y-2 border-t border-border pt-3 lg:border-r lg:border-t-0 lg:px-4 lg:pt-0"
+                  aria-label="Vágóprofil"
+                >
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="production-machine-controller"
+                      className="text-label text-ink"
+                    >
+                      Vezérlés
+                    </label>
+                    <MenuSelect
+                      id="production-machine-controller"
+                      value={cutController}
+                      disabled={pending}
+                      allowEmpty={false}
+                      portal={false}
+                      options={CONTROLLER_OPTIONS}
+                      onChange={(v) => {
+                        const next = parseCutController(v || null)
+                        setCutController(next)
+                        if (next) {
+                          setCutSettings((prev) =>
+                            prev ?? defaultEditableSettings(next)
+                          )
+                        } else {
+                          setCutSettings(null)
+                          setShowCutAdvanced(false)
+                        }
+                      }}
+                    />
+                  </div>
+                  <CutSettingsFields
+                    value={
+                      cutSettings ?? defaultEditableSettings(cutController)
+                    }
+                    onChange={(next) => setCutSettings(next)}
+                    fieldErrors={fieldErrors}
+                    showAdvanced={showCutAdvanced}
+                    onToggleAdvanced={() => setShowCutAdvanced((v) => !v)}
+                    fieldGridClassName="grid gap-2 sm:grid-cols-2"
+                    bare
+                  />
+                </section>
+              ) : (
+                <section className="space-y-1.5" aria-label="Vezérlés">
+                  <label
+                    htmlFor="production-machine-controller"
+                    className="text-label text-ink"
+                  >
+                    Vezérlés
+                  </label>
+                  <MenuSelect
+                    id="production-machine-controller"
+                    value=""
+                    disabled={pending}
+                    allowEmpty={false}
+                    portal={false}
+                    options={CONTROLLER_OPTIONS}
+                    onChange={(v) => {
+                      const next = parseCutController(v || null)
+                      setCutController(next)
+                      if (next) {
+                        setCutSettings((prev) =>
+                          prev ?? defaultEditableSettings(next)
+                        )
+                      } else {
+                        setCutSettings(null)
+                        setShowCutAdvanced(false)
+                      }
+                    }}
+                  />
+                </section>
+              )}
+
+              {/* 3 — helyi mappák (csak Sigma/Gabbiani szerkesztéskor) */}
+              {cutController ? (
+                <section
+                  className="border-t border-border pt-3 lg:border-t-0 lg:pl-4 lg:pt-0"
+                  aria-label="Helyi mappák"
+                >
+                  {editor.mode === 'edit' ? (
+                    <MachineLocalFoldersPanel
+                      machineId={editor.row.id}
+                      kind={cutController}
+                      disabled={pending}
+                      bare
+                      onPickingChange={(picking) => {
+                        folderPickingRef.current = picking
+                      }}
+                    />
+                  ) : (
+                    <div className="space-y-1.5">
+                      <p className="text-label text-ink">
+                        Mappák ezen a számítógépen
+                      </p>
+                      <p className="text-hint text-ink-secondary">
+                        Mentés után, szerkesztéskor állíthatod be.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              ) : null}
+            </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t border-border px-4 py-3">
             <Button
               type="button"
               variant="secondary"

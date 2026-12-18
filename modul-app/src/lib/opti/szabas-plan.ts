@@ -30,6 +30,7 @@ import {
 } from '@/lib/opti/engine/savos-adapter'
 import {
   buildGyartasiSorok,
+  listCimkeEdgeErrors,
   resolveGyartasiSor,
   resolvePanelFromGyartasi
 } from '@/lib/opti/gyartasi-sorok'
@@ -37,8 +38,18 @@ import {
   anyagCimkeNev,
   CimkeEdgeError,
   panelEdgeCimke,
-  resolveOrderPanel
+  resolveOrderPanel,
+  sanitizeCimkeMegjegyzes
 } from '@/lib/opti/szabas-cimke'
+import {
+  gepfajlAnyag,
+  gepfajlNev,
+  gepfajlUjjlenyomat,
+  gepfajlZipNev,
+  resolveGepfajlExport,
+  type GepfajlMeta
+} from '@/lib/opti/gepfajl-nev'
+import { safeFilename } from '@/lib/safe-filename'
 
 export {
   anyagCimkeNev,
@@ -47,12 +58,16 @@ export {
   resolveOrderPanel
 } from '@/lib/opti/szabas-cimke'
 
+export type { GepfajlMeta }
+
 export type SzabasMaterialPlan = {
   material_id: string
   material_name: string
   terv: Tabla[]
   beallitas: Beallitas
   szelezesCsokkentve: boolean
+  /** Ennyi táblát spórolt a 10 mm-es szélezés (0 = nem). */
+  szelezesselSporolt?: number
   /** Motorverzió a mentéskor — gépfájl csak ha egyezik a MOTOR_VERZIO-val. */
   motorVerzio: string
   /** Amilyen határokkal a terv készült — tervHibak ezt kapja, ne a gépprofilt. */
@@ -61,6 +76,38 @@ export type SzabasMaterialPlan = {
   savos?: SavosPlanMaterialOverride
   /** Megjelenítés / metrikák — a tervből származó placements. */
   result: OptimizationResult
+  /**
+   * Darabonkénti címkeadat (hossz, szél, él, megjegyzés).
+   * Mentéskor beágyazva — kiadás/újranyomtatás ebből, nem az élő rendelésből.
+   */
+  adat?: Record<string, DarabAdat>
+  /**
+   * Élanyag-címke hiba ezen az anyagon — gépfájl / Kiküldés csak ehhez tiltott.
+   * A többi anyag mehet.
+   */
+  cimkeHiba?: string
+  /** Lapvastagság mm — munkalap / gépfájl. */
+  vastagsagMm?: number
+  /** Első kiadáskori alapnév (r nélkül); átütemezés nem változtatja. */
+  gepfajl?: GepfajlMeta
+}
+
+/** Munkalap fejléc a mentett planban (önálló snapshot). */
+export type SzabasPlanMunkalap = {
+  vevo: string
+  munka?: string
+  rendeles: string
+  vonalkod: string
+  gep: string
+  gyartas: string
+  gyartasIso?: string | null
+  elzarok?: Array<{
+    anyag: string
+    elzaro: string
+    jel: string
+    hosszM: number
+  }>
+  cegNev?: string
 }
 
 /** Egy ajánlat mentett szabásterve egy konkrét géphez. */
@@ -82,6 +129,8 @@ export type SzabasSavedPlan = {
    * A tervvel együtt mentődik (localStorage / session).
    */
   csikokKihagy?: string[]
+  /** Munkalap fejléc — kiadáskor / újranyomtatáskor ebből. */
+  munkalap?: SzabasPlanMunkalap
 }
 
 export function isSavosResult(r: OptimizationResult): r is SavosResult {
@@ -195,6 +244,7 @@ export function buildSavedPlan(input: {
       terv: r.terv,
       beallitas: r.beallitas,
       szelezesCsokkentve: r.szelezesCsokkentve,
+      szelezesselSporolt: r.szelezesselSporolt ?? 0,
       motorVerzio: r.motorVerzio || MOTOR_VERZIO,
       hatarok: r.hatarok ?? { ...HATAROK },
       ...(ov && Object.keys(ov).length ? { savos: ov } : {}),
@@ -312,47 +362,123 @@ export function buildDarabAdat(
   for (const p of plan.result.placements) {
     const sor = resolveGyartasiSor(p.id, gyartasi)
     const panel = resolvePanelFromGyartasi(sor, panels)
-    const edges = panelEdgeCimke(panel, edgesById)
-    warnings.push(...edges.warnings)
-    adat[p.id] = {
-      hossz: sor.hossz,
-      szel: sor.szel,
-      nev: panel.marking || undefined,
-      megjegyzes: sor.megjegyzes,
-      szaliranyos: sheet?.grain_direction ?? !plan.beallitas.forgathato,
-      el1: sor.el1 ?? edges.el1,
-      el1Nev: edges.el1Nev,
-      el2: sor.el2 ?? edges.el2,
-      el2Nev: edges.el2Nev
+    try {
+      const edges = panelEdgeCimke(panel, edgesById)
+      warnings.push(...edges.warnings)
+      // Él-címke + csík (szétv/visszav): egyesít, FALC x-y mellett puszta falc kiesik
+      const megjegyzes = sanitizeCimkeMegjegyzes(
+        [edges.megjegyzes, sor.megjegyzes].filter(Boolean).join(', ')
+      )
+      adat[p.id] = {
+        hossz: sor.hossz,
+        szel: sor.szel,
+        nev: panel.marking || undefined,
+        megjegyzes,
+        szaliranyos: sheet?.grain_direction ?? !plan.beallitas.forgathato,
+        el1: sor.el1 ?? edges.el1,
+        el1Nev: edges.el1Nev,
+        el2: sor.el2 ?? edges.el2,
+        el2Nev: edges.el2Nev
+      }
+    } catch (e) {
+      if (!(e instanceof CimkeEdgeError)) throw e
+      warnings.push(e.message)
+      adat[p.id] = {
+        hossz: sor.hossz,
+        szel: sor.szel,
+        nev: panel.marking || undefined,
+        megjegyzes: sanitizeCimkeMegjegyzes(sor.megjegyzes),
+        szaliranyos: sheet?.grain_direction ?? !plan.beallitas.forgathato,
+        el1: sor.el1 ?? '0-0',
+        el1Nev: '',
+        el2: sor.el2 ?? '0-0',
+        el2Nev: ''
+      }
     }
   }
   return { adat, warnings }
 }
 
-/**
- * pl. tarjanyijeno_1216_u702st918
- * A teljes anyagkód alfanumerikus része kell: HDF-5981-3 és HDF-F-3
- * különben mindketten „hdf” lennének, és ütközne a gépfájl.
- */
+/** @deprecated Használd a `gepfajlNev`-et. */
 export function slugMunkaNev(
   customerName: string,
   anyagKod: string
 ): string {
-  const base = customerName
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '')
-    .slice(0, 24)
-  const d = new Date()
-  const md = `${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
-  const kod = anyagKod
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '')
-    .slice(0, 16)
-  return `${base || 'munka'}_${md}_${kod || 'anyag'}`
+  return gepfajlNev({
+    vevo: customerName,
+    productionDate: null,
+    orderNumber: null,
+    quoteNumber: 'Q-0',
+    anyagKod,
+    vastagsagMm: 18
+  })
+}
+
+export type GepfajlExportContext = {
+  customerName: string
+  quoteNumber: string
+  orderNumber: string | null
+  productionDate: string | null
+  sheetMaterials: OptiSheetMaterialOption[]
+}
+
+/** Anyag-slug ütközés index a terv többi anyagához (0, 1→b, 2→c…). */
+export function anyagAzonositoIndexForPlan(
+  plan: SzabasSavedPlan,
+  materialId: string,
+  ctx: GepfajlExportContext
+): number {
+  const seen = new Map<string, string[]>()
+  for (const m of plan.materials) {
+    const sheet = ctx.sheetMaterials.find((s) => s.id === m.material_id)
+    const kod = sheet?.machine_code || sheet?.name || m.material_name
+    const vastag = sheet?.thickness_mm ?? 18
+    const slug = gepfajlAnyag(kod, vastag, 0)
+    const list = seen.get(slug) ?? []
+    list.push(m.material_id)
+    seen.set(slug, list)
+  }
+  for (const ids of seen.values()) {
+    const idx = ids.indexOf(materialId)
+    if (idx >= 0) return idx
+  }
+  return 0
+}
+
+/** munka.nev + frissítendő gepfajl meta egy anyaghoz. */
+export function resolveMunkaNevForMaterial(
+  plan: SzabasSavedPlan,
+  materialId: string,
+  ctx: GepfajlExportContext
+): { nev: string; meta: GepfajlMeta } {
+  const mat = plan.materials.find((m) => m.material_id === materialId)
+  if (!mat) throw new Error('Nincs mentett terv ehhez az anyaghoz.')
+  const sheet = ctx.sheetMaterials.find((s) => s.id === materialId)
+  const anyagKod = sheet?.machine_code || sheet?.name || mat.material_name
+  const vastagsagMm = sheet?.thickness_mm ?? 18
+  const anyagAzonositoIndex = anyagAzonositoIndexForPlan(
+    plan,
+    materialId,
+    ctx
+  )
+  const ujj = gepfajlUjjlenyomat(mat.terv, mat.beallitas)
+  const tablaDb = Math.max(1, mat.terv.length)
+  return resolveGepfajlExport(
+    mat.gepfajl,
+    ujj,
+    () =>
+      gepfajlNev({
+        vevo: ctx.customerName,
+        productionDate: ctx.productionDate,
+        orderNumber: ctx.orderNumber,
+        quoteNumber: ctx.quoteNumber,
+        anyagKod,
+        vastagsagMm,
+        anyagAzonositoIndex,
+        tablaDb
+      }),
+    tablaDb
+  )
 }
 
 export type ExportFile = {
@@ -368,6 +494,11 @@ export type ExportFile = {
 export type ExportMachineFilesResult = {
   files: ExportFile[]
   warnings: string[]
+  /** Frissített gepfajl meta — mentsd a tervbe. */
+  gepfajlMeta?: GepfajlMeta
+  materialId?: string
+  /** ZIP alaprész (kiterjesztés nélkül). */
+  zipBase?: string
 }
 
 export function exportMachineFilesFromPlan(input: {
@@ -377,9 +508,14 @@ export function exportMachineFilesFromPlan(input: {
   panels: OptiPanelDraft[]
   sheetMaterials: OptiSheetMaterialOption[]
   customerName: string
+  quoteNumber: string
+  orderNumber?: string | null
+  productionDate?: string | null
   edgeMaterials?: OptiEdgeMaterialOption[]
-  /** Több anyag exportjánál ütközés elkerülésére. */
+  /** Több anyag exportjánál előre számolt munka.nev. */
   munkaNev?: string
+  /** Ha munkaNev meg van adva, a meta is. */
+  gepfajlMeta?: GepfajlMeta
 }): ExportMachineFilesResult {
   if (input.plan.machineId !== input.machineId) {
     throw new Error(
@@ -403,6 +539,17 @@ export function exportMachineFilesFromPlan(input: {
   if (!mat) throw new Error('Nincs mentett terv ehhez az anyaghoz.')
   if (!mat.terv.length) throw new Error('Üres terv — nincs mit exportálni.')
 
+  if (mat.cimkeHiba) {
+    throw new CimkeEdgeError(mat.cimkeHiba)
+  }
+  const matPanels = input.panels.filter(
+    (p) => p.sheetMaterialId === input.materialId
+  )
+  if (matPanels.length && input.edgeMaterials?.length) {
+    const errs = listCimkeEdgeErrors(matPanels, input.edgeMaterials)
+    if (errs[0]) throw new CimkeEdgeError(errs[0].message)
+  }
+
   const hibak = planMaterialTervHibak(input.plan, input.materialId)
   const hard = hibak.filter((h) => h.suly === 'hiba')
   if (hard.length) {
@@ -413,8 +560,11 @@ export function exportMachineFilesFromPlan(input: {
 
   const sheet = input.sheetMaterials.find((s) => s.id === mat.material_id)
   let adat: Record<string, DarabAdat>
-  let warnings: string[]
-  try {
+  let warnings: string[] = []
+  if (mat.adat && Object.keys(mat.adat).length > 0) {
+    // Kiadott / mentett snapshot — ne az élő panelekből.
+    adat = mat.adat
+  } else {
     const built = buildDarabAdat(
       mat,
       input.panels,
@@ -425,13 +575,21 @@ export function exportMachineFilesFromPlan(input: {
     )
     adat = built.adat
     warnings = [...new Set(built.warnings)]
-  } catch (e) {
-    if (e instanceof CimkeEdgeError) throw e
-    throw e
   }
   const anyagKod = sheet?.machine_code || sheet?.name || mat.material_name
+  const ctx: GepfajlExportContext = {
+    customerName: input.customerName,
+    quoteNumber: input.quoteNumber,
+    orderNumber: input.orderNumber ?? null,
+    productionDate: input.productionDate ?? null,
+    sheetMaterials: input.sheetMaterials
+  }
+  const resolved =
+    input.munkaNev && input.gepfajlMeta
+      ? { nev: input.munkaNev, meta: input.gepfajlMeta }
+      : resolveMunkaNevForMaterial(input.plan, input.materialId, ctx)
   const munka: Munka = {
-    nev: input.munkaNev || slugMunkaNev(input.customerName, anyagKod),
+    nev: resolved.nev,
     datum: (() => {
       const d = new Date()
       return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
@@ -462,7 +620,14 @@ export function exportMachineFilesFromPlan(input: {
   const figyelmeztetesek = hibak
     .filter((h) => h.suly === 'figyelmeztetes')
     .map((h) => `${h.tabla}. tábla: ${h.szoveg}`)
-  return { files, warnings: [...warnings, ...figyelmeztetesek] }
+  const format = input.plan.profile.exportFormat === 'sigma' ? 'sigma' : 'gabbiani'
+  return {
+    files,
+    warnings: [...warnings, ...figyelmeztetesek],
+    gepfajlMeta: resolved.meta,
+    materialId: input.materialId,
+    zipBase: gepfajlZipNev(resolved.nev, format)
+  }
 }
 
 /**
@@ -476,8 +641,13 @@ export function exportAllMachineFilesFromPlan(input: {
   panels: OptiPanelDraft[]
   sheetMaterials: OptiSheetMaterialOption[]
   customerName: string
+  quoteNumber: string
+  orderNumber?: string | null
+  productionDate?: string | null
   edgeMaterials?: OptiEdgeMaterialOption[]
-}): ExportMachineFilesResult {
+}): ExportMachineFilesResult & {
+  gepfajlUpdates: { materialId: string; meta: GepfajlMeta }[]
+} {
   if (input.plan.machineId !== input.machineId) {
     throw new Error(
       'A mentett terv másik géphez készült. Válaszd ki a terv gépét, vagy optimalizálj újra.'
@@ -500,24 +670,47 @@ export function exportAllMachineFilesFromPlan(input: {
   const files: ExportFile[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
-  const usedMunka = new Set<string>()
+  const gepfajlUpdates: { materialId: string; meta: GepfajlMeta }[] = []
+  let zipBase: string | undefined
+  const ctx: GepfajlExportContext = {
+    customerName: input.customerName,
+    quoteNumber: input.quoteNumber,
+    orderNumber: input.orderNumber ?? null,
+    productionDate: input.productionDate ?? null,
+    sheetMaterials: input.sheetMaterials
+  }
   for (const mat of input.plan.materials) {
     if (!mat.terv.length) continue
-    const sheet = input.sheetMaterials.find((s) => s.id === mat.material_id)
-    const anyagKod = sheet?.machine_code || sheet?.name || mat.material_name
-    let munkaNev = slugMunkaNev(input.customerName, anyagKod)
-    if (usedMunka.has(munkaNev)) {
-      let n = 2
-      while (usedMunka.has(`${munkaNev}${n}`)) n++
-      munkaNev = `${munkaNev}${n}`
+    const resolved = resolveMunkaNevForMaterial(
+      input.plan,
+      mat.material_id,
+      ctx
+    )
+    let one: ExportMachineFilesResult
+    try {
+      one = exportMachineFilesFromPlan({
+        ...input,
+        materialId: mat.material_id,
+        munkaNev: resolved.nev,
+        gepfajlMeta: resolved.meta
+      })
+    } catch (e) {
+      if (e instanceof CimkeEdgeError) {
+        warnings.push(
+          `${mat.material_name}: ${e.message}`
+        )
+        continue
+      }
+      throw e
     }
-    usedMunka.add(munkaNev)
-    const one = exportMachineFilesFromPlan({
-      ...input,
-      materialId: mat.material_id,
-      munkaNev
-    })
     warnings.push(...one.warnings)
+    if (one.gepfajlMeta) {
+      gepfajlUpdates.push({
+        materialId: mat.material_id,
+        meta: one.gepfajlMeta
+      })
+    }
+    if (!zipBase && one.zipBase) zipBase = one.zipBase
     for (const f of one.files) {
       // Őrizd a xPrg/…, xMix/…, prg/…, lst/… pathot — ne lapítsd anyag-mappába.
       const path = f.nev.replace(/^\/+/, '').replace(/\\/g, '/')
@@ -528,8 +721,17 @@ export function exportAllMachineFilesFromPlan(input: {
       files.push({ nev: path, tartalom: f.tartalom })
     }
   }
-  if (!files.length) throw new Error('Üres terv — nincs mit exportálni.')
-  return { files, warnings: [...new Set(warnings)] }
+  if (!files.length) {
+    throw new Error(
+      warnings[0] ?? 'Üres terv — nincs mit exportálni.'
+    )
+  }
+  return {
+    files,
+    warnings: [...new Set(warnings)],
+    gepfajlUpdates,
+    zipBase
+  }
 }
 
 /** Böngészőben letöltés — Sigma Uint8Array változtatás nélkül. */
@@ -573,7 +775,8 @@ export async function downloadExportFilesAsZip(
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = zipName.endsWith('.zip') ? zipName : `${zipName}.zip`
+  const stem = safeFilename(zipName.replace(/\.zip$/i, ''))
+  a.download = `${stem}.zip`
   a.click()
   URL.revokeObjectURL(url)
 }

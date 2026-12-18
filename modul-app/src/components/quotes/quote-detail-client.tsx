@@ -11,6 +11,7 @@ import {
   FileText,
   FolderKanban,
   Handshake,
+  Map as MapIcon,
   MessageSquare,
   Pencil,
   ScanSearch,
@@ -23,6 +24,7 @@ import { HandoverDialog } from '@/components/orders/handover-dialog'
 import { QuoteReadySmsDialog } from '@/components/orders/quote-ready-sms-dialog'
 import { AddPaymentDialog } from '@/components/quotes/add-payment-dialog'
 import { AssignProductionDialog } from '@/components/quotes/assign-production-dialog'
+import { clearGepreTorlesPendingAction } from '@/lib/quotes/cutting-plan-actions'
 import { CancelQuoteDialog } from '@/components/quotes/cancel-quote-dialog'
 import { CreateOrderDialog } from '@/components/quotes/create-order-dialog'
 import { ReopenQuoteDialog } from '@/components/quotes/reopen-quote-dialog'
@@ -174,6 +176,10 @@ type QuoteDetailClientProps = {
   /** Staff: meglévő bizonylatok */
   invoices?: InvoiceListItem[]
   hasAgentKey?: boolean
+  /** Staff: utolsó sikeres gépre kiküldés (szabásterv). */
+  gepreKuldve?: import('@/lib/quotes/cutting-plan-types').QuoteGepreKuldveInfo | null
+  /** Staff: régi gép fájljai nem törölhetők. */
+  gepreTorlesPending?: import('@/lib/quotes/cutting-plan-types').QuoteGepreTorlesPending | null
 }
 
 function toastAfterReady(
@@ -229,12 +235,20 @@ export function QuoteDetailClient({
   surface = 'staff',
   hasSmsAddon = false,
   invoices = [],
-  hasAgentKey = false
+  hasAgentKey = false,
+  gepreKuldve = null,
+  gepreTorlesPending = null
 }: QuoteDetailClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const partnerHref = usePartnerHref()
   const isPartner = surface === 'partner'
+  const [torlesPending, setTorlesPending] = useState(gepreTorlesPending)
+  const [torlesDismissBusy, setTorlesDismissBusy] = useState(false)
+
+  useEffect(() => {
+    setTorlesPending(gepreTorlesPending)
+  }, [gepreTorlesPending])
   const isPartnerDraft =
     isPartner && quote.source === 'portal' && quote.portal_submitted_at == null
   const isPartnerSubmitted =
@@ -730,6 +744,12 @@ export function QuoteDetailClient({
     setAddPaymentOpen(true)
   }
 
+  /** Turinova: szabástérkép egygombos pipeline. */
+  function openTurinovaGyartasba() {
+    router.push(`/ajanlatok/${quote.id}/szabas-terkep?gyartasba=1`)
+  }
+
+  /** Korpusz / átütemezés: klasszikus dialógus. */
   async function openProductionDialog() {
     const machines = await ensureProductionMachines()
     if (!machines) return
@@ -1890,6 +1910,23 @@ export function QuoteDetailClient({
                           ? 'PDF generálása…'
                           : 'PDF generálás'}
                       </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full justify-start"
+                        onClick={() =>
+                          router.push(
+                            isPartner
+                              ? partnerHref(
+                                  `/ajanlatok/${quote.id}/szabas-terkep`
+                                )
+                              : `/ajanlatok/${quote.id}/szabas-terkep`
+                          )
+                        }
+                      >
+                        <MapIcon className="size-3.5" aria-hidden />
+                        Szabás térkép
+                      </Button>
                     </div>
 
                     {isPartnerDraft ? (
@@ -1928,17 +1965,27 @@ export function QuoteDetailClient({
                             Megrendelés létrehozása
                           </Button>
                         ) : primaryAction === 'production' ? (
-                          <Button
-                            type="button"
-                            variant="primary"
-                            className="w-full justify-start"
-                            disabled={dialogOptionsLoading}
-                            loading={dialogOptionsLoading}
-                            onClick={() => void openProductionDialog()}
-                          >
-                            <Factory className="size-3.5" aria-hidden />
-                            Gyártásba adás
-                          </Button>
+                          <>
+                            <Button
+                              type="button"
+                              variant="primary"
+                              className="w-full justify-start"
+                              onClick={() => openTurinovaGyartasba()}
+                            >
+                              <Factory className="size-3.5" aria-hidden />
+                              Gyártásba adás
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="w-full justify-start"
+                              disabled={dialogOptionsLoading}
+                              loading={dialogOptionsLoading}
+                              onClick={() => void openProductionDialog()}
+                            >
+                              Korpusz vonalkóddal
+                            </Button>
+                          </>
                         ) : primaryAction === 'ready' ? (
                           <Button
                             type="button"
@@ -2046,6 +2093,16 @@ export function QuoteDetailClient({
                             ? 'Gyártás módosítása'
                             : 'Gyártásba adás'}
                         </Button>
+                        {!quote.production_machine_id ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="w-full justify-start"
+                            onClick={() => openTurinovaGyartasba()}
+                          >
+                            Turinova — szabástérkép
+                          </Button>
+                        ) : null}
                       </div>
                     ) : null}
 
@@ -2094,6 +2151,23 @@ export function QuoteDetailClient({
                               aliveExportTargets.length === 1
                             ? `Export Excel — ${aliveExportTargets[0].equipmentName}`
                             : 'Export Excel…'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full justify-start"
+                        onClick={() =>
+                          router.push(
+                            isPartner
+                              ? partnerHref(
+                                  `/ajanlatok/${quote.id}/szabas-terkep`
+                                )
+                              : `/ajanlatok/${quote.id}/szabas-terkep`
+                          )
+                        }
+                      >
+                        <MapIcon className="size-3.5" aria-hidden />
+                        Szabás térkép
                       </Button>
                     </div>
 
@@ -2351,6 +2425,76 @@ export function QuoteDetailClient({
                   <div>
                     <dt className="text-hint text-ink-secondary">Vonalkód</dt>
                     <dd className="font-mono text-ink">{quote.barcode}</dd>
+                  </div>
+                ) : null}
+                {!isPartner && gepreKuldve ? (
+                  <div>
+                    <dt className="text-hint text-ink-secondary">Gépre</dt>
+                    <dd className="text-ink">
+                      {gepreKuldve.planKiadas > gepreKuldve.sentKiadas ? (
+                        <StatusBadge tone="warning" variant="soft">
+                          Újra küldendő · {gepreKuldve.machineName} · kiadás{' '}
+                          {gepreKuldve.sentKiadas}
+                          {' → '}
+                          {gepreKuldve.planKiadas}
+                        </StatusBadge>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5">
+                          <CheckCircle2
+                            className="size-3.5 shrink-0 text-success-ink"
+                            aria-hidden
+                          />
+                          <span>
+                            Kiküldve · {gepreKuldve.machineName} ·{' '}
+                            {new Intl.DateTimeFormat('hu-HU', {
+                              dateStyle: 'short',
+                              timeStyle: 'short'
+                            }).format(new Date(gepreKuldve.at))}
+                          </span>
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                ) : null}
+                {!isPartner && torlesPending ? (
+                  <div>
+                    <dt className="text-hint text-ink-secondary">
+                      Régi gép fájlok
+                    </dt>
+                    <dd className="space-y-1.5 text-ink">
+                      <p className="text-warning-ink">
+                        Töröld a {torlesPending.machineName} gépről:{' '}
+                        {torlesPending.files.join(', ')}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={torlesDismissBusy}
+                        loading={torlesDismissBusy}
+                        onClick={() => {
+                          void (async () => {
+                            setTorlesDismissBusy(true)
+                            try {
+                              const r = await clearGepreTorlesPendingAction({
+                                quoteId: quote.id,
+                                machineId: torlesPending.planMachineId
+                              })
+                              if (!r.ok) {
+                                toast.error(r.message)
+                                return
+                              }
+                              setTorlesPending(null)
+                              router.refresh()
+                            } finally {
+                              setTorlesDismissBusy(false)
+                            }
+                          })()
+                        }}
+                      >
+                        Töröltem
+                      </Button>
+                    </dd>
                   </div>
                 ) : null}
                 {!isPartner &&

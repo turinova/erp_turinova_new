@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import {
   ArrowRight,
   CircleCheck,
@@ -30,16 +31,26 @@ import { Input } from '@/components/ui/input'
 import { MenuSelect } from '@/components/ui/menu-select'
 import type { ProductionMachineOption } from '@/lib/production-machines/queries'
 import { formatShortDay } from '@/lib/partner/order-status-copy'
+import { listQuoteCuttingPlanMachineIdsAction } from '@/lib/quotes/cutting-plan-actions'
 import {
   assignQuoteProduction,
   clearQuoteProduction
 } from '@/lib/quotes/production-actions'
+import {
+  canEditKorpuszBarcode,
+  isKorpuszBarcode,
+  isTurinovaBarcode,
+  korpuszBarcodeWarning,
+  normalizeQuoteBarcode
+} from '@/lib/quotes/quote-barcode'
 import { isWorkdayYmd } from '@/lib/orders/late-cutoff'
 import { computeReadyEtaYmd } from '@/lib/quotes/production-eta'
 import { defaultProductionDateIso } from '@/lib/quotes/production-utils'
 import { suggestQuoteProduction } from '@/lib/quotes/suggest-production-action'
 import type { ProductionSuggestion } from '@/lib/quotes/suggest-production'
 import { normalizeScannerBarcode } from '@/lib/scanner/normalize-wedge'
+
+type WhereKind = 'turinova' | 'korpusz'
 
 type ExistingAssignment = {
   productionMachineId: string | null
@@ -55,6 +66,18 @@ type AssignProductionDialogProps = {
   machines: ProductionMachineOption[]
   existing: ExistingAssignment
   onSuccess: () => void
+  /**
+   * Szabástérkép Turinova pipeline: where=turinova esetén ezt hívja
+   * assignQuoteProduction helyett (Mentés→Kiadás→assign a hívóban).
+   * Korpusz ág mindig a klasszikus assign.
+   */
+  turinovaSubmit?: (input: {
+    productionMachineId: string
+    productionDate: string
+    suggestionSnapshot: import('@/lib/quotes/production-actions').SuggestionSnapshot | null
+  }) => Promise<{ ok: true } | { ok: false; message: string }>
+  /** Turinova-only dialógus (Korpusz választó rejtve). */
+  turinovaOnly?: boolean
 }
 
 function formatWeekdayHu(ymd: string): string {
@@ -101,15 +124,23 @@ export function AssignProductionDialog({
   orderNumber,
   machines,
   existing,
-  onSuccess
+  onSuccess,
+  turinovaSubmit,
+  turinovaOnly = false
 }: AssignProductionDialogProps) {
+  const router = useRouter()
   const cancelRef = useRef<HTMLButtonElement>(null)
   const barcodeRef = useRef<HTMLInputElement>(null)
   const isEdit = Boolean(existing?.productionMachineId)
+  const existingBarcode = normalizeQuoteBarcode(existing?.barcode)
 
   const [machineId, setMachineId] = useState('')
   const [productionDate, setProductionDate] = useState('')
   const [barcode, setBarcode] = useState('')
+  const [where, setWhere] = useState<WhereKind>('turinova')
+  const [planMachineIds, setPlanMachineIds] = useState<string[]>([])
+  const [maxKiadas, setMaxKiadas] = useState(0)
+  const [whereTouched, setWhereTouched] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
@@ -121,16 +152,30 @@ export function AssignProductionDialog({
   const [suggestNote, setSuggestNote] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
 
+  const hasPlanForSelected = Boolean(
+    machineId && planMachineIds.includes(machineId)
+  )
+  const barcodeLockedRt = isTurinovaBarcode(existingBarcode)
+  const barcodeEditableRb =
+    isKorpuszBarcode(existingBarcode) && canEditKorpuszBarcode(maxKiadas)
+  const showBarcodeInput = where === 'korpusz' && !barcodeLockedRt
+  const barcodeReadOnly =
+    where === 'turinova' || barcodeLockedRt || (isKorpuszBarcode(existingBarcode) && !barcodeEditableRb)
+
   useEffect(() => {
     if (!open) return
 
-    setBarcode(
-      existing?.barcode ? normalizeScannerBarcode(existing.barcode) : ''
-    )
+    setBarcode(existingBarcode || '')
     setError(null)
     setDirty(false)
+    setWhereTouched(false)
     setSuggestion(null)
     setSuggestNote(null)
+
+    if (turinovaOnly) setWhere('turinova')
+    else if (isKorpuszBarcode(existingBarcode)) setWhere('korpusz')
+    else if (isTurinovaBarcode(existingBarcode)) setWhere('turinova')
+    else setWhere('turinova')
 
     if (isEdit) {
       setMachineId(
@@ -147,9 +192,13 @@ export function AssignProductionDialog({
       setProductionDate(defaultProductionDateIso())
     }
 
-    const focusId = window.setTimeout(() => barcodeRef.current?.focus(), 50)
-
     let cancelled = false
+    void listQuoteCuttingPlanMachineIdsAction(quoteId).then((r) => {
+      if (cancelled || !r.ok) return
+      setPlanMachineIds(r.machineIds)
+      setMaxKiadas(r.maxKiadas)
+    })
+
     if (!isEdit && machines.length > 0) {
       setSuggestLoading(true)
       void suggestQuoteProduction(quoteId).then((result) => {
@@ -177,9 +226,26 @@ export function AssignProductionDialog({
 
     return () => {
       cancelled = true
-      window.clearTimeout(focusId)
     }
-  }, [open, existing, machines, quoteId, isEdit])
+  }, [open, existing, machines, quoteId, isEdit, existingBarcode, turinovaOnly])
+
+  // Hol készül? alapérték a KIVÁLASZTOTT gépre (ha a user még nem nyúlt hozzá).
+  // turinovaOnly (szabástérkép): soha ne ugorjon Korpuszra — pl. Gyuri, ha nincs
+  // külön mentett terv ahhoz a géphez.
+  useEffect(() => {
+    if (!open || whereTouched || existingBarcode) return
+    if (turinovaOnly) {
+      setWhere('turinova')
+      return
+    }
+    setWhere(hasPlanForSelected ? 'turinova' : 'korpusz')
+  }, [open, whereTouched, existingBarcode, hasPlanForSelected, turinovaOnly])
+
+  useEffect(() => {
+    if (!open || !showBarcodeInput || barcodeReadOnly) return
+    const focusId = window.setTimeout(() => barcodeRef.current?.focus(), 50)
+    return () => window.clearTimeout(focusId)
+  }, [open, showBarcodeInput, barcodeReadOnly, where])
 
   function applySuggestion() {
     if (!suggestion) return
@@ -231,30 +297,71 @@ export function AssignProductionDialog({
       setError('Add meg a gyártás dátumát.')
       return
     }
-    const normalizedBarcode = normalizeScannerBarcode(barcode)
-    if (!normalizedBarcode) {
-      setError('A vonalkód kötelező.')
-      return
+    if (where === 'korpusz' && !barcodeLockedRt) {
+      const normalizedBarcode = normalizeScannerBarcode(barcode)
+      if (!normalizedBarcode) {
+        setError('A Korpusz vonalkód kötelező.')
+        return
+      }
     }
 
     setError(null)
     setLoading(true)
     try {
+      const suggestionSnapshot = suggestion
+        ? {
+            machineId: suggestion.machineId,
+            productionDate: suggestion.productionDate,
+            readyEta: suggestion.readyEta,
+            cuttingFm: suggestion.cuttingFm,
+            edgeFm: suggestion.edgeFm,
+            hasEdge: suggestion.hasEdge
+          }
+        : null
+
+      if (where === 'turinova' && turinovaSubmit && !isEdit) {
+        const result = await turinovaSubmit({
+          productionMachineId: machineId,
+          productionDate,
+          suggestionSnapshot
+        })
+        if (!result.ok) {
+          setError(result.message)
+          toast.error(result.message)
+          return
+        }
+        toast.success('Megrendelés sikeresen gyártásba adva.')
+        onOpenChange(false)
+        onSuccess()
+        return
+      }
+
+      // Turinova Módosítás + gépcsere → szabástérkép Újra kiadás (RPC frissíti a gépet).
+      const prevMachineId = existing?.productionMachineId ?? null
+      if (
+        isEdit &&
+        where === 'turinova' &&
+        prevMachineId &&
+        machineId !== prevMachineId
+      ) {
+        const params = new URLSearchParams()
+        params.set('gep', machineId)
+        params.set('ujrakiadas', '1')
+        if (productionDate) params.set('datum', productionDate)
+        onOpenChange(false)
+        router.push(
+          `/ajanlatok/${quoteId}/szabas-terkep?${params.toString()}`
+        )
+        return
+      }
+
       const result = await assignQuoteProduction({
         quoteId,
         productionMachineId: machineId,
         productionDate,
-        barcode: normalizedBarcode,
-        suggestionSnapshot: suggestion
-          ? {
-              machineId: suggestion.machineId,
-              productionDate: suggestion.productionDate,
-              readyEta: suggestion.readyEta,
-              cuttingFm: suggestion.cuttingFm,
-              edgeFm: suggestion.edgeFm,
-              hasEdge: suggestion.hasEdge
-            }
-          : null
+        where,
+        barcode: where === 'korpusz' ? barcode : null,
+        suggestionSnapshot
       })
       if (!result.ok) {
         setError(result.message)
@@ -339,8 +446,8 @@ export function AssignProductionDialog({
               {isEdit ? 'Gyártás módosítása' : 'Gyártásba adás'}
             </DialogTitle>
             <DialogDescription>
-              Megrendelés: <strong>{orderNumber}</strong>. Gép, dátum és vonalkód
-              kötelező.
+              Megrendelés: <strong>{orderNumber}</strong>. Gép és dátum
+              kötelező; a vonalkód a „Hol készül?” ágtól függ.
             </DialogDescription>
           </DialogHeader>
 
@@ -542,24 +649,125 @@ export function AssignProductionDialog({
               ) : null}
             </FormField>
 
-            <FormField
-              label="Vonalkód"
-              htmlFor="assign-barcode"
-              required
-              hint="USB olvasó ajánlott. HU billentyűzet: ö/ü automatikusan 0/-."
-            >
-              <Input
-                ref={barcodeRef}
-                id="assign-barcode"
-                value={barcode}
-                onChange={(e) =>
-                  setBarcode(normalizeScannerBarcode(e.target.value))
+            {turinovaOnly ? (
+              <p className="text-hint text-ink-muted" role="status">
+                {existingBarcode
+                  ? `Vonalkód: ${existingBarcode}`
+                  : 'A vonalkód az első kiadáskor jön létre.'}
+                {hasPlanForSelected
+                  ? ' Van mentett szabásterv ehhez a géphez.'
+                  : null}
+              </p>
+            ) : (
+              <fieldset className="space-y-2">
+                <legend className="text-[13px] font-medium text-ink">
+                  Hol készül?
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || barcodeLockedRt}
+                    aria-pressed={where === 'turinova'}
+                    onClick={() => {
+                      setWhere('turinova')
+                      setWhereTouched(true)
+                    }}
+                    className={cn(
+                      'rounded-md border px-3 py-1.5 text-[13px] font-semibold',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/30',
+                      where === 'turinova'
+                        ? 'border-ink bg-ink text-white'
+                        : 'border-border bg-surface text-ink hover:bg-subtle'
+                    )}
+                  >
+                    Turinova
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || barcodeLockedRt}
+                    aria-pressed={where === 'korpusz'}
+                    onClick={() => {
+                      setWhere('korpusz')
+                      setWhereTouched(true)
+                    }}
+                    className={cn(
+                      'rounded-md border px-3 py-1.5 text-[13px] font-semibold',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/30',
+                      where === 'korpusz'
+                        ? 'border-ink bg-ink text-white'
+                        : 'border-border bg-surface text-ink hover:bg-subtle'
+                    )}
+                  >
+                    Korpusz
+                  </button>
+                </div>
+                {where === 'turinova' ? (
+                  <p className="text-hint text-ink-muted" role="status">
+                    {existingBarcode
+                      ? `Vonalkód: ${existingBarcode}`
+                      : 'A vonalkód az első kiadáskor jön létre.'}
+                    {hasPlanForSelected
+                      ? ' Van mentett szabásterv ehhez a géphez.'
+                      : null}
+                  </p>
+                ) : null}
+              </fieldset>
+            )}
+
+            {where === 'korpusz' || existingBarcode ? (
+              <FormField
+                label="Vonalkód"
+                htmlFor="assign-barcode"
+                required={where === 'korpusz' && !barcodeLockedRt}
+                hint={
+                  barcodeLockedRt
+                    ? 'Turinova (R-T) kód — nem szerkeszthető.'
+                    : where === 'korpusz'
+                      ? 'Korpusz: R-B + 5 számjegy. USB olvasó ajánlott.'
+                      : undefined
                 }
-                placeholder="Beolvasás vagy kézi megadás"
-                disabled={busy}
-                autoComplete="off"
-              />
-            </FormField>
+              >
+                <Input
+                  ref={barcodeRef}
+                  id="assign-barcode"
+                  value={
+                    where === 'turinova' && existingBarcode
+                      ? existingBarcode
+                      : barcode
+                  }
+                  onChange={(e) => {
+                    const next = normalizeScannerBarcode(e.target.value)
+                    setBarcode(next)
+                    if (/^R-T/i.test(next)) {
+                      setError(
+                        'R-T kódot nem lehet kézzel megadni — azt a rendszer az első kiadáskor osztja.'
+                      )
+                    } else if (error?.includes('R-T')) {
+                      setError(null)
+                    }
+                  }}
+                  placeholder="R-B29492"
+                  disabled={busy || barcodeReadOnly}
+                  readOnly={barcodeReadOnly}
+                  autoComplete="off"
+                />
+                {where === 'korpusz' &&
+                !barcodeReadOnly &&
+                !/^R-T/i.test(barcode) &&
+                korpuszBarcodeWarning(barcode) ? (
+                  <p className="mt-1 text-hint text-warning-ink" role="status">
+                    {korpuszBarcodeWarning(barcode)}
+                  </p>
+                ) : null}
+                {where === 'korpusz' &&
+                isKorpuszBarcode(existingBarcode) &&
+                !barcodeEditableRb ? (
+                  <p className="mt-1 text-hint text-ink-muted" role="status">
+                    Van kiadott szabásterv — a Korpusz kód már nem módosítható.
+                  </p>
+                ) : null}
+              </FormField>
+            ) : null}
 
             {error ? (
               <p className="text-body text-danger-ink" role="alert">
@@ -611,7 +819,13 @@ export function AssignProductionDialog({
           if (!clearing) setClearConfirmOpen(next)
         }}
         title="Gyártás törlése"
-        description="Biztosan törölni szeretnéd a gyártás hozzárendelést? A státusz visszaáll Megrendelve-re, a vonalkód törlődik."
+        description={
+          isTurinovaBarcode(existingBarcode)
+            ? 'Biztosan törölni szeretnéd a gyártás hozzárendelést? A státusz visszaáll Megrendelve-re. A Turinova vonalkód megmarad.'
+            : isKorpuszBarcode(existingBarcode) && maxKiadas >= 1
+              ? 'Biztosan törölni szeretnéd a gyártás hozzárendelést? A státusz visszaáll Megrendelve-re. A Korpusz vonalkód megmarad (van kiadott terv).'
+              : 'Biztosan törölni szeretnéd a gyártás hozzárendelést? A státusz visszaáll Megrendelve-re, a vonalkód törlődik.'
+        }
         confirmLabel="Törlés"
         variant="danger"
         loading={clearing}

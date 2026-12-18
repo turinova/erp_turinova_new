@@ -29,10 +29,13 @@ export function AppShell({
   const { collapsed, setCollapsed } = useSidebarCollapsed()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const isPos = pathname === '/pos' || pathname.startsWith('/pos/')
+  /** Quote cut-map: own chrome (no sidebar / AppTopbar). */
+  const isSzabasTerkep =
+    pathname.includes('/ajanlatok/') && pathname.endsWith('/szabas-terkep')
   /** PDA fill: no main pad so client can use 100dvh − topbar. */
   const isOpeningStock = pathname === '/keszlet/nyito'
 
-  if (isPos) {
+  if (isPos || isSzabasTerkep) {
     return (
       <div className="relative min-h-screen bg-app">
         {user.impersonation ? (

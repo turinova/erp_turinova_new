@@ -28,6 +28,9 @@ import {
 export type QuoteForOptiEdit = {
   id: string
   quote_number: string
+  order_number: string | null
+  production_date: string | null
+  barcode: string | null
   status: QuoteStatus
   editable: boolean
   project_name: string | null
@@ -66,7 +69,11 @@ export async function getQuoteForOptiEdit(
   quoteId: string,
   sheetMaterials: OptiSheetMaterialOption[],
   edgeMaterials: OptiEdgeMaterialOption[],
-  options?: { partnerMode?: boolean }
+  options?: {
+    partnerMode?: boolean
+    /** Szabás térkép: panelek akkor is, ha Optiból nem szerkeszthető. */
+    loadPanelsWhenLocked?: boolean
+  }
 ): Promise<QuoteForOptiEdit | null> {
   const { data, error } = await supabase
     .from('quotes')
@@ -74,6 +81,9 @@ export async function getQuoteForOptiEdit(
       `
       id,
       quote_number,
+      order_number,
+      production_date,
+      barcode,
       status,
       source,
       portal_submitted_at,
@@ -178,10 +188,13 @@ export async function getQuoteForOptiEdit(
     )
   }
 
-  if (!editable) {
+  if (!editable && !options?.loadPanelsWhenLocked) {
     return {
       id: data.id,
       quote_number: data.quote_number,
+      order_number: (data.order_number as string | null) ?? null,
+      production_date: (data.production_date as string | null) ?? null,
+      barcode: (data.barcode as string | null) ?? null,
       status,
       editable: false,
       project_name: (data.project_name as string | null) ?? null,
@@ -303,6 +316,7 @@ export async function getQuoteForOptiEdit(
         }
 
     return createPanelDraft({
+      id: row.id,
       sheetMaterialId: row.sheet_material_id,
       sheetMaterialName: sheetName,
       grainMm,
@@ -388,6 +402,9 @@ export async function getQuoteForOptiEdit(
   return {
     id: data.id,
     quote_number: data.quote_number,
+    order_number: (data.order_number as string | null) ?? null,
+    production_date: (data.production_date as string | null) ?? null,
+    barcode: (data.barcode as string | null) ?? null,
     status,
     editable: true,
     project_name: (data.project_name as string | null) ?? null,

@@ -56,6 +56,8 @@ export type SzabasTerkepLeftRailProps = {
   overrideLabel?: string | null
   onOpenSettings?: () => void
   onResetOverride?: () => void
+  /** Anyagonként megspórolt táblák (10 mm szélezés). */
+  sporoltByMaterialId?: Record<string, number>
   /** Műhelyszabály által módosított rendeléssorok száma (ezen az anyagon). */
   modositottSorCount?: number
   onOpenModositott?: () => void
@@ -118,6 +120,7 @@ export function SzabasTerkepLeftRail({
   overrideLabel = null,
   onOpenSettings,
   onResetOverride,
+  sporoltByMaterialId,
   modositottSorCount = 0,
   onOpenModositott
 }: SzabasTerkepLeftRailProps) {
@@ -201,6 +204,10 @@ export function SzabasTerkepLeftRail({
               const active = m.material_id === selectedMaterialId
               const mat = sheetMaterials.find((s) => s.id === m.material_id)
               const grain = Boolean(mat?.grain_direction)
+              const sporolt =
+                sporoltByMaterialId?.[m.material_id] ??
+                m.szelezesselSporolt ??
+                0
               return (
                 <button
                   key={m.material_id}
@@ -231,6 +238,11 @@ export function SzabasTerkepLeftRail({
                       ? `Szálirányos, ${m.metrics.boards_used} tábla`
                       : `${m.metrics.boards_used} tábla`}
                   </span>
+                  {sporolt > 0 ? (
+                    <span className="text-[11px] leading-snug text-ink">
+                      10 mm szélezés · {sporolt} táblával kevesebb
+                    </span>
+                  ) : null}
                 </button>
               )
             })}

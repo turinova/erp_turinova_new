@@ -5,10 +5,14 @@ import { SzabasTerkepClient } from '@/components/quotes/szabas-terkep-client'
 import { partnerServerHref } from '@/lib/auth/partner-href-server'
 import { getPartnerSession } from '@/lib/auth/partner-session'
 import { PARTNER_LOGIN_PATH, PARTNER_SETTINGS_PATH } from '@/lib/auth/surface'
+import { getTenantCompany } from '@/lib/company/queries'
 import {
   listOptiEdgeMaterials,
   listOptiSheetMaterials
 } from '@/lib/opti/queries'
+import { buildMunkalapElzarok } from '@/lib/opti/munkalap-elzarok'
+import { loadPdfLogos } from '@/lib/pdf/load-pdf-logos'
+import { loadQuoteEdgeLinesForMunkalap } from '@/lib/quotes/munkalap-edge-lines'
 import { getQuoteForOptiEdit } from '@/lib/quotes/opti-edit'
 import { partnerQuoteTabTitle } from '@/lib/seo/tab-titles'
 import { createClient } from '@/lib/supabase/server'
@@ -50,7 +54,7 @@ export default async function PartnerSzabasTerkepPage({
   const supabase = await createClient()
   if (!supabase) notFound()
 
-  const [sheetMaterials, edgeMaterials, machineRows, workshop] =
+  const [sheetMaterials, edgeMaterials, machineRows, workshop, company] =
     await Promise.all([
       listOptiSheetMaterials(supabase, tenantId),
       listOptiEdgeMaterials(supabase, tenantId),
@@ -61,7 +65,8 @@ export default async function PartnerSzabasTerkepPage({
         .eq('active', true)
         .is('deleted_at', null)
         .order('name'),
-      getWorkshopSettings(supabase, tenantId)
+      getWorkshopSettings(supabase, tenantId),
+      getTenantCompany(supabase, tenantId).catch(() => null)
     ])
   const workshopCsikok = workshopToCsikok(workshop)
 
@@ -80,6 +85,11 @@ export default async function PartnerSzabasTerkepPage({
   if (!quote) notFound()
 
   const exitHref = await partnerServerHref(`/ajanlatok/${quote.id}`)
+  const [logos, edgeLines] = await Promise.all([
+    loadPdfLogos(company?.logo_url ?? null),
+    loadQuoteEdgeLinesForMunkalap(supabase, quote.id)
+  ])
+  const elzarok = buildMunkalapElzarok(edgeLines, edgeMaterials)
 
   const machines = (machineRows.data ?? []).map((row) => ({
     id: row.id as string,
@@ -100,14 +110,32 @@ export default async function PartnerSzabasTerkepPage({
   return (
     <SzabasTerkepClient
       quoteId={quote.id}
+      quoteNumber={quote.quote_number}
+      orderNumber={quote.order_number}
+      productionDate={quote.production_date}
+      barcode={quote.barcode}
       customerName={quote.customer?.name?.trim() || '—'}
       projectName={quote.project_name}
       exitHref={exitHref}
+      quoteStatus={quote.status}
+      persistEnabled={false}
       panels={quote.panels}
       sheetMaterials={sheetMaterials}
       edgeMaterials={edgeMaterials}
       machines={machines}
       workshopCsikok={workshopCsikok}
+      companyName={company?.name?.trim() || null}
+      companyLogoDataUrl={
+        logos.tenantCompanyLogoBase64
+          ? `data:image/png;base64,${logos.tenantCompanyLogoBase64}`
+          : null
+      }
+      turinovaLogoDataUrl={
+        logos.turinovaLogoBase64
+          ? `data:image/png;base64,${logos.turinovaLogoBase64}`
+          : null
+      }
+      elzarok={elzarok}
     />
   )
 }

@@ -9,6 +9,10 @@ import { getTenantCompany } from '@/lib/company/queries'
 import { listActiveFeeTypeOptions } from '@/lib/fee-types/queries'
 import { listInvoicesForQuote } from '@/lib/invoicing/queries'
 import { getInvoiceSettings, hasAgentKey } from '@/lib/invoicing/settings'
+import {
+  loadQuoteGepreKuldve,
+  loadQuoteGepreTorlesPending
+} from '@/lib/quotes/cutting-plan-queries'
 import { getQuoteDetail } from '@/lib/quotes/queries'
 import { quoteTabTitle } from '@/lib/seo/tab-titles'
 import { tenantHasQuoteReadySms } from '@/lib/sms/entitlement'
@@ -55,15 +59,25 @@ async function QuoteDetailLoader({ params }: { params: Params }) {
 
   // Ne listActiveAccessoryOptions / full catalog — 30k+ soron statement timeout.
   // Termék hozzáadás: QuoteAccessoriesBlock async /api/termekek kereső.
-  const [quote, company, feeTypes, hasSmsAddon, invoices, settings] =
-    await Promise.all([
-      getQuoteDetail(supabase, user.tenantId, id).catch(() => null),
-      getTenantCompany(supabase, user.tenantId).catch(() => null),
-      listActiveFeeTypeOptions(supabase, user.tenantId).catch(() => []),
-      tenantHasQuoteReadySms(supabase, user.tenantId).catch(() => false),
-      listInvoicesForQuote(supabase, user.tenantId, id).catch(() => []),
-      getInvoiceSettings(supabase, user.tenantId).catch(() => null)
-    ])
+  const [
+    quote,
+    company,
+    feeTypes,
+    hasSmsAddon,
+    invoices,
+    settings,
+    gepreKuldve,
+    gepreTorlesPending
+  ] = await Promise.all([
+    getQuoteDetail(supabase, user.tenantId, id).catch(() => null),
+    getTenantCompany(supabase, user.tenantId).catch(() => null),
+    listActiveFeeTypeOptions(supabase, user.tenantId).catch(() => []),
+    tenantHasQuoteReadySms(supabase, user.tenantId).catch(() => false),
+    listInvoicesForQuote(supabase, user.tenantId, id).catch(() => []),
+    getInvoiceSettings(supabase, user.tenantId).catch(() => null),
+    loadQuoteGepreKuldve(supabase, user.tenantId, id).catch(() => null),
+    loadQuoteGepreTorlesPending(supabase, user.tenantId, id).catch(() => null)
+  ])
 
   if (!quote) notFound()
 
@@ -76,6 +90,8 @@ async function QuoteDetailLoader({ params }: { params: Params }) {
       hasSmsAddon={hasSmsAddon}
       invoices={invoices}
       hasAgentKey={hasAgentKey(settings)}
+      gepreKuldve={gepreKuldve}
+      gepreTorlesPending={gepreTorlesPending}
     />
   )
 }

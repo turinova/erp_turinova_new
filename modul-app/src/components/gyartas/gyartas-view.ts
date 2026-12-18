@@ -17,6 +17,11 @@ export type GyartasJob = {
   status: GyartasJobStatus
   /** Csak nyitott (ordered / in_production) munkán. */
   overdue: boolean
+  /**
+   * in_production + nincs barcode → Turinova, még nincs kiadva.
+   * Gyártási listán: „Nincs kiadva”.
+   */
+  missingIssue?: boolean
 }
 
 export function isJobOpen(status: GyartasJobStatus) {

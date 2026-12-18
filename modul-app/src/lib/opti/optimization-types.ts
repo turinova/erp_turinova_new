@@ -39,12 +39,24 @@ export interface Params {
   kerf_mm: number;
 }
 
+/** Szabásterven anyagonként átállított savos mezők — csak a ténylegesen felülírt kulcsok. */
+export type SavosMaterialParams = {
+  szelezes?: number
+  /** false: ne próbáljon 10 mm-es szélezéssel táblát spórolni. Alap = kulcs hiányzik (be). */
+  szelezesTablaert?: boolean
+  allas?: 'fekvo' | 'allo' | 'vegyes'
+}
+
 export interface MaterialData {
   id: string;
   name: string;
   parts: Part[];
   board: Board;
   params: Params;
+  /** @deprecated használd a savos.allas-t */
+  allas?: 'fekvo' | 'allo' | 'vegyes';
+  /** Szabásterv-felülírások (CURSOR 12.). */
+  savos?: SavosMaterialParams;
 }
 
 export interface OptimizationRequest {
@@ -95,6 +107,13 @@ export interface OptimizationResult {
   metrics: Metrics;
   board_cut_lengths: Record<number, number>;
   debug: DebugInfo;
+  /** savos only — tábla→sáv→szelet→darab; mentsd jsonb-be a beallitas-szal */
+  terv?: unknown;
+  beallitas?: unknown;
+  /** savos: hosszú darab miatt 10 mm szélezés */
+  szelezesCsokkentve?: boolean;
+  /** savos: ennyi táblát spórolt a 10 mm-es szélezés (0 = nem) */
+  szelezesselSporolt?: number;
 }
 
 export interface OptimizationResponse {

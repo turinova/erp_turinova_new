@@ -46,6 +46,7 @@
 | [35-home-kpis.md](35-home-kpis.md) | **Home KPI-k** — jégelt lista (kereskedő Alap + addonok) |
 | [36-szamlazas-workflow.md](36-szamlazas-workflow.md) | **Számlázás** — Számlázz.hu Agent, `/szamlak` (Alap) |
 | [37-lapszabaszat-quote-workflow.md](37-lapszabaszat-quote-workflow.md) | **Lapszabászat ajánlat→gyártás** — státusz, detail CTA, hol mit |
+| [72-szabas-gyartasba-adas-pipeline.md](72-szabas-gyartasba-adas-pipeline.md) | **Szabástérkép Gyártásba adás** — egy gomb (Turinova pipeline + Korpusz) |
 | [38-agent-commerce.md](38-agent-commerce.md) | **Agent-ready B2C bolt** — PDP + checkout, Stripe wallet, feed/LLM adat |
 | [39-webshop-addon.md](39-webshop-addon.md) | **Webshop add-on** — W1 aktív (`WEBSHOP_ENABLED`); részletek [50](50-webshop-w1.md); archív kereső v2: `archive/webshop` |
 | [40-storefront-catalog-ai.md](40-storefront-catalog-ai.md) | **Storefront katalógus + AI** — `/bolt`, kereső, szűrők, JSON-LD graph, feedek, Agent Top kapu |

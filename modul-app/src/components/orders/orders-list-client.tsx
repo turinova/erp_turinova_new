@@ -1041,7 +1041,11 @@ export function OrdersListClient({
                             type="button"
                             variant="primary"
                             size="sm"
-                            onClick={() => setProductionTarget(row)}
+                            onClick={() =>
+                              router.push(
+                                `/ajanlatok/${row.id}/szabas-terkep?gyartasba=1`
+                              )
+                            }
                           >
                             <Factory className="size-3.5" aria-hidden />
                             Gyártásba

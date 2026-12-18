@@ -6,11 +6,13 @@
 import { MOTOR_VERZIO } from '@/lib/opti/engine/savos-adapter'
 import type { Csoport } from '@/lib/opti/engine/szerkeszto'
 import type { AnyagTerv } from '@/lib/opti/engine/szabasterkep'
+import type { DarabAdat } from '@/lib/opti/engine/savos-kimenet'
+import { tervAlairas } from '@/lib/opti/engine/terv-alairas'
 
 export type KeziSessionPayload = {
   motorVerzio: string
-  /** Optimalizált alap lenyomata (hossz + hash). */
-  alap: string
+  /** Mentett (tiszta) terv aláírása — ha eltér, a piszkozat érvénytelen. */
+  mentettAlairas: string
   terv: AnyagTerv
   /** Szálegybefutó / összetartozó darabok. */
   csoportok?: Csoport[]
@@ -24,22 +26,20 @@ export function keziSessionKey(
   return `szabasterkep:${quoteId}:${materialId}:${machineId}`
 }
 
-/** Egyszerű lenyomat: JSON hossz + hash. */
-export function alapFingerprint(terv: AnyagTerv): string {
-  const s = JSON.stringify(terv)
-  let h = 2166136261
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return `${s.length}:${(h >>> 0).toString(16)}`
+/** Mentett állapot aláírása (táblák + csoportok + címke). */
+export function mentettAlairasFrom(
+  terv: AnyagTerv,
+  csoportok: Csoport[] = [],
+  adat?: Record<string, DarabAdat>
+): string {
+  return tervAlairas(terv.tablak, csoportok, adat)
 }
 
 export function saveKeziSession(
   quoteId: string,
   materialId: string,
   machineId: string,
-  alap: AnyagTerv,
+  mentettAlairas: string,
   terv: AnyagTerv,
   csoportok: Csoport[] = []
 ): void {
@@ -47,7 +47,7 @@ export function saveKeziSession(
   try {
     const payload: KeziSessionPayload = {
       motorVerzio: MOTOR_VERZIO,
-      alap: alapFingerprint(alap),
+      mentettAlairas,
       terv,
       csoportok
     }
@@ -69,7 +69,7 @@ export function loadKeziSession(
   quoteId: string,
   materialId: string,
   machineId: string,
-  expectedAlap: AnyagTerv
+  expectedMentettAlairas: string
 ): KeziSessionLoad | null {
   if (typeof window === 'undefined') return null
   try {
@@ -77,12 +77,16 @@ export function loadKeziSession(
       keziSessionKey(quoteId, materialId, machineId)
     )
     if (!raw) return null
-    const data = JSON.parse(raw) as KeziSessionPayload
+    const data = JSON.parse(raw) as KeziSessionPayload & { alap?: string }
     if (data.motorVerzio !== MOTOR_VERZIO) {
       clearKeziSession(quoteId, materialId, machineId)
       return null
     }
-    if (data.alap !== alapFingerprint(expectedAlap)) {
+    const stored =
+      data.mentettAlairas ??
+      // Régi session kulcs (alap fingerprint) — érvénytelenítsük
+      data.alap
+    if (!stored || stored !== expectedMentettAlairas) {
       clearKeziSession(quoteId, materialId, machineId)
       return null
     }
@@ -130,36 +134,52 @@ export type HydrateKeziResult<TMat extends { material_id: string }> = {
   materials: TMat[]
   anyagById: Record<string, AnyagTerv>
   csoportokById: Record<string, Csoport[]>
-  edited: Record<string, boolean>
+}
+
+type HydrateMat = {
+  material_id: string
+  adat?: Record<string, DarabAdat>
 }
 
 /** Visszaolvassa a kézi terveket; syncFn frissíti az anyag plan sort. */
-export function hydrateKeziMaterials<
-  TMat extends { material_id: string }
->(
+export function hydrateKeziMaterials<TMat extends HydrateMat>(
   quoteId: string,
   machineId: string,
   materials: TMat[],
-  alapOf: (m: TMat) => AnyagTerv,
+  mentettOf: (m: TMat) => { terv: AnyagTerv; csoportok: Csoport[] },
   syncFn: (m: TMat, terv: AnyagTerv) => TMat
 ): HydrateKeziResult<TMat> {
   const anyagById: Record<string, AnyagTerv> = {}
   const csoportokById: Record<string, Csoport[]> = {}
-  const edited: Record<string, boolean> = {}
   const next = materials.map((mat) => {
-    const alap = alapOf(mat)
+    const mentett = mentettOf(mat)
+    const expected = mentettAlairasFrom(
+      mentett.terv,
+      mentett.csoportok,
+      mat.adat
+    )
     const restored = loadKeziSession(
       quoteId,
       mat.material_id,
       machineId,
-      alap
+      expected
     )
     if (!restored) return mat
-    if (alapFingerprint(restored.terv) === alapFingerprint(alap)) return mat
+    if (
+      mentettAlairasFrom(restored.terv, restored.csoportok, mat.adat) ===
+      expected
+    ) {
+      clearKeziSession(quoteId, mat.material_id, machineId)
+      return mat
+    }
     anyagById[mat.material_id] = restored.terv
     csoportokById[mat.material_id] = restored.csoportok
-    edited[mat.material_id] = true
     return syncFn(mat, restored.terv)
   })
-  return { materials: next, anyagById, csoportokById, edited }
+  return { materials: next, anyagById, csoportokById }
+}
+
+/** @deprecated Használd mentettAlairasFrom / tervAlairas. */
+export function alapFingerprint(terv: AnyagTerv): string {
+  return mentettAlairasFrom(terv, [])
 }

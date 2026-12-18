@@ -39,7 +39,7 @@ export type CutMachineProfile = {
 
 export const CUT_PROFILE_FIXED = {
   forgatasMm: 40,
-  alloMm: 40,
+  alloMm: 2000,
   idoMs: 1000,
   hasitas: 10
 } as const
@@ -47,7 +47,6 @@ export const CUT_PROFILE_FIXED = {
 export const CUT_PROFILE_RANGES = {
   kerfMm: { min: 2, max: 8 },
   trimMm: { min: 5, max: 50 },
-  maxForgatas: { min: 0, max: 10 },
   maxUjraVagas: { min: 300, max: 3000 },
   maxSavMag: { min: 500, max: 2200 },
   maxProgramSor: { min: 20, max: 100 },
@@ -61,7 +60,6 @@ export const CUT_PROFILE_RANGES = {
 export type CutSettingsEditable = {
   kerfMm: number
   trimMm: number
-  maxForgatas: number
   allas: CutProfileAllas
   maxUjraVagas: number
   maxSavMag: number
@@ -71,14 +69,21 @@ export type CutSettingsEditable = {
 }
 
 const SAVOS_LIMITS = {
-  maxForgatas: 3,
-  maxForgatasTablaert: 3,
+  maxForgatas: 99,
+  maxForgatasTablaert: 99,
   maxUjraVagas: 1500,
   maxSavMag: 2070,
   maxProgramSor: 100,
   forgatasMm: CUT_PROFILE_FIXED.forgatasMm,
   allas: 'vegyes' as const,
   alloMm: CUT_PROFILE_FIXED.alloMm
+}
+
+/** Régi mentett 3/6 → nincs táblánkénti forgatáskorlát. */
+function migrateMaxForgatas(n: number | undefined, fallback: number): number {
+  if (n === undefined || !Number.isFinite(n)) return fallback
+  if (n === 3 || n === 6) return 99
+  return n
 }
 
 export const CUT_MACHINE_PROFILES: Record<CutMachineKind, CutMachineProfile> = {
@@ -142,7 +147,6 @@ export function defaultEditableSettings(
   return {
     kerfMm: p.kerfMm,
     trimMm: p.trimMm,
-    maxForgatas: p.maxForgatas,
     allas: p.allas === 'fekvo' ? 'fekvo' : 'vegyes',
     maxUjraVagas: p.maxUjraVagas,
     maxSavMag: p.maxSavMag,
@@ -177,9 +181,6 @@ export function validateCutSettingsEditable(
   if (!inRange(s.trimMm, CUT_PROFILE_RANGES.trimMm)) {
     e.trimMm = `Szélezés: ${CUT_PROFILE_RANGES.trimMm.min}–${CUT_PROFILE_RANGES.trimMm.max} mm (0 csak a szabásterven).`
   }
-  if (!inRange(s.maxForgatas, CUT_PROFILE_RANGES.maxForgatas)) {
-    e.maxForgatas = `Forgatás: ${CUT_PROFILE_RANGES.maxForgatas.min}–${CUT_PROFILE_RANGES.maxForgatas.max}.`
-  }
   if (s.allas !== 'vegyes' && s.allas !== 'fekvo') {
     e.allas = 'Táblaállás: Vegyes vagy Csak fekvő.'
   }
@@ -213,13 +214,12 @@ export function profileFromEditable(
   s: CutSettingsEditable
 ): CutMachineProfile {
   const base = CUT_MACHINE_PROFILES[kind]
-  const maxF = s.maxForgatas
   return {
     ...base,
     kerfMm: s.kerfMm,
     trimMm: s.trimMm,
-    maxForgatas: maxF,
-    maxForgatasTablaert: maxF,
+    maxForgatas: base.maxForgatas,
+    maxForgatasTablaert: base.maxForgatasTablaert,
     allas: s.allas,
     maxUjraVagas: s.maxUjraVagas,
     maxSavMag: s.maxSavMag,
@@ -239,7 +239,6 @@ export function editableFromProfile(
   return {
     kerfMm: profile.kerfMm,
     trimMm: profile.trimMm,
-    maxForgatas: profile.maxForgatas,
     allas: profile.allas === 'fekvo' ? 'fekvo' : 'vegyes',
     maxUjraVagas: profile.maxUjraVagas,
     maxSavMag: profile.maxSavMag,
@@ -261,7 +260,6 @@ export function parseCutSettingsJson(
   const out: Partial<CutSettingsEditable> = {}
   const kerf = num(o.kerfMm ?? o.furesz)
   const trim = num(o.trimMm ?? o.szelezes)
-  const maxF = num(o.maxForgatas)
   const maxU = num(o.maxUjraVagas)
   const maxS = num(o.maxSavMag)
   const maxP = num(o.maxProgramSor)
@@ -269,7 +267,7 @@ export function parseCutSettingsJson(
   const elH = num(o.eltehetoHosszuMm ?? o.maradekHosszuMm)
   if (kerf !== undefined) out.kerfMm = kerf
   if (trim !== undefined) out.trimMm = trim
-  if (maxF !== undefined) out.maxForgatas = maxF
+  // maxForgatas: nem szerkeszthető — mindig a profil alap (99); régi JSON ignorálva.
   if (maxU !== undefined) out.maxUjraVagas = maxU
   if (maxS !== undefined) out.maxSavMag = maxS
   if (maxP !== undefined) out.maxProgramSor = maxP
@@ -288,10 +286,11 @@ export function migrateCutMachineProfile(
   profile: CutMachineProfile
 ): CutMachineProfile {
   const base = CUT_MACHINE_PROFILES[profile.kind] ?? CUT_MACHINE_PROFILES.gabbiani
-  const maxFRaw = profile.maxForgatas ?? base.maxForgatas
-  const maxTRaw = profile.maxForgatasTablaert ?? maxFRaw
-  const maxF = maxFRaw === 6 ? 3 : maxFRaw
-  const maxT = maxTRaw === 6 ? 3 : maxTRaw
+  const maxF = migrateMaxForgatas(profile.maxForgatas, base.maxForgatas)
+  const maxT = migrateMaxForgatas(
+    profile.maxForgatasTablaert,
+    maxF
+  )
   return {
     ...base,
     ...profile,

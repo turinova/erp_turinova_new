@@ -4,6 +4,13 @@ import { revalidatePath } from 'next/cache'
 
 import { requireWritableTenant } from '@/lib/tenancy/writable-context'
 import type { ProductionMachineType } from '@/lib/supabase/database.types'
+import {
+  editableToJson,
+  parseCutController,
+  validateCutSettingsEditable,
+  type CutMachineKind,
+  type CutSettingsEditable
+} from '@/lib/opti/machine-profile'
 
 export type ProductionMachineActionResult =
   | { ok: true }
@@ -112,6 +119,25 @@ function parseMachineType(raw: string): ProductionMachineType {
   return raw === 'manual' ? 'manual' : 'auto'
 }
 
+function parseCutSettingsPayload(
+  controller: CutMachineKind | null,
+  cutSettings: CutSettingsEditable | null | undefined
+):
+  | { ok: true; value: CutSettingsEditable | null }
+  | { ok: false; message: string; fieldErrors: Record<string, string> } {
+  if (!controller) return { ok: true, value: null }
+  if (!cutSettings) return { ok: true, value: null }
+  const fieldErrors = validateCutSettingsEditable(cutSettings)
+  if (Object.keys(fieldErrors).length) {
+    return {
+      ok: false,
+      message: 'Ellenőrizd a vágóprofil mezőket (tartományon kívül).',
+      fieldErrors
+    }
+  }
+  return { ok: true, value: cutSettings }
+}
+
 export async function createProductionMachine(input: {
   name: string
   comment: string
@@ -120,6 +146,8 @@ export async function createProductionMachine(input: {
   priorityRaw: string
   maxJobFmRaw: string
   active: boolean
+  cutController?: string | null
+  cutSettings?: CutSettingsEditable | null
 }): Promise<ProductionMachineActionResult> {
   const ctx = await requireWritableTenant()
   if (!ctx.ok) return { ok: false, message: ctx.message }
@@ -137,6 +165,10 @@ export async function createProductionMachine(input: {
   const maxJob = parseMaxJobFm(input.maxJobFmRaw, machineType)
   if (!maxJob.ok) return maxJob
 
+  const cutController = parseCutController(input.cutController)
+  const cut = parseCutSettingsPayload(cutController, input.cutSettings)
+  if (!cut.ok) return cut
+
   const comment = input.comment.trim()
 
   const { error } = await ctx.supabase.from('production_machines').insert({
@@ -147,6 +179,8 @@ export async function createProductionMachine(input: {
     machine_type: machineType,
     priority: priority.value,
     max_job_fm: maxJob.value,
+    cut_controller: cutController,
+    cut_settings: cut.value ? editableToJson(cut.value) : null,
     active: input.active
   })
 
@@ -172,6 +206,8 @@ export async function updateProductionMachine(input: {
   priorityRaw: string
   maxJobFmRaw: string
   active: boolean
+  cutController?: string | null
+  cutSettings?: CutSettingsEditable | null
 }): Promise<ProductionMachineActionResult> {
   const ctx = await requireWritableTenant()
   if (!ctx.ok) return { ok: false, message: ctx.message }
@@ -189,6 +225,10 @@ export async function updateProductionMachine(input: {
   const maxJob = parseMaxJobFm(input.maxJobFmRaw, machineType)
   if (!maxJob.ok) return maxJob
 
+  const cutController = parseCutController(input.cutController)
+  const cut = parseCutSettingsPayload(cutController, input.cutSettings)
+  if (!cut.ok) return cut
+
   const comment = input.comment.trim()
 
   const { data, error } = await ctx.supabase
@@ -200,6 +240,8 @@ export async function updateProductionMachine(input: {
       machine_type: machineType,
       priority: priority.value,
       max_job_fm: maxJob.value,
+      cut_controller: cutController,
+      cut_settings: cut.value ? editableToJson(cut.value) : null,
       active: input.active,
       updated_at: new Date().toISOString()
     })

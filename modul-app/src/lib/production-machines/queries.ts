@@ -10,6 +10,8 @@ export type ProductionMachineListItem = {
   machine_type: ProductionMachineType
   priority: number
   max_job_fm: number | null
+  cut_controller: 'sigma' | 'gabbiani' | null
+  cut_settings: Record<string, unknown> | null
   active: boolean
   created_at: string
   updated_at: string
@@ -18,6 +20,8 @@ export type ProductionMachineListItem = {
 export type ProductionMachineOption = {
   id: string
   name: string
+  cut_controller?: 'sigma' | 'gabbiani' | null
+  cut_settings?: Record<string, unknown> | null
 }
 
 export async function listProductionMachines(
@@ -27,7 +31,7 @@ export async function listProductionMachines(
   const { data, error } = await supabase
     .from('production_machines')
     .select(
-      'id, name, comment, usage_limit_per_day, machine_type, priority, max_job_fm, active, created_at, updated_at'
+      'id, name, comment, usage_limit_per_day, machine_type, priority, max_job_fm, cut_controller, cut_settings, active, created_at, updated_at'
     )
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
@@ -50,6 +54,14 @@ export async function listProductionMachines(
       row.max_job_fm == null || row.max_job_fm === ''
         ? null
         : Number(row.max_job_fm),
+    cut_controller:
+      row.cut_controller === 'sigma' || row.cut_controller === 'gabbiani'
+        ? row.cut_controller
+        : null,
+    cut_settings:
+      row.cut_settings && typeof row.cut_settings === 'object'
+        ? (row.cut_settings as Record<string, unknown>)
+        : null,
     active: Boolean(row.active),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at)
@@ -63,7 +75,7 @@ export async function listActiveProductionMachines(
 ): Promise<ProductionMachineOption[]> {
   const { data, error } = await supabase
     .from('production_machines')
-    .select('id, name')
+    .select('id, name, cut_controller, cut_settings')
     .eq('tenant_id', tenantId)
     .eq('active', true)
     .is('deleted_at', null)
@@ -75,5 +87,16 @@ export async function listActiveProductionMachines(
     throw new Error('Nem sikerült betölteni a gyártógépeket.')
   }
 
-  return data ?? []
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    name: String(row.name),
+    cut_controller:
+      row.cut_controller === 'sigma' || row.cut_controller === 'gabbiani'
+        ? row.cut_controller
+        : null,
+    cut_settings:
+      row.cut_settings && typeof row.cut_settings === 'object'
+        ? (row.cut_settings as Record<string, unknown>)
+        : null
+  }))
 }

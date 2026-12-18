@@ -94,6 +94,18 @@ describe('panthelyPositionsMm', () => {
   })
 })
 
+describe('createPanelDraft id', () => {
+  it('keeps quote_panels.id when given', () => {
+    const id = '546bf575-fc96-417d-89ad-76b337e59605'
+    assert.equal(createPanelDraft({ ...base, id }).id, id)
+  })
+
+  it('generates uuid when id omitted', () => {
+    const p = createPanelDraft(base)
+    assert.match(p.id, /^[0-9a-f-]{36}$/i)
+  })
+})
+
 describe('createPanelDraft panthely oldal', () => {
   it('defaults to hosszu when holes exist', () => {
     const p = createPanelDraft({ ...base, panthelyfurasQuantity: 2 })

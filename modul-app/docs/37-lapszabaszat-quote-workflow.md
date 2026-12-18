@@ -54,6 +54,8 @@ Erős confirm (megrendelésszám begépelése): `in_production` / `ready` **lemo
 
 ## 3. Gyártásba adás
 
+**Szabástérkép egygombos Turinova pipeline:** [72-szabas-gyartasba-adas-pipeline.md](72-szabas-gyartasba-adas-pipeline.md) (Mentés→Kiadás→assign→munkalap→Kiküldés). Korpusz: klasszikus dialógus.
+
 Nem új entitás. Ugyanaz a `quotes` sor:
 
 - `production_machine_id`, `production_date`, `barcode`

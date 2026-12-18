@@ -110,6 +110,7 @@ type QuoteRow = {
   production_machine_id: string | null
   planned_ready_date: string | null
   status: string
+  barcode?: string | null
   customers: { name: string } | { name: string }[] | null
 }
 
@@ -253,7 +254,7 @@ export async function getWeekDayPlans(
     supabase
       .from('quotes')
       .select(
-        'id, project_name, production_date, production_machine_id, planned_ready_date, status, customers ( name )'
+        'id, project_name, production_date, production_machine_id, planned_ready_date, status, barcode, customers ( name )'
       )
       .eq('tenant_id', tenantId)
       .is('deleted_at', null)
@@ -302,7 +303,9 @@ export async function getWeekDayPlans(
       cutM: round1(m.cutting),
       edgeM: round1(m.edge),
       status,
-      overdue
+      overdue,
+      missingIssue:
+        status === 'in_production' && !(q.barcode || '').trim()
     }
     const key = `${ymd}|${machineId}`
     const list = jobsByDayMachine.get(key) ?? []

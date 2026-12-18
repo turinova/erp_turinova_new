@@ -82,6 +82,8 @@ export type SzabasTerkepBoardCanvasProps = {
     piece: SzabasDragPiece,
     event: ReactPointerEvent<SVGRectElement>
   ) => void
+  /** Dupla kattintás: helyben forgatás (nem szálirányos). */
+  onPieceDoubleClick?: (piece: SzabasDragPiece) => void
   /** Dim / hide while dragging these placement ids (csoport: minden tag). */
   draggingPieceId?: string | null
   draggingPieceIds?: string[]
@@ -105,6 +107,8 @@ export type SzabasTerkepBoardCanvasProps = {
     /** Csoport: egyedi cellák a kereten belül. */
     cellak?: (Maradek & { id: string })[]
   } | null
+  /** Élanyag-címke hiba — piros keret + title a darabon. */
+  cimkeErrorByPlacementId?: Record<string, string>
 }
 
 function resolvePanel(
@@ -152,10 +156,12 @@ export function SzabasTerkepBoardCanvas({
   compact = false,
   className,
   onPieceDragStart,
+  onPieceDoubleClick,
   draggingPieceId = null,
   draggingPieceIds,
   groupFrames = [],
-  dragOverlay = null
+  dragOverlay = null,
+  cimkeErrorByPlacementId
 }: SzabasTerkepBoardCanvasProps) {
   const draggingIds = useMemo(() => {
     const set = new Set(draggingPieceIds ?? [])
@@ -537,42 +543,65 @@ export function SzabasTerkepBoardCanvas({
       {pieces.map((p) => {
         const dragging = draggingIds.has(p.id)
         const interactive = Boolean(onPieceDragStart) && !compact
+        const cimkeErr = cimkeErrorByPlacementId?.[p.id]
+        const dragPiece: SzabasDragPiece = {
+          id: p.id,
+          wMm: p.w,
+          hMm: p.h,
+          sizeText: p.sizeText,
+          fill: p.fill
+        }
         return (
-          <rect
-            key={`fill-${p.id}`}
-            x={p.x}
-            y={p.y}
-            width={p.w}
-            height={p.h}
-            fill={p.fill}
-            opacity={dragging ? 0.35 : 1}
-            className={interactive ? 'cursor-grab' : undefined}
-            style={interactive ? { touchAction: 'none' } : undefined}
-            onPointerDown={
-              interactive
-                ? (e) => {
-                    if (e.button !== 0) return
-                    e.preventDefault()
-                    e.stopPropagation()
-                    try {
-                      e.currentTarget.setPointerCapture(e.pointerId)
-                    } catch {
-                      /* ignore */
+          <g key={`fill-${p.id}`}>
+            <rect
+              x={p.x}
+              y={p.y}
+              width={p.w}
+              height={p.h}
+              fill={p.fill}
+              opacity={dragging ? 0.35 : 1}
+              className={interactive ? 'cursor-grab' : undefined}
+              style={interactive ? { touchAction: 'none' } : undefined}
+              onPointerDown={
+                interactive
+                  ? (e) => {
+                      if (e.button !== 0) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId)
+                      } catch {
+                        /* ignore */
+                      }
+                      onPieceDragStart?.(dragPiece, e)
                     }
-                    onPieceDragStart?.(
-                      {
-                        id: p.id,
-                        wMm: p.w,
-                        hMm: p.h,
-                        sizeText: p.sizeText,
-                        fill: p.fill
-                      },
-                      e
-                    )
-                  }
-                : undefined
-            }
-          />
+                  : undefined
+              }
+              onDoubleClick={
+                interactive && onPieceDoubleClick
+                  ? (e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      onPieceDoubleClick(dragPiece)
+                    }
+                  : undefined
+              }
+            >
+              {cimkeErr ? <title>{cimkeErr}</title> : null}
+            </rect>
+            {cimkeErr ? (
+              <rect
+                x={p.x}
+                y={p.y}
+                width={p.w}
+                height={p.h}
+                fill="none"
+                stroke={SZABAS.noFit}
+                strokeWidth={Math.max(2, Math.min(p.w, p.h) * 0.03)}
+                pointerEvents="none"
+              />
+            ) : null}
+          </g>
         )
       })}
 

@@ -74,6 +74,15 @@ export function PartnerShell({
     setMobileOpen(false)
   }, [pathname])
 
+  const isSzabasTerkep =
+    pathname.includes('/ajanlatok/') && pathname.endsWith('/szabas-terkep')
+
+  if (isSzabasTerkep) {
+    return (
+      <div className="relative min-h-screen bg-app">{children}</div>
+    )
+  }
+
   return (
     <div className="relative min-h-screen bg-app">
       <aside

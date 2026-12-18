@@ -86,7 +86,8 @@ export type SavosPlanMaterialOverride = {
   szelezes?: number
   boardHMm?: number
   boardWMm?: number
-  maxForgatas?: number
+  /** false: ki; true csak ha explicit bekapcsolták az alap helyett. Alap = kulcs hiányzik. */
+  szelezesTablaert?: boolean
   allas?: 'vegyes' | 'fekvo'
   /** kotott → grain_locked; forgathato → allow_rot */
   szalirany?: 'kotott' | 'forgathato'
@@ -189,7 +190,9 @@ export function buildSavosOptimizeRequest(
 
     const savos: SavosMaterialParams = {}
     if (ov.szelezes !== undefined) savos.szelezes = ov.szelezes
-    if (ov.maxForgatas !== undefined) savos.maxForgatas = ov.maxForgatas
+    if (ov.szelezesTablaert !== undefined) {
+      savos.szelezesTablaert = ov.szelezesTablaert
+    }
     if (ov.allas !== undefined) savos.allas = ov.allas
 
     materials.push({
@@ -233,7 +236,7 @@ export function buildSavosOptimizeRequest(
 /** Összefoglaló szöveg az anyag neve mellett. */
 export function describeMaterialOverride(
   ov: SavosPlanMaterialOverride | undefined,
-  defaults: { trimMm: number; maxForgatas: number; lengthMm: number; widthMm: number }
+  defaults: { trimMm: number; lengthMm: number; widthMm: number }
 ): string | null {
   if (!ov) return null
   const parts: string[] = []
@@ -251,11 +254,8 @@ export function describeMaterialOverride(
   ) {
     parts.push(`${ov.boardHMm} × ${ov.boardWMm}`)
   }
-  if (
-    ov.maxForgatas !== undefined &&
-    ov.maxForgatas !== defaults.maxForgatas
-  ) {
-    parts.push(`max ${ov.maxForgatas} forgatás`)
+  if (ov.szelezesTablaert === false) {
+    parts.push('nincs táblaspórolós szélezés')
   }
   if (ov.allas === 'fekvo') parts.push('csak fekvő')
   else if (ov.allas === 'vegyes') parts.push('vegyes állás')

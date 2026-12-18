@@ -828,6 +828,10 @@ export type ProductionMachine = {
   priority: number
   /** Csak manual: max egy quote fm; null = nincs küszöb */
   max_job_fm: number | null
+  /** Táblafelosztó: sigma | gabbiani; null = kézi */
+  cut_controller: 'sigma' | 'gabbiani' | null
+  /** Savos gépprofil felülírások; null = kód alapérték */
+  cut_settings: Record<string, unknown> | null
   active: boolean
   created_at: string
   updated_at: string
@@ -1624,6 +1628,8 @@ export type Database = {
           machine_type?: ProductionMachineType
           priority?: number
           max_job_fm?: number | null
+          cut_controller?: 'sigma' | 'gabbiani' | null
+          cut_settings?: Record<string, unknown> | null
           active?: boolean
           created_at?: string
           updated_at?: string

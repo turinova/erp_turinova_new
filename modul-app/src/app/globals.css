@@ -73,6 +73,25 @@ html.pda-route body {
   }
 }
 
+/* Vágási sorrend: vonal végigfutása */
+.vagas-fut {
+  stroke-dasharray: 1;
+  animation: vagas-fut 600ms ease-out both;
+}
+@keyframes vagas-fut {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vagas-fut {
+    animation: none;
+  }
+}
+
 /* Linkify marketing port — mesh gradient blob */
 .linkify-root .lf-gradient {
   background: conic-gradient(

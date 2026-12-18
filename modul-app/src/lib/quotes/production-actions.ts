@@ -12,6 +12,13 @@ import { loadQuoteCuttingAndEdgeFm } from '@/lib/quotes/suggest-production'
 import { enqueueReviewThankSms } from '@/lib/reviews/enqueue'
 import { sendQuoteReadySms } from '@/lib/sms/send-ready'
 import type { QuoteReadySmsResult } from '@/lib/sms/send-ready'
+import {
+  canEditKorpuszBarcode,
+  isTurinovaBarcode,
+  normalizeQuoteBarcode,
+  shouldClearBarcodeOnUnassign,
+  validateKorpuszBarcode
+} from '@/lib/quotes/quote-barcode'
 import { normalizeScannerBarcode } from '@/lib/scanner/normalize-wedge'
 import { requireWritableTenant } from '@/lib/tenancy/writable-context'
 
@@ -89,7 +96,13 @@ export async function assignQuoteProduction(input: {
   quoteId: string
   productionMachineId: string
   productionDate: string
-  barcode: string
+  /**
+   * Dialógus-ág (nincs DB mező).
+   * turinova: kód az első kiadáskor; korpusz: R-B kötelező.
+   */
+  where: 'turinova' | 'korpusz'
+  /** Korpusz: kötelező. Turinova: opcionális (meglévő kód megmarad). */
+  barcode?: string | null
   /** Dialógus javaslat — elfogadás naplóhoz (opcionális). */
   suggestionSnapshot?: SuggestionSnapshot
 }): Promise<ProductionActionResult> {
@@ -97,8 +110,6 @@ export async function assignQuoteProduction(input: {
   if (!ctx.ok) return { ok: false, message: ctx.message }
 
   const tenantId = ctx.user.tenantId!
-  /** Same HU wedge remap as /scanner lookup (ö→0, ü→-). */
-  const barcode = normalizeScannerBarcode(input.barcode)
   const productionDate = input.productionDate.trim()
   const machineId = input.productionMachineId.trim()
 
@@ -108,16 +119,13 @@ export async function assignQuoteProduction(input: {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(productionDate)) {
     return { ok: false, message: 'Érvénytelen gyártás dátum.' }
   }
-  if (!barcode) {
-    return { ok: false, message: 'A vonalkód kötelező.' }
-  }
-  if (barcode.length > 64) {
-    return { ok: false, message: 'A vonalkód túl hosszú.' }
+  if (input.where !== 'turinova' && input.where !== 'korpusz') {
+    return { ok: false, message: 'Válaszd ki, hol készül a munka.' }
   }
 
   const { data: quote, error: quoteError } = await ctx.supabase
     .from('quotes')
-    .select('id, status, order_number, in_production_at')
+    .select('id, status, order_number, in_production_at, barcode')
     .eq('id', input.quoteId)
     .eq('tenant_id', tenantId)
     .is('deleted_at', null)
@@ -125,6 +133,47 @@ export async function assignQuoteProduction(input: {
 
   if (quoteError || !quote) {
     return { ok: false, message: 'A megrendelés nem található.' }
+  }
+
+  const existingBarcode = normalizeQuoteBarcode(quote.barcode as string | null)
+
+  const { data: planKiadasRows } = await ctx.supabase
+    .from('quote_cutting_plans')
+    .select('kiadas')
+    .eq('tenant_id', tenantId)
+    .eq('quote_id', input.quoteId)
+  const maxKiadas = Math.max(
+    0,
+    ...(planKiadasRows ?? []).map((r) => Number(r.kiadas) || 0)
+  )
+
+  let barcodeToSave: string | null = existingBarcode || null
+
+  if (input.where === 'korpusz') {
+    if (isTurinovaBarcode(existingBarcode)) {
+      return {
+        ok: false,
+        message: 'Turinova vonalkód (R-T) nem cserélhető Korpusz kódra.'
+      }
+    }
+    const scanned = normalizeScannerBarcode(input.barcode ?? '')
+    const validated = validateKorpuszBarcode(scanned)
+    if (!validated.ok) return { ok: false, message: validated.message }
+    if (
+      existingBarcode &&
+      existingBarcode !== validated.barcode &&
+      !canEditKorpuszBarcode(maxKiadas)
+    ) {
+      return {
+        ok: false,
+        message:
+          'A Korpusz vonalkód már nem módosítható — van kiadott szabásterv.'
+      }
+    }
+    barcodeToSave = validated.barcode
+  } else {
+    // Turinova: meglévő kód marad (R-B/R-T); újat itt NEM osztunk.
+    barcodeToSave = existingBarcode || null
   }
 
   if (!quote.order_number) {
@@ -185,7 +234,7 @@ export async function assignQuoteProduction(input: {
     production_machine_id: machine.id,
     production_date: productionDate,
     planned_ready_date: plannedReadyDate,
-    barcode,
+    barcode: barcodeToSave,
     status: 'in_production',
     updated_at: new Date().toISOString()
   }
@@ -268,16 +317,55 @@ export async function clearQuoteProduction(
 
   const tenantId = ctx.user.tenantId!
 
+  const { data: quote, error: quoteErr } = await ctx.supabase
+    .from('quotes')
+    .select('id, barcode, status')
+    .eq('id', quoteId)
+    .eq('tenant_id', tenantId)
+    .eq('status', 'in_production')
+    .is('deleted_at', null)
+    .maybeSingle()
+
+  if (quoteErr) {
+    console.error('clearQuoteProduction load', quoteErr.message)
+    return { ok: false, message: 'Nem sikerült törölni a gyártás hozzárendelést.' }
+  }
+  if (!quote) {
+    return {
+      ok: false,
+      message: 'Csak gyártásban lévő tételről vehető le a gyártás.'
+    }
+  }
+
+  const { data: planKiadasRows } = await ctx.supabase
+    .from('quote_cutting_plans')
+    .select('kiadas')
+    .eq('tenant_id', tenantId)
+    .eq('quote_id', quoteId)
+  const maxKiadas = Math.max(
+    0,
+    ...(planKiadasRows ?? []).map((r) => Number(r.kiadas) || 0)
+  )
+
+  const clearBarcode = shouldClearBarcodeOnUnassign({
+    barcode: quote.barcode as string | null,
+    maxKiadas
+  })
+
+  const patch: Record<string, unknown> = {
+    production_machine_id: null,
+    production_date: null,
+    planned_ready_date: null,
+    status: 'ordered',
+    updated_at: new Date().toISOString()
+  }
+  if (clearBarcode) {
+    patch.barcode = null
+  }
+
   const { data: updated, error } = await ctx.supabase
     .from('quotes')
-    .update({
-      production_machine_id: null,
-      production_date: null,
-      planned_ready_date: null,
-      barcode: null,
-      status: 'ordered',
-      updated_at: new Date().toISOString()
-    })
+    .update(patch)
     .eq('id', quoteId)
     .eq('tenant_id', tenantId)
     .eq('status', 'in_production')

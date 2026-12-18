@@ -1,12 +1,18 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { Suspense } from 'react'
 
 import { SzabasTerkepClient } from '@/components/quotes/szabas-terkep-client'
 import { getSessionUser } from '@/lib/auth/session'
+import { getTenantCompany } from '@/lib/company/queries'
 import {
   listOptiEdgeMaterials,
   listOptiSheetMaterials
 } from '@/lib/opti/queries'
+import { buildMunkalapElzarok } from '@/lib/opti/munkalap-elzarok'
+import { loadPdfLogos } from '@/lib/pdf/load-pdf-logos'
+import { loadQuoteEdgeLinesForMunkalap } from '@/lib/quotes/munkalap-edge-lines'
+import { loadQuoteGepreTorlesPending } from '@/lib/quotes/cutting-plan-queries'
 import { getQuoteForOptiEdit } from '@/lib/quotes/opti-edit'
 import { quoteTabTitle } from '@/lib/seo/tab-titles'
 import { createClient } from '@/lib/supabase/server'
@@ -43,7 +49,7 @@ export default async function SzabasTerkepPage({
   const supabase = await createClient()
   if (!supabase) notFound()
 
-  const [sheetMaterials, edgeMaterials, machineRows, workshop] =
+  const [sheetMaterials, edgeMaterials, machineRows, workshop, company] =
     await Promise.all([
       listOptiSheetMaterials(supabase, user.tenantId),
       listOptiEdgeMaterials(supabase, user.tenantId),
@@ -54,7 +60,8 @@ export default async function SzabasTerkepPage({
         .eq('active', true)
         .is('deleted_at', null)
         .order('name'),
-      getWorkshopSettings(supabase, user.tenantId)
+      getWorkshopSettings(supabase, user.tenantId),
+      getTenantCompany(supabase, user.tenantId).catch(() => null)
     ])
   const workshopCsikok = workshopToCsikok(workshop)
 
@@ -71,6 +78,32 @@ export default async function SzabasTerkepPage({
   })
 
   if (!quote) notFound()
+
+  const { data: prodRow } = await supabase
+    .from('quotes')
+    .select('production_machine_id, production_machines ( id, name )')
+    .eq('id', quote.id)
+    .eq('tenant_id', user.tenantId)
+    .maybeSingle()
+
+  const prodMachine = (() => {
+    const raw = prodRow?.production_machines as
+      | { id: string; name: string }
+      | { id: string; name: string }[]
+      | null
+      | undefined
+    if (!raw) return null
+    return Array.isArray(raw) ? raw[0] ?? null : raw
+  })()
+
+  const [logos, edgeLines, gepreTorlesPending] = await Promise.all([
+    loadPdfLogos(company?.logo_url ?? null),
+    loadQuoteEdgeLinesForMunkalap(supabase, quote.id),
+    loadQuoteGepreTorlesPending(supabase, user.tenantId, quote.id).catch(
+      () => null
+    )
+  ])
+  const elzarok = buildMunkalapElzarok(edgeLines, edgeMaterials)
 
   const machines = (machineRows.data ?? []).map((row) => ({
     id: row.id as string,
@@ -89,16 +122,41 @@ export default async function SzabasTerkepPage({
   }))
 
   return (
-    <SzabasTerkepClient
-      quoteId={quote.id}
-      customerName={quote.customer?.name?.trim() || '—'}
-      projectName={quote.project_name}
-      exitHref={`/ajanlatok/${quote.id}`}
-      panels={quote.panels}
-      sheetMaterials={sheetMaterials}
-      edgeMaterials={edgeMaterials}
-      machines={machines}
-      workshopCsikok={workshopCsikok}
-    />
+    <Suspense fallback={null}>
+      <SzabasTerkepClient
+        quoteId={quote.id}
+        quoteNumber={quote.quote_number}
+        orderNumber={quote.order_number}
+        productionDate={quote.production_date}
+        barcode={quote.barcode}
+        customerName={quote.customer?.name?.trim() || '—'}
+        projectName={quote.project_name}
+        exitHref={`/ajanlatok/${quote.id}`}
+        quoteStatus={quote.status}
+        persistEnabled
+        productionMachineId={
+          (prodRow?.production_machine_id as string | null) ?? null
+        }
+        productionMachineName={prodMachine?.name ?? null}
+        gepreTorlesPending={gepreTorlesPending}
+        panels={quote.panels}
+        sheetMaterials={sheetMaterials}
+        edgeMaterials={edgeMaterials}
+        machines={machines}
+        workshopCsikok={workshopCsikok}
+        companyName={company?.name?.trim() || null}
+        companyLogoDataUrl={
+          logos.tenantCompanyLogoBase64
+            ? `data:image/png;base64,${logos.tenantCompanyLogoBase64}`
+            : null
+        }
+        turinovaLogoDataUrl={
+          logos.turinovaLogoBase64
+            ? `data:image/png;base64,${logos.turinovaLogoBase64}`
+            : null
+        }
+        elzarok={elzarok}
+      />
+    </Suspense>
   )
 }

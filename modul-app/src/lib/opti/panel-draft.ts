@@ -158,6 +158,8 @@ export function parsePanthelyQuantity(raw: string): number | null {
 }
 
 export function createPanelDraft(input: {
+  /** DB quote_panels.id — ha megvan, stabil marad újratöltés után is. */
+  id?: string
   sheetMaterialId: string
   sheetMaterialName: string
   grainMm: number
@@ -207,7 +209,7 @@ export function createPanelDraft(input: {
       ? Math.round(shortRaw)
       : null
   return {
-    id: crypto.randomUUID(),
+    id: input.id?.trim() || crypto.randomUUID(),
     sheetMaterialId: input.sheetMaterialId,
     sheetMaterialName: input.sheetMaterialName,
     grainMm: input.grainMm,

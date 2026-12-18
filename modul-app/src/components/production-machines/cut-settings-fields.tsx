@@ -17,6 +17,10 @@ type CutSettingsFieldsProps = {
   fieldErrors?: Record<string, string>
   showAdvanced: boolean
   onToggleAdvanced: () => void
+  /** Mezőrács — keskeny oszlopban pl. `grid gap-2 sm:grid-cols-2`. */
+  fieldGridClassName?: string
+  /** Ne rajzoljon felső border-t (3 oszlopos dialógus középső panel). */
+  bare?: boolean
 }
 
 function numField(raw: string, fallback: number): number {
@@ -29,19 +33,23 @@ export function CutSettingsFields({
   onChange,
   fieldErrors = {},
   showAdvanced,
-  onToggleAdvanced
+  onToggleAdvanced,
+  fieldGridClassName = 'grid gap-2 sm:grid-cols-2 lg:grid-cols-3',
+  bare = false
 }: CutSettingsFieldsProps) {
   function patch(partial: Partial<CutSettingsEditable>) {
     onChange({ ...value, ...partial })
   }
 
   return (
-    <div className="space-y-2 border-t border-border pt-2">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
-        Vágóprofil (savos)
-      </p>
+    <div
+      className={
+        bare ? 'space-y-2' : 'space-y-2 border-t border-border pt-2'
+      }
+    >
+      <p className="text-label text-ink">Vágóprofil (savos)</p>
 
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={fieldGridClassName}>
         <FormField
           label="Fűrészlap (mm)"
           htmlFor="cut-kerf"
@@ -67,22 +75,6 @@ export function CutSettingsFields({
             value={String(value.trimMm)}
             onChange={(e) =>
               patch({ trimMm: numField(e.target.value, value.trimMm) })
-            }
-          />
-        </FormField>
-        <FormField
-          label="Legtöbb forgatás / tábla"
-          htmlFor="cut-max-forgatas"
-          error={fieldErrors.maxForgatas}
-        >
-          <Input
-            id="cut-max-forgatas"
-            inputMode="numeric"
-            value={String(value.maxForgatas)}
-            onChange={(e) =>
-              patch({
-                maxForgatas: numField(e.target.value, value.maxForgatas)
-              })
             }
           />
         </FormField>

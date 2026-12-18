@@ -13,6 +13,12 @@ const zebrashCoreRoot = path.join(
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Szabásterv mentés (nagy jsonb) — Q-2026-798 ~MB tartomány.
+  experimental: {
+    serverActions: {
+      bodySizeLimit: '4mb'
+    }
+  },
   // ZPL preview — ESM packages; force browser platform (see webpack plugins below)
   transpilePackages: ['@zebrash/browser', '@zebrash/core'],
   images: {
@@ -22,6 +28,17 @@ const nextConfig: NextConfig = {
     unoptimized: process.env.NODE_ENV === 'development'
   },
   webpack: (config, { isServer, webpack }) => {
+    // T7/exFAT: macOS `._*` AppleDouble — Watchpack ESTALE (-70) nélkül.
+    config.watchOptions = {
+      ...config.watchOptions,
+      ignored: [
+        '**/node_modules/**',
+        '**/.git/**',
+        '**/._*',
+        '**/.**/._*'
+      ]
+    }
+
     config.resolve.fallback = {
       ...config.resolve.fallback,
       puppeteer: false,

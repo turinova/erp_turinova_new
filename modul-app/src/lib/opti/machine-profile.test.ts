@@ -25,8 +25,9 @@ describe('cut machine profile', () => {
     })
     expect(g?.kerfMm).toBe(5)
     expect(s?.kerfMm).toBe(4.4)
-    expect(g?.maxForgatas).toBe(3)
-    expect(g?.maxForgatasTablaert).toBe(3)
+    expect(g?.maxForgatas).toBe(99)
+    expect(g?.maxForgatasTablaert).toBe(99)
+    expect(g?.alloMm).toBe(2000)
     expect(g?.csikok).toEqual({ minElzart: 130, minNyers: 60, hasitas: 10 })
   })
 
@@ -49,22 +50,22 @@ describe('cut machine profile', () => {
     ).toBe(true)
   })
 
-  it('migrateCutMachineProfile: régi 6 → 3, fix mezők', () => {
+  it('migrateCutMachineProfile: régi 3/6 → 99, alloMm 2000', () => {
     const old = {
       ...CUT_MACHINE_PROFILES.gabbiani,
       maxForgatas: 6,
-      maxForgatasTablaert: 6,
-      alloMm: 300,
+      maxForgatasTablaert: 3,
+      alloMm: 40,
       maxProgramSor: undefined as unknown as number
     }
     const m = migrateCutMachineProfile(old)
-    expect(m.maxForgatas).toBe(3)
-    expect(m.maxForgatasTablaert).toBe(3)
+    expect(m.maxForgatas).toBe(99)
+    expect(m.maxForgatasTablaert).toBe(99)
     expect(m.forgatasMm).toBe(40)
-    expect(m.alloMm).toBe(40)
+    expect(m.alloMm).toBe(2000)
   })
 
-  it('cut_settings json felülírja az alapot; minElzart gépből nem', () => {
+  it('cut_settings json felülírja az alapot; maxForgatas ignorálva; minElzart gépből nem', () => {
     const p = resolveCutMachineProfile(
       { id: 'x', name: 'S', cut_controller: 'sigma' },
       {
@@ -78,7 +79,8 @@ describe('cut machine profile', () => {
       }
     )
     expect(p?.kerfMm).toBe(4.5)
-    expect(p?.maxForgatasTablaert).toBe(2)
+    expect(p?.maxForgatas).toBe(99)
+    expect(p?.maxForgatasTablaert).toBe(99)
     expect(p?.csikok.minElzart).toBe(130)
     expect(p?.csikok.hasitas).toBe(10)
     expect(p?.eltehetoRovidMm).toBe(200)
@@ -112,7 +114,6 @@ describe('cut machine profile', () => {
     const bad = validateCutSettingsEditable({
       kerfMm: 1,
       trimMm: 0,
-      maxForgatas: 11,
       allas: 'vegyes',
       maxUjraVagas: 100,
       maxSavMag: 100,
@@ -124,11 +125,10 @@ describe('cut machine profile', () => {
     expect(bad.eltehetoRovidMm).toBeTruthy()
   })
 
-  it('profileFromEditable: egy forgatás → mindkét kulcs', () => {
+  it('profileFromEditable: forgatás mindig a gép alap (99)', () => {
     const p = profileFromEditable('sigma', {
       kerfMm: 4.4,
       trimMm: 20,
-      maxForgatas: 4,
       allas: 'vegyes',
       maxUjraVagas: 1500,
       maxSavMag: 2070,
@@ -136,8 +136,9 @@ describe('cut machine profile', () => {
       eltehetoRovidMm: 250,
       eltehetoHosszuMm: 600
     })
-    expect(p.maxForgatas).toBe(4)
-    expect(p.maxForgatasTablaert).toBe(4)
+    expect(p.maxForgatas).toBe(99)
+    expect(p.maxForgatasTablaert).toBe(99)
+    expect(p.alloMm).toBe(2000)
     expect(p.eltehetoRovidMm).toBe(250)
   })
 

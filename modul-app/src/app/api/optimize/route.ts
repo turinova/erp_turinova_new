@@ -11,6 +11,7 @@ import { guillotineCuttingWithLookAhead } from '@/lib/opti/engine/lookahead'
 import { guillotineCuttingWithMultiPanelLookAhead } from '@/lib/opti/engine/multiPanelLookAhead'
 import { guillotineCuttingEnhanced } from '@/lib/opti/engine/enhancedAlgorithms'
 import { guillotineCuttingWithEnsemble } from '@/lib/opti/engine/ensemble'
+import { savosEredmeny } from '@/lib/opti/engine/savos-adapter'
 import type { SortStrategy } from '@/lib/opti/engine/sorting'
 import type {
   OptimizationResult,
@@ -19,11 +20,18 @@ import type {
 } from '@/lib/opti/optimization-types'
 
 type OptimizationAlgorithm =
+  | 'savos'
   | 'original'
   | 'lookahead'
   | 'multipanel'
   | 'enhanced'
   | 'ensemble'
+
+/** Üres vagy hibás beállításnál az alapérték él. A null nem 0: különben egy üres mező minden forgatást letiltana. */
+const szam = (v: unknown) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v))
+
+/** Egy anyag legfeljebb kb. 5 másodperc. */
+export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
   try {
@@ -42,6 +50,42 @@ export async function POST(request: NextRequest) {
     const results: OptimizationResult[] = []
 
     for (const materialData of input.materials) {
+      // Sávos motor: levágható terv az automata táblafelosztónak.
+      if (algorithm === 'savos') {
+        // Ami a szabásterven az anyagnál át van állítva, felülírja a gépprofilt. Amit nem állítottak át, azt ne küldd.
+        const sajat = materialData.savos ?? {}
+        const szelezes = szam(sajat.szelezes) ?? szam(input.szelezes)
+        const anyag =
+          szelezes === undefined
+            ? materialData
+            : {
+                ...materialData,
+                board: { ...materialData.board, trim_bottom_mm: szelezes, trim_left_mm: szelezes, trim_top_mm: 0, trim_right_mm: 0 },
+                params: { ...materialData.params, szelezes_nelkul: szelezes === 0 }
+              }
+        const allas = sajat.allas ?? input.allas
+        results.push(
+          savosEredmeny(anyag, {
+            // Sok anyagnál rövidebb idő jut egyre, hogy a kérés ne fusson ki az időből.
+            idoMs: Math.min(Number(input.idoMs) || 1000, 5000, 20000 / Math.max(1, input.materials.length)),
+            vVagas: input.vVagas !== false,
+            forgatasMm: szam(input.forgatasMm),
+            maxForgatas: szam(input.maxForgatas),
+            maxForgatasTablaert: szam(input.maxForgatasTablaert),
+            szelezesTablaert:
+              typeof sajat.szelezesTablaert === 'boolean'
+                ? sajat.szelezesTablaert
+                : input.szelezesTablaert !== false,
+            maxUjraVagas: szam(input.maxUjraVagas),
+            maxSavMag: szam(input.maxSavMag),
+            maxProgramSor: szam(input.maxProgramSor),
+            allas: ['fekvo', 'allo', 'vegyes'].includes(allas) ? allas : undefined,
+            alloMm: szam(input.alloMm)
+          })
+        )
+        continue
+      }
+
       const materialId = materialData.id as string
       const materialName = materialData.name as string
       const parts = materialData.parts as Array<{

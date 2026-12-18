@@ -11,11 +11,23 @@ import {
 import type { CutMachineProfile } from '@/lib/opti/machine-profile'
 import type { OptiPanelDraft } from '@/lib/opti/panel-draft'
 import type { OptiEdgeMaterialOption } from '@/lib/opti/queries'
-import { CimkeEdgeError, panelEdgeCimke } from '@/lib/opti/szabas-cimke'
+import {
+  CimkeEdgeError,
+  panelEdgeCimke
+} from '@/lib/opti/szabas-cimke'
 
 export type GyartasiSor = CsikSor & {
   /** Eredeti rendeléssor id (a ~ előtti rész). */
   forrasPanelId: string
+}
+
+/** Darabonkénti címke-élhiba (render / export tiltás). */
+export type CimkePanelError = {
+  panelId: string
+  sheetMaterialId: string
+  grainMm: number
+  crossMm: number
+  message: string
 }
 
 /** Gyártási id → rendelés panel id (`uuid~2` → `uuid`). */
@@ -63,22 +75,69 @@ export function resolvePanelFromGyartasi(
   )
 }
 
+/**
+ * Élanyag-címke hibák darabonként — nem dob, render-biztos.
+ */
+export function listCimkeEdgeErrors(
+  panels: OptiPanelDraft[],
+  edgeMaterials: OptiEdgeMaterialOption[] | undefined
+): CimkePanelError[] {
+  const edgesById = new Map(
+    (edgeMaterials ?? []).map((e) => [e.id, e] as const)
+  )
+  const out: CimkePanelError[] = []
+  for (const panel of panels) {
+    try {
+      panelEdgeCimke(panel, edgesById)
+    } catch (e) {
+      out.push({
+        panelId: panel.id,
+        sheetMaterialId: panel.sheetMaterialId,
+        grainMm: panel.grainMm,
+        crossMm: panel.crossMm,
+        message:
+          e instanceof Error
+            ? e.message
+            : 'Élanyag-címke hiba — gépfájl nem készíthető.'
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * Rendeléssor → csík-sor. CimkeEdgeError esetén 0-0 él + megjegyzés nélkül,
+ * hogy a szabástérkép render ne omoljon össze.
+ */
 export function panelsToCsikSorok(
   panels: OptiPanelDraft[],
   edgesById: Map<string, OptiEdgeMaterialOption>
 ): GyartasiSor[] {
   return panels.map((panel) => {
-    const edges = panelEdgeCimke(panel, edgesById)
-    return {
-      id: panel.id,
-      forrasPanelId: panel.id,
-      hossz: panel.grainMm,
-      szel: panel.crossMm,
-      db: panel.quantity,
-      el1: edges.el1,
-      el2: edges.el2,
-      // panelEdgeCimke már packing + duplung + falc
-      megjegyzes: edges.megjegyzes
+    try {
+      const edges = panelEdgeCimke(panel, edgesById)
+      return {
+        id: panel.id,
+        forrasPanelId: panel.id,
+        hossz: panel.grainMm,
+        szel: panel.crossMm,
+        db: panel.quantity,
+        el1: edges.el1,
+        el2: edges.el2,
+        // panelEdgeCimke már packing + duplung + falc
+        megjegyzes: edges.megjegyzes
+      }
+    } catch {
+      return {
+        id: panel.id,
+        forrasPanelId: panel.id,
+        hossz: panel.grainMm,
+        szel: panel.crossMm,
+        db: panel.quantity,
+        el1: '0-0',
+        el2: '0-0',
+        megjegyzes: panel.marking?.trim() || undefined
+      }
     }
   })
 }
@@ -88,14 +147,28 @@ export function buildGyartasiSorok(
   edgeMaterials: OptiEdgeMaterialOption[] | undefined,
   csikok: CsikBeallitas
 ): GyartasiSor[] {
-  const edgesById = new Map(
-    (edgeMaterials ?? []).map((e) => [e.id, e] as const)
-  )
-  const base = panelsToCsikSorok(panels, edgesById)
-  return keskenyekElokeszitese(base, csikok).map((s) => ({
-    ...s,
-    forrasPanelId: stripGyartasiId(s.id)
-  }))
+  try {
+    const edgesById = new Map(
+      (edgeMaterials ?? []).map((e) => [e.id, e] as const)
+    )
+    const base = panelsToCsikSorok(panels, edgesById)
+    return keskenyekElokeszitese(base, csikok).map((s) => ({
+      ...s,
+      forrasPanelId: stripGyartasiId(s.id)
+    }))
+  } catch {
+    // Végső biztonsági háló — üres lista helyett nyers méretek, él nélkül
+    return panels.map((panel) => ({
+      id: panel.id,
+      forrasPanelId: panel.id,
+      hossz: panel.grainMm,
+      szel: panel.crossMm,
+      db: panel.quantity,
+      el1: '0-0',
+      el2: '0-0',
+      megjegyzes: panel.marking?.trim() || undefined
+    }))
+  }
 }
 
 export function gyartasiSorokForProfile(

@@ -24,6 +24,7 @@ function jobHint(j: GyartasJob) {
     `${meters(j.cutM)} m`,
     j.edgeM > 0 ? `él ${meters(j.edgeM)} m` : null,
     j.overdue ? 'késik' : null,
+    j.missingIssue ? 'nincs kiadva' : null,
     isJobDone(j.status)
       ? j.status === 'ready'
         ? 'kész'
