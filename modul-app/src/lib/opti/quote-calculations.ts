@@ -487,6 +487,19 @@ export function calculateAdditionalServices(
   return lines
 }
 
+/**
+ * Élanyag-igény méterben, ráhagyással.
+ * `oldalDb`: élzárolt oldalak száma (darabonként egy oldal = egy ráhagyás).
+ * Ugyanez a képlet adja az ajánlat `length_with_overhang_m` értékét.
+ */
+export function elIgenyM(
+  hosszMm: number,
+  oldalDb: number,
+  rahagyasMm: number
+): number {
+  return (hosszMm + oldalDb * rahagyasMm) / 1000
+}
+
 export function calculateEdgeMaterialPricing(
   panelEdges: PanelEdge[],
   edgeMaterials: Map<string, EdgeMaterialInfo>
@@ -512,8 +525,11 @@ export function calculateEdgeMaterialPricing(
     const totalQuantity = panelEdges
       .filter((e) => e.edge_material_id === edgeId)
       .reduce((sum, e) => sum + e.quantity, 0)
-    const overhangLengthMm = totalQuantity * edgeInfo.overhang_mm
-    const lengthWithOverhangM = (totalLengthMm + overhangLengthMm) / 1000
+    const lengthWithOverhangM = elIgenyM(
+      totalLengthMm,
+      totalQuantity,
+      edgeInfo.overhang_mm
+    )
 
     const money = moneyFromNet(
       lengthWithOverhangM * edgeInfo.price_per_m,

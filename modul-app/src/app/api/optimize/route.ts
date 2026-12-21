@@ -18,7 +18,6 @@ import type {
   Placement,
   UnplacedPart
 } from '@/lib/opti/optimization-types'
-
 type OptimizationAlgorithm =
   | 'savos'
   | 'original'

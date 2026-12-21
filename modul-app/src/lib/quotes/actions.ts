@@ -69,7 +69,7 @@ export type SaveOptiQuoteInput = {
 }
 
 export type SaveOptiQuoteResult =
-  | { ok: true; id: string; quoteNumber: string }
+  | { ok: true; id: string; quoteNumber: string; panelIds: string[] }
   | {
       ok: false
       message: string
@@ -285,19 +285,6 @@ export async function saveOptiQuote(
       }
     }
 
-    const { error: delPanels } = await ctx.supabase
-      .from('quote_panels')
-      .delete()
-      .eq('quote_id', quoteId)
-    const { error: delLines } = await ctx.supabase
-      .from('quote_material_lines')
-      .delete()
-      .eq('quote_id', quoteId)
-
-    if (delPanels || delLines) {
-      return { ok: false, message: 'Nem sikerült frissíteni a tételeket.' }
-    }
-
     const { error: updateError } = await ctx.supabase
       .from('quotes')
       .update({
@@ -404,7 +391,7 @@ export async function saveOptiQuote(
     await markOnboardingFlag(ctx.user.tenantId, { has_quote: true })
   }
 
-  return { ok: true, id: quoteId, quoteNumber }
+  return { ok: true, id: quoteId, quoteNumber, panelIds: persisted.panelIds }
 }
 
 export type SoftDeleteQuoteResult =

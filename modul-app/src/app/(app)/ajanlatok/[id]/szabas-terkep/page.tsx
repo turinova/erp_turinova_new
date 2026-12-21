@@ -4,7 +4,8 @@ import { Suspense } from 'react'
 
 import { SzabasTerkepClient } from '@/components/quotes/szabas-terkep-client'
 import { getSessionUser } from '@/lib/auth/session'
-import { getTenantCompany } from '@/lib/company/queries'
+import { getTenantCompany, getTenantOpeningHours } from '@/lib/company/queries'
+import { munkalapAtvetelFromCompany } from '@/lib/opti/munkalap-atvetel'
 import {
   listOptiEdgeMaterials,
   listOptiSheetMaterials
@@ -12,8 +13,17 @@ import {
 import { buildMunkalapElzarok } from '@/lib/opti/munkalap-elzarok'
 import { loadPdfLogos } from '@/lib/pdf/load-pdf-logos'
 import { loadQuoteEdgeLinesForMunkalap } from '@/lib/quotes/munkalap-edge-lines'
+import {
+  loadQuoteBruttoOsszesen,
+  loadQuoteMaterialQtyForMunkalap,
+  loadQuoteSzolgaltatasokForMunkalap
+} from '@/lib/quotes/munkalap-mennyiseg'
 import { loadQuoteGepreTorlesPending } from '@/lib/quotes/cutting-plan-queries'
 import { getQuoteForOptiEdit } from '@/lib/quotes/opti-edit'
+import {
+  listSzabasCutMachineIds,
+  pickSzabasDefaultMachineId
+} from '@/lib/quotes/szabas-default-machine'
 import { quoteTabTitle } from '@/lib/seo/tab-titles'
 import { createClient } from '@/lib/supabase/server'
 import { getWorkshopSettings } from '@/lib/workshop-settings/queries'
@@ -49,7 +59,7 @@ export default async function SzabasTerkepPage({
   const supabase = await createClient()
   if (!supabase) notFound()
 
-  const [sheetMaterials, edgeMaterials, machineRows, workshop, company] =
+  const [sheetMaterials, edgeMaterials, machineRows, workshop, company, openingHours] =
     await Promise.all([
       listOptiSheetMaterials(supabase, user.tenantId),
       listOptiEdgeMaterials(supabase, user.tenantId),
@@ -61,7 +71,8 @@ export default async function SzabasTerkepPage({
         .is('deleted_at', null)
         .order('name'),
       getWorkshopSettings(supabase, user.tenantId),
-      getTenantCompany(supabase, user.tenantId).catch(() => null)
+      getTenantCompany(supabase, user.tenantId).catch(() => null),
+      getTenantOpeningHours(supabase, user.tenantId).catch(() => null)
     ])
   const workshopCsikok = workshopToCsikok(workshop)
 
@@ -96,15 +107,6 @@ export default async function SzabasTerkepPage({
     return Array.isArray(raw) ? raw[0] ?? null : raw
   })()
 
-  const [logos, edgeLines, gepreTorlesPending] = await Promise.all([
-    loadPdfLogos(company?.logo_url ?? null),
-    loadQuoteEdgeLinesForMunkalap(supabase, quote.id),
-    loadQuoteGepreTorlesPending(supabase, user.tenantId, quote.id).catch(
-      () => null
-    )
-  ])
-  const elzarok = buildMunkalapElzarok(edgeLines, edgeMaterials)
-
   const machines = (machineRows.data ?? []).map((row) => ({
     id: row.id as string,
     name: String(row.name),
@@ -121,6 +123,32 @@ export default async function SzabasTerkepPage({
         : null
   }))
 
+  const [logos, edgeLines, anyagMennyiseg, bruttoOsszesen, szolgaltatasok, gepreTorlesPending, planRows] = await Promise.all([
+    loadPdfLogos(company?.logo_url ?? null),
+    loadQuoteEdgeLinesForMunkalap(supabase, quote.id),
+    loadQuoteMaterialQtyForMunkalap(supabase, quote.id),
+    loadQuoteBruttoOsszesen(supabase, quote.id),
+    loadQuoteSzolgaltatasokForMunkalap(supabase, quote.id),
+    loadQuoteGepreTorlesPending(supabase, user.tenantId, quote.id).catch(
+      () => null
+    ),
+    supabase
+      .from('quote_cutting_plans')
+      .select('machine_id, kiadas')
+      .eq('tenant_id', user.tenantId)
+      .eq('quote_id', quote.id)
+  ])
+  const elzarok = buildMunkalapElzarok(edgeLines, edgeMaterials)
+  const initialMachineId = pickSzabasDefaultMachineId({
+    productionMachineId:
+      (prodRow?.production_machine_id as string | null) ?? null,
+    cutMachineIds: listSzabasCutMachineIds(machines),
+    plans: (planRows.data ?? []).map((r) => ({
+      machine_id: String(r.machine_id),
+      kiadas: Number(r.kiadas) || 0
+    }))
+  })
+
   return (
     <Suspense fallback={null}>
       <SzabasTerkepClient
@@ -130,10 +158,13 @@ export default async function SzabasTerkepPage({
         productionDate={quote.production_date}
         barcode={quote.barcode}
         customerName={quote.customer?.name?.trim() || '—'}
+        customerMobile={quote.customer?.mobile ?? null}
+        customerEmail={quote.customer?.email ?? null}
         projectName={quote.project_name}
         exitHref={`/ajanlatok/${quote.id}`}
         quoteStatus={quote.status}
         persistEnabled
+        initialMachineId={initialMachineId}
         productionMachineId={
           (prodRow?.production_machine_id as string | null) ?? null
         }
@@ -145,6 +176,7 @@ export default async function SzabasTerkepPage({
         machines={machines}
         workshopCsikok={workshopCsikok}
         companyName={company?.name?.trim() || null}
+        companyAtvetel={munkalapAtvetelFromCompany(company, openingHours) ?? null}
         companyLogoDataUrl={
           logos.tenantCompanyLogoBase64
             ? `data:image/png;base64,${logos.tenantCompanyLogoBase64}`
@@ -156,6 +188,9 @@ export default async function SzabasTerkepPage({
             : null
         }
         elzarok={elzarok}
+        anyagMennyiseg={anyagMennyiseg}
+        bruttoOsszesen={bruttoOsszesen}
+        szolgaltatasok={szolgaltatasok}
       />
     </Suspense>
   )

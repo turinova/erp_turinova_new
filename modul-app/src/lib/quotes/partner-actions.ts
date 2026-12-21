@@ -55,7 +55,7 @@ export type SavePartnerOptiQuoteInput = {
 }
 
 export type SavePartnerOptiQuoteResult =
-  | { ok: true; id: string; quoteNumber: string }
+  | { ok: true; id: string; quoteNumber: string; panelIds: string[] }
   | { ok: false; message: string }
 
 export async function savePartnerOptiQuote(
@@ -146,19 +146,6 @@ export async function savePartnerOptiQuote(
       }
     }
     quoteNumber = existing.quote_number
-
-    const { error: delPanels } = await supabase
-      .from('quote_panels')
-      .delete()
-      .eq('quote_id', quoteId)
-    const { error: delLines } = await supabase
-      .from('quote_material_lines')
-      .delete()
-      .eq('quote_id', quoteId)
-
-    if (delPanels || delLines) {
-      return { ok: false, message: 'Nem sikerült frissíteni a tételeket.' }
-    }
 
     const { error: updateError } = await supabase
       .from('quotes')
@@ -266,7 +253,7 @@ export async function savePartnerOptiQuote(
     PARTNER_ORDERS_PATH
   )
 
-  return { ok: true, id: quoteId, quoteNumber }
+  return { ok: true, id: quoteId, quoteNumber, panelIds: persisted.panelIds }
 }
 
 export type PartnerSubmitPaymentMethod = {

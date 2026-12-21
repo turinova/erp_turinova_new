@@ -10,6 +10,7 @@ import {
   resolveGepfajlNevForKiadas,
   type GepfajlMeta
 } from '@/lib/opti/gepfajl-nev'
+import type { MunkalapAtvetel } from '@/lib/opti/munkalap-atvetel'
 import type { OptiSheetMaterialOption } from '@/lib/opti/queries'
 import {
   classifyExportPath,
@@ -36,6 +37,8 @@ export type CuttingPlanKiadasRow = {
   kiadta: string | null
   kiadta_name?: string | null
   kiadva: string
+  /** false = lista lean sor, print/send előtt snapshot kell. */
+  snapshotLoaded?: boolean
 }
 
 export function assertPlanReadyForKiadas(plan: SzabasSavedPlan): string | null {
@@ -54,6 +57,12 @@ export function munkalapFromKiadasSnapshot(
     nyomtatva?: string
     /** Élő rendelési vonalkód — ha a snapshot üres, ebből. */
     vonalkodFallback?: string | null
+    /** Élő ügyfél telefon — ha a snapshot fejlécéből hiányzik. */
+    vevoTelefonFallback?: string | null
+    /** Élő ügyfél e-mail — ha a snapshot fejlécéből hiányzik. */
+    vevoEmailFallback?: string | null
+    /** Élő cégadat a vevői példány átvételi blokkjához. */
+    atvetel?: MunkalapAtvetel | null
   }
 ): Munkalap {
   const p = row.plan
@@ -63,13 +72,17 @@ export function munkalapFromKiadasSnapshot(
     .filter((m) => m.terv.length && m.adat)
     .map((m) => ({
       nev: m.material_name,
+      anyagId: m.material_id,
       vastagsag: m.vastagsagMm ?? 18,
       terv: m.terv,
       beallitas: m.beallitas,
       adat: m.adat!,
       ...(m.szelezesselSporolt
         ? { szelezesselSporolt: m.szelezesselSporolt }
-        : {})
+        : {}),
+      ...(m.boardsCharged != null ? { boardsCharged: m.boardsCharged } : {}),
+      ...(m.chargedSqm != null ? { chargedSqm: m.chargedSqm } : {}),
+      ...(m.wasteMulti != null ? { wasteMulti: m.wasteMulti } : {})
     }))
   if (!anyagok.length) throw new Error('Üres kiadott terv — nincs mit nyomtatni.')
   const vonalkod =
@@ -77,9 +90,19 @@ export function munkalapFromKiadasSnapshot(
   if (!vonalkod) {
     throw new Error('Nincs rendelési vonalkód — munkalap nem nyomtatható.')
   }
+  const vevoTelefon =
+    (fej.vevoTelefon || '').trim() ||
+    (opts?.vevoTelefonFallback || '').trim() ||
+    undefined
+  const vevoEmail =
+    (fej.vevoEmail || '').trim() ||
+    (opts?.vevoEmailFallback || '').trim() ||
+    undefined
   return {
     vevo: fej.vevo,
     munka: fej.munka,
+    vevoTelefon,
+    vevoEmail,
     rendeles: fej.rendeles,
     vonalkod,
     gep: fej.gep,
@@ -92,6 +115,9 @@ export function munkalapFromKiadasSnapshot(
     turinovaLogo: opts?.turinovaLogo || undefined,
     fajlnev: opts?.fajlnev,
     elzarok: fej.elzarok,
+    atvetel: opts?.atvetel || undefined,
+    ...(fej.bruttoOsszesen != null ? { bruttoOsszesen: fej.bruttoOsszesen } : {}),
+    ...(fej.szolgaltatasok != null ? { szolgaltatasok: fej.szolgaltatasok } : {}),
     anyagok
   }
 }

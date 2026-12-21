@@ -80,7 +80,8 @@ export function OptiCustomerStrip({
   initialDraft,
   initialSessionProjectName,
   onSessionCustomerChange,
-  onSaveSuccess
+  onSaveSuccess,
+  onPanelsPersisted
 }: {
   customers: OptiCustomerOption[]
   panels: OptiPanelDraft[]
@@ -97,6 +98,7 @@ export function OptiCustomerStrip({
     projectName: string
   ) => void
   onSaveSuccess?: () => void
+  onPanelsPersisted?: (panelIds: string[]) => void
 }) {
   const router = useRouter()
   const isEdit = Boolean(quoteId)
@@ -190,6 +192,7 @@ export function OptiCustomerStrip({
           ? `Árajánlat frissítve: ${result.quoteNumber}`
           : `Árajánlat mentve: ${result.quoteNumber}`
       )
+      onPanelsPersisted?.(result.panelIds)
       onSaveSuccess?.()
       router.push(`/ajanlatok/${result.id}`)
     })

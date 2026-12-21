@@ -19,11 +19,18 @@ import {
 } from '@/lib/quotes/cutting-plan-embed'
 import { getQuoteForOptiEdit } from '@/lib/quotes/opti-edit'
 import {
+  loadQuoteBruttoOsszesen,
+  loadQuoteMaterialQtyForMunkalap,
+  loadQuoteSzolgaltatasokForMunkalap
+} from '@/lib/quotes/munkalap-mennyiseg'
+import {
   listSentExportEntriesFromKiadas,
   type CuttingPlanKiadasRow
 } from '@/lib/quotes/cutting-plan-kiadas'
 import {
-  loadCuttingPlanKiadasok,
+  loadCuttingPlanKiadasByNumber,
+  loadCuttingPlanKiadasokLean,
+  loadCuttingPlanMeta,
   loadCuttingPlanRow
 } from '@/lib/quotes/cutting-plan-queries'
 import {
@@ -62,7 +69,9 @@ export async function saveCuttingPlanAction(
 ): Promise<SaveCuttingPlanResult> {
   const user = await getSessionUser()
   const denied = assertStaffCuttingPlanWriter(user)
-  if (denied || !user?.tenantId) return denied ?? { ok: false, code: 'auth', message: 'Nincs bejelentkezve.' }
+  if (denied || !user?.tenantId) {
+    return denied ?? { ok: false, code: 'auth', message: 'Nincs bejelentkezve.' }
+  }
   if (!input.munkalap?.vevo) {
     return {
       ok: false,
@@ -76,43 +85,60 @@ export async function saveCuttingPlanAction(
     return { ok: false, code: 'db', message: 'Adatbázis nem elérhető.' }
   }
 
-  const { data: quote, error: quoteErr } = await supabase
-    .from('quotes')
-    .select('id, status, tenant_id')
-    .eq('id', input.quoteId)
-    .eq('tenant_id', tenantId)
-    .is('deleted_at', null)
-    .maybeSingle()
+  const [quoteRes, machineRes, sheetMaterials, edgeMaterials, workshop, existing, anyagMennyiseg, bruttoOsszesen, szolgaltatasok] =
+    await Promise.all([
+      supabase
+        .from('quotes')
+        .select('id, status, tenant_id')
+        .eq('id', input.quoteId)
+        .eq('tenant_id', tenantId)
+        .is('deleted_at', null)
+        .maybeSingle(),
+      supabase
+        .from('production_machines')
+        .select('id, name, cut_controller, cut_settings, tenant_id')
+        .eq('id', input.machineId)
+        .eq('tenant_id', tenantId)
+        .is('deleted_at', null)
+        .maybeSingle(),
+      listOptiSheetMaterials(supabase, tenantId),
+      listOptiEdgeMaterials(supabase, tenantId),
+      getWorkshopSettings(supabase, tenantId),
+      loadCuttingPlanRow(supabase, tenantId, input.quoteId, input.machineId),
+      loadQuoteMaterialQtyForMunkalap(supabase, input.quoteId),
+      loadQuoteBruttoOsszesen(supabase, input.quoteId),
+      loadQuoteSzolgaltatasokForMunkalap(supabase, input.quoteId)
+    ])
 
-  if (quoteErr) {
-    console.error('saveCuttingPlan quote', quoteErr.message)
-    return { ok: false, code: 'db', message: quoteErr.message }
+  if (quoteRes.error) {
+    console.error('saveCuttingPlan quote', quoteRes.error.message)
+    return { ok: false, code: 'db', message: quoteRes.error.message }
   }
+  const quote = quoteRes.data
   if (!quote) {
     return { ok: false, code: 'validation', message: 'Nincs ilyen rendelés.' }
   }
 
-  const { data: machine, error: machErr } = await supabase
-    .from('production_machines')
-    .select('id, name, cut_controller, cut_settings, tenant_id')
-    .eq('id', input.machineId)
-    .eq('tenant_id', tenantId)
-    .is('deleted_at', null)
-    .maybeSingle()
-
-  if (machErr) {
-    console.error('saveCuttingPlan machine', machErr.message)
-    return { ok: false, code: 'db', message: machErr.message }
+  if (machineRes.error) {
+    console.error('saveCuttingPlan machine', machineRes.error.message)
+    return { ok: false, code: 'db', message: machineRes.error.message }
   }
+  const machine = machineRes.data
   if (!machine) {
     return { ok: false, code: 'validation', message: 'Nincs ilyen gép.' }
   }
 
-  const [sheetMaterials, edgeMaterials, workshop] = await Promise.all([
-    listOptiSheetMaterials(supabase, tenantId),
-    listOptiEdgeMaterials(supabase, tenantId),
-    getWorkshopSettings(supabase, tenantId)
-  ])
+  if (existing.ok === false && existing.code === 'db') {
+    return { ok: false, code: 'db', message: existing.message }
+  }
+
+  if (bruttoOsszesen == null) {
+    return {
+      ok: false,
+      code: 'validation',
+      message: 'Hiányzik az ajánlat bruttó végösszege.'
+    }
+  }
 
   const quoteEdit = await getQuoteForOptiEdit(
     supabase,
@@ -122,16 +148,6 @@ export async function saveCuttingPlanAction(
     edgeMaterials,
     { loadPanelsWhenLocked: true }
   )
-
-  const existing = await loadCuttingPlanRow(
-    supabase,
-    tenantId,
-    input.quoteId,
-    input.machineId
-  )
-  if (existing.ok === false && existing.code === 'db') {
-    return { ok: false, code: 'db', message: existing.message }
-  }
 
   return saveCuttingPlanCore(
     {
@@ -151,6 +167,7 @@ export async function saveCuttingPlanAction(
       edgeMaterials,
       workshop,
       panels: quoteEdit?.panels ?? [],
+      anyagMennyiseg,
       existing: existing.ok ? existing.row : null,
       insert: async (row) => {
         const { data, error } = await supabase
@@ -198,7 +215,14 @@ export async function saveCuttingPlanAction(
         }
       }
     },
-    input
+    {
+      ...input,
+      munkalap: {
+        ...input.munkalap,
+        bruttoOsszesen,
+        ...(szolgaltatasok != null ? { szolgaltatasok } : {})
+      }
+    }
   )
 }
 
@@ -268,24 +292,56 @@ export async function listCuttingPlanKiadasokAction(
   if (!supabase) {
     return { ok: false, code: 'db', message: 'Adatbázis nem elérhető.' }
   }
-  const plan = await loadCuttingPlanRow(
+  const meta = await loadCuttingPlanMeta(
     supabase,
     user.tenantId,
     quoteId,
     machineId
   )
-  if (!plan.ok) return plan
-  const hist = await loadCuttingPlanKiadasok(
+  if (!meta.ok) return meta
+  const hist = await loadCuttingPlanKiadasokLean(
     supabase,
     user.tenantId,
-    plan.row.id
+    meta.id
   )
   if (!hist.ok) return hist
   return {
     ok: true,
-    latestKiadas: plan.row.kiadas,
+    latestKiadas: meta.kiadas,
     rows: hist.rows
   }
+}
+
+/** Egy kiadás teljes snapshotja (nyomtatás / küldés). */
+export async function loadCuttingPlanKiadasSnapshotAction(
+  quoteId: string,
+  machineId: string,
+  kiadas: number
+): Promise<
+  | { ok: true; row: CuttingPlanKiadasRow }
+  | { ok: false; code: 'auth' | 'db' | 'not_found'; message: string }
+> {
+  const user = await getSessionUser()
+  if (!user?.tenantId || user.isDevSession) {
+    return { ok: false, code: 'auth', message: 'Nincs bejelentkezve.' }
+  }
+  const supabase = await createClient()
+  if (!supabase) {
+    return { ok: false, code: 'db', message: 'Adatbázis nem elérhető.' }
+  }
+  const meta = await loadCuttingPlanMeta(
+    supabase,
+    user.tenantId,
+    quoteId,
+    machineId
+  )
+  if (!meta.ok) return meta
+  return loadCuttingPlanKiadasByNumber(
+    supabase,
+    user.tenantId,
+    meta.id,
+    kiadas
+  )
 }
 
 export type KiadSzabastervResult =
@@ -350,11 +406,21 @@ async function writeBarcodeIntoPlanForKiadas(
     return { ok: true, plan: planRow.plan, verzio: planRow.verzio }
   }
 
-  const [sheetMaterials, edgeMaterials, company] = await Promise.all([
+  const [sheetMaterials, edgeMaterials, company, anyagMennyiseg, bruttoOsszesen, szolgaltatasok] = await Promise.all([
     listOptiSheetMaterials(supabase, tenantId),
     listOptiEdgeMaterials(supabase, tenantId),
-    getTenantCompany(supabase, tenantId).catch(() => null)
+    getTenantCompany(supabase, tenantId).catch(() => null),
+    loadQuoteMaterialQtyForMunkalap(supabase, planRow.quote_id),
+    loadQuoteBruttoOsszesen(supabase, planRow.quote_id),
+    loadQuoteSzolgaltatasokForMunkalap(supabase, planRow.quote_id)
   ])
+  if (bruttoOsszesen == null) {
+    return {
+      ok: false,
+      code: 'validation',
+      message: 'Hiányzik az ajánlat bruttó végösszege.'
+    }
+  }
   const quoteEdit = await getQuoteForOptiEdit(
     supabase,
     tenantId,
@@ -388,6 +454,14 @@ async function writeBarcodeIntoPlanForKiadas(
   const munkalap: PlanMunkalapFejlec = {
     vevo,
     munka: existing?.munka ?? (quoteEdit.project_name?.trim() || undefined),
+    vevoTelefon:
+      existing?.vevoTelefon?.trim() ||
+      quoteEdit.customer?.mobile?.trim() ||
+      undefined,
+    vevoEmail:
+      existing?.vevoEmail?.trim() ||
+      quoteEdit.customer?.email?.trim() ||
+      undefined,
     rendeles:
       existing?.rendeles?.trim() ||
       quoteEdit.order_number?.trim() ||
@@ -397,7 +471,13 @@ async function writeBarcodeIntoPlanForKiadas(
     gyartas: existing?.gyartas || formatGyartasDatum(gyartasIso),
     gyartasIso,
     elzarok: existing?.elzarok,
-    cegNev: existing?.cegNev ?? company?.name ?? undefined
+    cegNev: existing?.cegNev ?? company?.name ?? undefined,
+    bruttoOsszesen,
+    ...(szolgaltatasok != null
+      ? { szolgaltatasok }
+      : existing?.szolgaltatasok != null
+        ? { szolgaltatasok: existing.szolgaltatasok }
+        : {})
   }
 
   let enriched: SzabasSavedPlan
@@ -407,7 +487,8 @@ async function writeBarcodeIntoPlanForKiadas(
       panels: quoteEdit.panels,
       sheetMaterials,
       edgeMaterials,
-      munkalap
+      munkalap,
+      anyagMennyiseg
     })
   } catch (e) {
     return {
@@ -576,20 +657,23 @@ export async function kiadSzabastervAction(input: {
   )
   const uj = Boolean((rpcRow as { uj?: boolean } | null)?.uj)
 
-  const hist = await loadCuttingPlanKiadasok(
+  const snap = await loadCuttingPlanKiadasByNumber(
     supabase,
     user.tenantId,
-    planRow.id
+    planRow.id,
+    kiadas
   )
-  if (!hist.ok) return hist
-  const row = hist.rows.find((r) => r.kiadas === kiadas)
-  if (!row) {
+  if (!snap.ok) {
     return {
       ok: false,
-      code: 'db',
-      message: 'A kiadás létrejött, de az előzménysor nem olvasható.'
+      code: snap.code === 'not_found' ? 'db' : snap.code,
+      message:
+        snap.code === 'not_found'
+          ? 'A kiadás létrejött, de az előzménysor nem olvasható.'
+          : snap.message
     }
   }
+  const row = snap.row
 
   const refreshed = await loadCuttingPlanRow(
     supabase,
@@ -747,18 +831,22 @@ export async function loadGepreKuldveSentFilesAction(input: {
     }
   }
 
-  const kiadasRes = await loadCuttingPlanKiadasok(
+  const kiadasRes = await loadCuttingPlanKiadasByNumber(
     supabase,
     user.tenantId,
-    row.id
+    row.id,
+    sentKiadas
   )
   if (!kiadasRes.ok) {
-    return { ok: false, message: kiadasRes.message }
+    return {
+      ok: false,
+      message:
+        kiadasRes.code === 'not_found'
+          ? 'A kiküldött kiadás snapshotja hiányzik.'
+          : kiadasRes.message
+    }
   }
-  const snap = kiadasRes.rows.find((r) => r.kiadas === sentKiadas)
-  if (!snap) {
-    return { ok: false, message: 'A kiküldött kiadás snapshotja hiányzik.' }
-  }
+  const snap = kiadasRes.row
 
   try {
     const files = listSentExportEntriesFromKiadas(snap)

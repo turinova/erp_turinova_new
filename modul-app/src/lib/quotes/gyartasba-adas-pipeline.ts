@@ -9,8 +9,8 @@ import { formatGyartasDatum } from '@/lib/quotes/cutting-plan-embed'
 import { prepareKiadasForPipeline } from '@/lib/quotes/cutting-plan-kiadas-prepare'
 import type { CuttingPlanKiadasRow } from '@/lib/quotes/cutting-plan-kiadas'
 import {
-  loadCuttingPlanKiadasok,
-  loadCuttingPlanRow
+  loadCuttingPlanKiadasByNumber,
+  loadCuttingPlanMeta
 } from '@/lib/quotes/cutting-plan-queries'
 import { runGyartasbaDbPipeline } from '@/lib/quotes/gyartasba-adas-pipeline-core'
 import type { SuggestionSnapshot } from '@/lib/quotes/production-actions'
@@ -94,18 +94,17 @@ export async function gyartasbaAdasTurinovaAction(input: {
     }
   }
 
-  const { cuttingFm, edgeFm } = await loadQuoteCuttingAndEdgeFm(
-    supabase,
-    input.quoteId
-  )
   const today = budapestTodayYmd()
-  const calendar = await loadWorkCalendar(
-    supabase,
-    tenantId,
-    productionDate < today ? productionDate : today,
-    addDaysYmd(productionDate, 21)
-  )
-  const slips = await loadMachineSlips(supabase, tenantId)
+  const [{ cuttingFm, edgeFm }, calendar, slips] = await Promise.all([
+    loadQuoteCuttingAndEdgeFm(supabase, input.quoteId),
+    loadWorkCalendar(
+      supabase,
+      tenantId,
+      productionDate < today ? productionDate : today,
+      addDaysYmd(productionDate, 21)
+    ),
+    loadMachineSlips(supabase, tenantId)
+  ])
   const machineSlip = slips.get(machine.id as string)?.slipWorkdays ?? 0
   const plannedReadyDate = computeReadyEtaYmd({
     productionDate,
@@ -188,33 +187,33 @@ export async function gyartasbaAdasTurinovaAction(input: {
     }
   }
 
-  const loaded = await loadCuttingPlanRow(
+  const meta = await loadCuttingPlanMeta(
     supabase,
     tenantId,
     input.quoteId,
     input.machineId
   )
-  if (!loaded.ok) {
+  if (!meta.ok) {
     return {
       ok: false,
       step: 'kiadas_assign',
       message: 'Gyártásba adva, de a terv újratöltése sikertelen.'
     }
   }
-  const hist = await loadCuttingPlanKiadasok(
+  const snap = await loadCuttingPlanKiadasByNumber(
     supabase,
     tenantId,
-    loaded.row.id
+    meta.id,
+    pipeline.kiadas
   )
-  if (!hist.ok) {
-    return { ok: false, step: 'kiadas_assign', message: hist.message }
-  }
-  const row = hist.rows.find((r) => r.kiadas === pipeline.kiadas)
-  if (!row) {
+  if (!snap.ok) {
     return {
       ok: false,
       step: 'kiadas_assign',
-      message: 'A kiadás létrejött, de az előzménysor nem olvasható.'
+      message:
+        snap.code === 'not_found'
+          ? 'A kiadás létrejött, de az előzménysor nem olvasható.'
+          : snap.message
     }
   }
 
@@ -228,10 +227,10 @@ export async function gyartasbaAdasTurinovaAction(input: {
     ok: true,
     kiadas: pipeline.kiadas,
     uj: pipeline.uj,
-    verzio: loaded.row.verzio,
+    verzio: meta.verzio,
     barcode: pipeline.barcode,
     plannedReadyDate,
-    row
+    row: snap.row
   }
 }
 

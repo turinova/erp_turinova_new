@@ -33,7 +33,9 @@ import { MenuSelect } from '@/components/ui/menu-select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { SavosResult } from '@/lib/opti/engine/savos-adapter'
 import {
+  anyagVagasHosszM,
   elhelyez,
+  vagasHosszOsszegM,
   meretSzinek,
   tablaBeallitas,
   type AnyagTerv,
@@ -123,19 +125,26 @@ import {
 import {
   clearGepreTorlesPendingAction,
   kiadSzabastervAction,
-  listCuttingPlanKiadasokAction,
-  listQuoteCuttingPlanMachineIdsAction,
-  loadCuttingPlanAction,
   loadGepreKuldveSentFilesAction,
-  markGepreKuldveAction,
-  saveCuttingPlanAction,
   setGepreTorlesPendingAction
 } from '@/lib/quotes/cutting-plan-actions'
-import type { QuoteGepreTorlesPending } from '@/lib/quotes/cutting-plan-types'
 import {
-  gyartasbaAdasTurinovaAction,
-  ujraKiadasAction
-} from '@/lib/quotes/gyartasba-adas-pipeline'
+  cuttingPlanGyartasba,
+  cuttingPlanListKiadas,
+  cuttingPlanLoad,
+  cuttingPlanLoadKiadasSnapshot,
+  cuttingPlanMachineIds,
+  cuttingPlanMarkSent,
+  cuttingPlanSave,
+  cuttingPlanSuggest
+} from '@/lib/quotes/cutting-plan-client'
+import type { QuoteGepreTorlesPending } from '@/lib/quotes/cutting-plan-types'
+import type { SuggestProductionResult } from '@/lib/quotes/suggest-production-action'
+import {
+  gyartasbaPerfFinish,
+  gyartasbaPerfMark,
+  gyartasbaPerfStart
+} from '@/lib/quotes/gyartasba-adas-perf'
 import type { PlanMunkalapFejlec } from '@/lib/quotes/cutting-plan-embed'
 import {
   exportMachineFilesFromKiadas,
@@ -159,6 +168,12 @@ import {
   type LapAnyag,
   type LapDarab
 } from '@/lib/opti/engine/munkalap'
+import { enrichMunkalapElIgeny } from '@/lib/opti/munkalap-el-igeny'
+import { enrichMunkalapMegmunkalas } from '@/lib/opti/munkalap-megmunkalas'
+import {
+  applyMennyisegToMunkalap,
+  applySzolgaltatasToMunkalap
+} from '@/lib/quotes/munkalap-mennyiseg'
 import {
   canUseDirectoryPicker,
   directoryHandleToAdapter,
@@ -189,6 +204,8 @@ export type SzabasTerkepClientProps = {
   productionDate?: string | null
   barcode?: string | null
   customerName: string
+  customerMobile?: string | null
+  customerEmail?: string | null
   projectName: string | null
   exitHref: string
   /** Mentés kapu: ordered / in_production. */
@@ -198,6 +215,8 @@ export type SzabasTerkepClientProps = {
    * @default true
    */
   persistEnabled?: boolean
+  /** RSC-n feloldott default gép — egy boot, nincs második load. */
+  initialMachineId?: string | null
   /** Rendelés gyártási gépe — eltérésnél kiadáskor confirm. */
   productionMachineId?: string | null
   productionMachineName?: string | null
@@ -211,6 +230,8 @@ export type SzabasTerkepClientProps = {
   workshopCsikok?: CsikBeallitas | null
   companyName?: string | null
   companyLogoDataUrl?: string | null
+  /** Vevői munkalap átvételi blokkja, a cégadatokból. */
+  companyAtvetel?: import('@/lib/opti/munkalap-atvetel').MunkalapAtvetel | null
   turinovaLogoDataUrl?: string | null
   /** Ajánlat PDF élzáró összesítő (ugyanaz a sorrend). */
   elzarok?: Array<{
@@ -219,6 +240,17 @@ export type SzabasTerkepClientProps = {
     jel: string
     hosszM: number
   }>
+  /** Ajánlat összesítő mennyiség — munkalap Tábla / m², régi snapshot pótlásához. */
+  anyagMennyiseg?: Array<{
+    sheetMaterialId: string
+    boardsCharged: number
+    chargedSqm: number
+    wasteMulti: number
+  }>
+  /** Régi snapshot pótlása: komplett ajánlat bruttó végösszege. */
+  bruttoOsszesen?: number | null
+  /** Régi snapshot pótlása: ajánlat szolgáltatásmennyiségei. */
+  szolgaltatasok?: import('@/lib/opti/engine/munkalap').MunkalapSzolgaltatas[] | null
 }
 
 type DbPlanMeta = {
@@ -347,10 +379,13 @@ export function SzabasTerkepClient({
   productionDate = null,
   barcode = null,
   customerName,
+  customerMobile = null,
+  customerEmail = null,
   projectName,
   exitHref,
   quoteStatus,
   persistEnabled = true,
+  initialMachineId = null,
   productionMachineId = null,
   productionMachineName = null,
   gepreTorlesPending = null,
@@ -361,8 +396,12 @@ export function SzabasTerkepClient({
   workshopCsikok = null,
   companyName = null,
   companyLogoDataUrl = null,
+  companyAtvetel = null,
   turinovaLogoDataUrl = null,
-  elzarok = []
+  elzarok = [],
+  anyagMennyiseg = [],
+  bruttoOsszesen = null,
+  szolgaltatasok = null
 }: SzabasTerkepClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -394,7 +433,12 @@ export function SzabasTerkepClient({
   }, [machines])
 
   const [machineId, setMachineId] = useState<string | null>(() => {
-    // 1) Rendelés gyártógépe  2) lista első — preferred (kiadásos) betöltés után finomhangolódik
+    if (
+      initialMachineId &&
+      cutMachines.some((m) => m.id === initialMachineId)
+    ) {
+      return initialMachineId
+    }
     if (
       productionMachineId &&
       cutMachines.some((m) => m.id === productionMachineId)
@@ -403,40 +447,54 @@ export function SzabasTerkepClient({
     }
     return cutMachines[0]?.id ?? null
   })
-  const defaultMachineResolvedRef = useRef(
+  const [machineReady, setMachineReady] = useState(() =>
     Boolean(
-      productionMachineId &&
-        cutMachines.some((m) => m.id === productionMachineId)
+      (initialMachineId &&
+        cutMachines.some((m) => m.id === initialMachineId)) ||
+        (productionMachineId &&
+          cutMachines.some((m) => m.id === productionMachineId)) ||
+        !persistEnabled
     )
   )
+  const [suggestPrefetch, setSuggestPrefetch] =
+    useState<SuggestProductionResult | null>(null)
 
-  // Default gép: production_machine → legnagyobb kiadású terv gépe → lista első
+  // Default gép: RSC initial → production_machine → legnagyobb kiadású terv → lista első
   useEffect(() => {
-    if (defaultMachineResolvedRef.current) return
+    if (machineReady) return
     if (
       productionMachineId &&
       cutMachines.some((m) => m.id === productionMachineId)
     ) {
-      defaultMachineResolvedRef.current = true
       setMachineId((prev) =>
         prev === productionMachineId ? prev : productionMachineId
       )
+      setMachineReady(true)
       return
     }
-    if (!persistEnabled || cutMachines.length === 0) return
+    if (!persistEnabled || cutMachines.length === 0) {
+      setMachineReady(true)
+      return
+    }
     let cancelled = false
-    void listQuoteCuttingPlanMachineIdsAction(quoteId).then((r) => {
-      if (cancelled || defaultMachineResolvedRef.current) return
-      defaultMachineResolvedRef.current = true
+    void cuttingPlanMachineIds(quoteId).then((r) => {
+      if (cancelled) return
       const pref = r.ok ? r.preferredMachineId : null
       if (pref && cutMachines.some((m) => m.id === pref)) {
         setMachineId((prev) => (prev === pref ? prev : pref))
       }
+      setMachineReady(true)
     })
     return () => {
       cancelled = true
     }
-  }, [productionMachineId, cutMachines, persistEnabled, quoteId])
+  }, [
+    machineReady,
+    productionMachineId,
+    cutMachines,
+    persistEnabled,
+    quoteId
+  ])
 
   const selectedMachine = useMemo(
     () => machines.find((m) => m.id === machineId) ?? null,
@@ -543,6 +601,7 @@ export function SzabasTerkepClient({
   const [kiadasRows, setKiadasRows] = useState<CuttingPlanKiadasRow[]>([])
   const [assignOpen, setAssignOpen] = useState(false)
   const [ujraKiadasOpen, setUjraKiadasOpen] = useState(false)
+  const [reoptStaleOpen, setReoptStaleOpen] = useState(false)
   /** Módosítás dialógusból (?datum=) — Újra kiadás RPC-hez. */
   const [pendingUjraDate, setPendingUjraDate] = useState<string | null>(null)
   const [pendingOpenUjra, setPendingOpenUjra] = useState(false)
@@ -839,6 +898,8 @@ export function SzabasTerkepClient({
     return {
       vevo: customerName,
       munka: projectName?.trim() || undefined,
+      vevoTelefon: customerMobile?.trim() || undefined,
+      vevoEmail: customerEmail?.trim() || undefined,
       rendeles: orderNumber?.trim() || quoteNumber,
       vonalkod: barcode?.trim() || '',
       gep,
@@ -872,7 +933,7 @@ export function SzabasTerkepClient({
     setSaveBusy(true)
     setSaveError(null)
     try {
-      const result = await saveCuttingPlanAction({
+      const result = await cuttingPlanSave({
         quoteId,
         machineId,
         plan: args.plan,
@@ -1066,6 +1127,8 @@ export function SzabasTerkepClient({
       return
     }
 
+    if (!machineReady) return
+
     if (!profile || !selectedMachine) {
       setStatus('error')
       setErrorMessage(
@@ -1088,7 +1151,7 @@ export function SzabasTerkepClient({
       setSaveError(null)
       setPanelsStale(false)
 
-      const loaded = await loadCuttingPlanAction(quoteId, machine.id)
+      const loaded = await cuttingPlanLoad(quoteId, machine.id)
       if (cancelled || loadGenRef.current !== gen) return
 
       if (loaded.ok) {
@@ -1157,9 +1220,12 @@ export function SzabasTerkepClient({
       await runOptimizeAndMaybeSave()
     }
 
-    void boot()
+    const bootTimer = window.setTimeout(() => {
+      void boot()
+    }, 0)
     return () => {
       cancelled = true
+      window.clearTimeout(bootTimer)
     }
     // machineId / profile váltáskor új boot
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1172,6 +1238,7 @@ export function SzabasTerkepClient({
     cutMachines.length,
     quoteId,
     machineId,
+    machineReady,
     dbPersistable
   ])
 
@@ -1353,13 +1420,40 @@ export function SzabasTerkepClient({
     return selectedMachine?.name?.trim() || 'gép'
   }
 
+  async function ensureKiadasRowSnapshot(
+    row: CuttingPlanKiadasRow
+  ): Promise<CuttingPlanKiadasRow | null> {
+    if (
+      row.snapshotLoaded !== false &&
+      (row.plan?.materials?.length ?? 0) > 0
+    ) {
+      return row
+    }
+    if (!machineId) return null
+    const loaded = await cuttingPlanLoadKiadasSnapshot(
+      quoteId,
+      machineId,
+      row.kiadas
+    )
+    if (!loaded.ok) {
+      setExportError(loaded.message)
+      return null
+    }
+    setKiadasRows((prev) =>
+      prev.map((r) => (r.kiadas === loaded.row.kiadas ? loaded.row : r))
+    )
+    return loaded.row
+  }
+
   async function exportFilesFromKiadasRow(
     row: CuttingPlanKiadasRow,
     latestKiadas: number,
     materialId?: string
   ) {
+    const full = await ensureKiadasRowSnapshot(row)
+    if (!full) throw new Error('A kiadás snapshotja nem olvasható.')
     return exportMachineFilesFromKiadas({
-      row,
+      row: full,
       latestKiadas,
       materialId,
       sheetMaterials
@@ -1408,6 +1502,7 @@ export function SzabasTerkepClient({
       latestKiadas,
       materialId
     )
+    gyartasbaPerfMark('t4_export')
     const zipName = `${zipBase ?? 'gepfajl'}.zip`
 
     if (!machineId || !canUseDirectoryPicker()) {
@@ -1465,7 +1560,8 @@ export function SzabasTerkepClient({
       if (warnings.length) setExportError(warnings.slice(0, 3).join(' · '))
       else setExportError(null)
       setMachineFoldersReady(true)
-      const marked = await markGepreKuldveAction({
+      gyartasbaPerfMark('t5_folder')
+      const marked = await cuttingPlanMarkSent({
         quoteId,
         machineId,
         kiadas: row.kiadas,
@@ -1637,9 +1733,30 @@ export function SzabasTerkepClient({
         turinovaLogo: turinovaLogoDataUrl,
         fajlnev,
         nyomtatva: formatNyomtatva(),
-        vonalkodFallback: barcode
+        vonalkodFallback: barcode,
+        vevoTelefonFallback: customerMobile,
+        vevoEmailFallback: customerEmail,
+        atvetel: companyAtvetel
       })
-      const html = munkalapHtml(lap)
+      const html = munkalapHtml(
+        enrichMunkalapMegmunkalas(
+          enrichMunkalapElIgeny(
+            applyMennyisegToMunkalap(
+              applySzolgaltatasToMunkalap(
+                lap.bruttoOsszesen != null || bruttoOsszesen == null
+                  ? lap
+                  : { ...lap, bruttoOsszesen },
+                szolgaltatasok
+              ),
+              anyagMennyiseg
+            ),
+            panels,
+            edgeMaterials
+          ),
+          panels,
+          sheetMaterials
+        )
+      )
       await printHtmlDocument(html, {
         fileTitle: fajlnev,
         rendeles: gepfajlNevReszek(nevInput).rendeles
@@ -1658,6 +1775,8 @@ export function SzabasTerkepClient({
     setExportError(null)
     const latest = dbMeta?.kiadas ?? row.kiadas
     const ervenytelen = row.kiadas < latest
+    const full = await ensureKiadasRowSnapshot(row)
+    if (!full) return
     if (kind === 'gepfajl') {
       if (ervenytelen || isManualMachine) {
         setExportError(
@@ -1669,7 +1788,7 @@ export function SzabasTerkepClient({
       }
       try {
         // Újranyomás: ZIP (küldés csak a topbar Kiküldésből, legutolsó).
-        await downloadZipFromKiadasRow(row, latest)
+        await downloadZipFromKiadasRow(full, latest)
       } catch (e) {
         setExportError(
           e instanceof Error ? e.message : 'A gépfájl letöltése sikertelen.'
@@ -1678,14 +1797,14 @@ export function SzabasTerkepClient({
       return
     }
     if (
-      !(row.plan.munkalap?.vonalkod || '').trim() &&
+      !(full.plan.munkalap?.vonalkod || '').trim() &&
       !barcode?.trim()
     ) {
       setExportError('Nincs rendelési vonalkód — munkalap nem nyomtatható.')
       return
     }
     const reprintGyartas = (
-      row.plan.munkalap?.gyartasIso ??
+      full.plan.munkalap?.gyartasIso ??
       productionDate?.trim() ??
       ''
     ).trim()
@@ -1697,21 +1816,42 @@ export function SzabasTerkepClient({
     }
     try {
       const nevInput = {
-        vevo: row.plan.munkalap?.vevo ?? customerName,
-        productionDate: row.plan.munkalap?.gyartasIso ?? productionDate,
+        vevo: full.plan.munkalap?.vevo ?? customerName,
+        productionDate: full.plan.munkalap?.gyartasIso ?? productionDate,
         orderNumber,
         quoteNumber
       }
       const fajlnev = munkalapFajlnev(nevInput)
-      const lap = munkalapFromKiadasSnapshot(row, {
+      const lap = munkalapFromKiadasSnapshot(full, {
         cegLogo: companyLogoDataUrl,
         turinovaLogo: turinovaLogoDataUrl,
         fajlnev,
         ervenytelen,
         nyomtatva: formatNyomtatva(),
-        vonalkodFallback: barcode
+        vonalkodFallback: barcode,
+        vevoTelefonFallback: customerMobile,
+        vevoEmailFallback: customerEmail,
+        atvetel: companyAtvetel
       })
-      const html = munkalapHtml(lap)
+      const html = munkalapHtml(
+        enrichMunkalapMegmunkalas(
+          enrichMunkalapElIgeny(
+            applyMennyisegToMunkalap(
+              applySzolgaltatasToMunkalap(
+                lap.bruttoOsszesen != null || bruttoOsszesen == null
+                  ? lap
+                  : { ...lap, bruttoOsszesen },
+                szolgaltatasok
+              ),
+              anyagMennyiseg
+            ),
+            panels,
+            edgeMaterials
+          ),
+          panels,
+          sheetMaterials
+        )
+      )
       await printHtmlDocument(html, {
         fileTitle: fajlnev,
         rendeles: gepfajlNevReszek(nevInput).rendeles
@@ -2038,6 +2178,7 @@ export function SzabasTerkepClient({
 
   type TopPrimary =
     | { kind: 'save' }
+    | { kind: 'reoptimize' }
     | { kind: 'gyartasba' }
     | { kind: 'ujra_kiadas' }
     | { kind: 'munkalap' }
@@ -2055,19 +2196,22 @@ export function SzabasTerkepClient({
     motorVerzioOk &&
     (isManualMachine || canExportMachine || !needGepfajlForKiadas)
 
-  const topPrimary: TopPrimary = !persistEnabled || isDraftPreview
-    ? { kind: 'none' }
-    : showSaveActions
-      ? { kind: 'save' }
-      : waitingCount > 0 || hasWaitingAnyMaterial
-        ? { kind: 'waiting', count: waitingTotal }
-        : needsUjraKiadas
-          ? { kind: 'ujra_kiadas' }
-          : quoteStatus === 'in_production'
-            ? { kind: 'munkalap' }
-            : quoteStatus === 'ordered' && savedPlan && status === 'ready'
-              ? { kind: 'gyartasba' }
-              : { kind: 'none' }
+  const topPrimary: TopPrimary =
+    panelsStale && status === 'ready'
+      ? { kind: 'reoptimize' }
+      : !persistEnabled || isDraftPreview
+        ? { kind: 'none' }
+        : showSaveActions
+          ? { kind: 'save' }
+          : waitingCount > 0 || hasWaitingAnyMaterial
+            ? { kind: 'waiting', count: waitingTotal }
+            : needsUjraKiadas
+              ? { kind: 'ujra_kiadas' }
+              : quoteStatus === 'in_production'
+                ? { kind: 'munkalap' }
+                : quoteStatus === 'ordered' && savedPlan && status === 'ready'
+                  ? { kind: 'gyartasba' }
+                  : { kind: 'none' }
 
   const statusLabel = isDraftPreview
     ? PREVIEW_STATUS_MSG
@@ -2109,7 +2253,7 @@ export function SzabasTerkepClient({
 
   async function refreshKiadasList() {
     if (!machineId || !persistEnabled) return
-    const r = await listCuttingPlanKiadasokAction(quoteId, machineId)
+    const r = await cuttingPlanListKiadas(quoteId, machineId)
     if (r.ok) {
       setKiadasRows(r.rows)
       setDbMeta((prev) =>
@@ -2122,102 +2266,142 @@ export function SzabasTerkepClient({
     row: CuttingPlanKiadasRow,
     vonalkodFallback?: string | null
   ) {
+    const full = await ensureKiadasRowSnapshot(row)
+    if (!full) throw new Error('A kiadás snapshotja nem olvasható.')
     const nevInput = {
-      vevo: row.plan.munkalap?.vevo ?? customerName,
-      productionDate: row.plan.munkalap?.gyartasIso ?? productionDate,
+      vevo: full.plan.munkalap?.vevo ?? customerName,
+      productionDate: full.plan.munkalap?.gyartasIso ?? productionDate,
       orderNumber,
       quoteNumber
     }
     const fajlnev = munkalapFajlnev(nevInput)
-    const lap = munkalapFromKiadasSnapshot(row, {
+    const lap = munkalapFromKiadasSnapshot(full, {
       cegLogo: companyLogoDataUrl,
       turinovaLogo: turinovaLogoDataUrl,
       fajlnev,
       nyomtatva: formatNyomtatva(),
-      vonalkodFallback: vonalkodFallback ?? barcode
+      vonalkodFallback: vonalkodFallback ?? barcode,
+      vevoTelefonFallback: customerMobile,
+      vevoEmailFallback: customerEmail,
+      atvetel: companyAtvetel
     })
-    const html = munkalapHtml(lap)
+    const html = munkalapHtml(
+      enrichMunkalapMegmunkalas(
+        enrichMunkalapElIgeny(
+          applyMennyisegToMunkalap(
+            applySzolgaltatasToMunkalap(
+              lap.bruttoOsszesen != null || bruttoOsszesen == null
+                ? lap
+                : { ...lap, bruttoOsszesen },
+              szolgaltatasok
+            ),
+            anyagMennyiseg
+          ),
+          panels,
+          edgeMaterials
+        ),
+        panels,
+        sheetMaterials
+      )
+    )
     await printHtmlDocument(html, {
       fileTitle: fajlnev,
       rendeles: gepfajlNevReszek(nevInput).rendeles
     })
   }
 
-  /** Turinova Gyártásba adás: Mentés → atomi kiadás+assign → print → Kiküldés. */
+  /** Turinova Gyártásba adás: Mentés → atomi kiadás+assign → mappa → munkalap. */
   async function runTurinovaGyartasbaPipeline(input: {
     productionMachineId: string
     productionDate: string
     suggestionSnapshot: import('@/lib/quotes/production-actions').SuggestionSnapshot | null
   }): Promise<{ ok: true } | { ok: false; message: string }> {
-    if (!savedPlan) {
-      return { ok: false, message: 'Nincs mentett terv ehhez a géphez.' }
-    }
-    if (input.productionMachineId !== machineId) {
-      setMachineId(input.productionMachineId)
-    }
-    if (dirty) {
-      const saved = await persistPlan({
-        plan: savedPlan,
-        csoportok: csoportokById,
-        source: 'manual'
-      })
-      if (!saved) {
-        return {
-          ok: false,
-          message: 'Mentés sikertelen — gyártásba adás megszakítva.'
-        }
-      }
-    }
-    const expectedVerzio = dbVerzioRef.current
-    if (expectedVerzio == null) {
-      return { ok: false, message: 'Nincs mentett terv verzió.' }
-    }
-    setKiadasBusy(true)
+    gyartasbaPerfStart('gyartasba')
     try {
-      const r = await gyartasbaAdasTurinovaAction({
-        quoteId,
-        machineId: input.productionMachineId,
-        productionDate: input.productionDate,
-        expectedVerzio,
-        suggestionSnapshot: input.suggestionSnapshot
-      })
-      if (!r.ok) {
-        return { ok: false, message: r.message }
+      if (!savedPlan) {
+        return { ok: false, message: 'Nincs mentett terv ehhez a géphez.' }
       }
-      dbVerzioRef.current = r.verzio
-      setDbMeta((prev) =>
-        prev
-          ? { ...prev, kiadas: r.kiadas, verzio: r.verzio }
-          : {
-              verzio: r.verzio,
-              kiadas: r.kiadas,
-              panelsFingerprint: '',
-              tartalomHash: '',
-              alapPlan: savedPlan
-            }
-      )
-      await refreshKiadasList()
-
-      try {
-        await printKiadasMunkalap(r.row, r.barcode)
-      } catch (e) {
-        toast.message(
-          e instanceof Error
-            ? `Munkalap: ${e.message}`
-            : 'A munkalap nyomtatása sikertelen — később a Munkalap gombbal.'
-        )
+      if (input.productionMachineId !== machineId) {
+        setMachineId(input.productionMachineId)
       }
-
-      if (!isManualMachine && canExportThisMachine) {
-        const send = await sendOrZipFromKiadasRow(r.row, r.kiadas)
-        if (send === 'zip') {
-          toast.message('Nincs gépre küldve — ZIP letöltve / mappa hiányzik.')
+      if (dirty) {
+        const saved = await persistPlan({
+          plan: savedPlan,
+          csoportok: csoportokById,
+          source: 'manual'
+        })
+        if (!saved) {
+          return {
+            ok: false,
+            message: 'Mentés sikertelen — gyártásba adás megszakítva.'
+          }
         }
       }
-      router.refresh()
-      return { ok: true }
+      gyartasbaPerfMark('t1_save')
+      const expectedVerzio = dbVerzioRef.current
+      if (expectedVerzio == null) {
+        return { ok: false, message: 'Nincs mentett terv verzió.' }
+      }
+      setKiadasBusy(true)
+      try {
+        const r = await cuttingPlanGyartasba({
+          quoteId,
+          machineId: input.productionMachineId,
+          productionDate: input.productionDate,
+          expectedVerzio,
+          suggestionSnapshot: input.suggestionSnapshot
+        })
+        gyartasbaPerfMark('t2_db')
+        if (!r.ok) {
+          return { ok: false, message: r.message }
+        }
+        dbVerzioRef.current = r.verzio
+        setDbMeta((prev) =>
+          prev
+            ? { ...prev, kiadas: r.kiadas, verzio: r.verzio }
+            : {
+                verzio: r.verzio,
+                kiadas: r.kiadas,
+                panelsFingerprint: '',
+                tartalomHash: '',
+                alapPlan: savedPlan
+              }
+        )
+        setKiadasRows((prev) => [
+          r.row,
+          ...prev.filter((row) => row.kiadas !== r.kiadas)
+        ])
+        gyartasbaPerfMark('t3_list')
+
+        if (!isManualMachine && canExportThisMachine) {
+          const send = await sendOrZipFromKiadasRow(r.row, r.kiadas)
+          if (send === 'zip') {
+            toast.message('Nincs gépre küldve — ZIP letöltve / mappa hiányzik.')
+          }
+        } else {
+          gyartasbaPerfMark('t4_export')
+          gyartasbaPerfMark('t5_folder')
+        }
+        gyartasbaPerfMark('t5_folder')
+
+        try {
+          await printKiadasMunkalap(r.row, r.barcode)
+        } catch (e) {
+          toast.message(
+            e instanceof Error
+              ? `Munkalap: ${e.message}`
+              : 'A munkalap nyomtatása sikertelen — később a Munkalap gombbal.'
+          )
+        }
+        gyartasbaPerfMark('t6_print')
+        gyartasbaPerfMark('t7_toast')
+        router.refresh()
+        return { ok: true }
+      } finally {
+        setKiadasBusy(false)
+      }
     } finally {
-      setKiadasBusy(false)
+      gyartasbaPerfFinish()
     }
   }
 
@@ -2285,6 +2469,7 @@ export function SzabasTerkepClient({
     setKiadasBusy(true)
     setExportError(null)
     const previousMachineId = productionMachineId
+    gyartasbaPerfStart('ujra_kiadas')
     try {
       if (dirty) {
         const saved = await persistPlan({
@@ -2294,17 +2479,19 @@ export function SzabasTerkepClient({
         })
         if (!saved) return
       }
+      gyartasbaPerfMark('t1_save')
       const expectedVerzio = dbVerzioRef.current
       if (expectedVerzio == null) {
         setExportError('Nincs mentett terv verzió.')
         return
       }
-      const r = await ujraKiadasAction({
+      const r = await cuttingPlanGyartasba({
         quoteId,
         machineId,
         expectedVerzio,
         productionDate: dateForRpc
       })
+      gyartasbaPerfMark('t2_db')
       if (!r.ok) {
         setExportError(r.message)
         toast.error(r.message)
@@ -2316,26 +2503,37 @@ export function SzabasTerkepClient({
       setDbMeta((prev) =>
         prev ? { ...prev, kiadas: r.kiadas, verzio: r.verzio } : prev
       )
-      await refreshKiadasList()
-      try {
-        await printKiadasMunkalap(r.row, r.barcode)
-      } catch {
-        toast.message('Munkalap később nyomtatható.')
-      }
+      setKiadasRows((prev) => [
+        r.row,
+        ...prev.filter((row) => row.kiadas !== r.kiadas)
+      ])
+      gyartasbaPerfMark('t3_list')
       if (!isManualMachine && canExportThisMachine) {
         const send = await sendOrZipFromKiadasRow(r.row, r.kiadas)
         if (send === 'zip') {
           toast.message('Nincs gépre küldve — ZIP / mappa hiányzik.')
         }
+      } else {
+        gyartasbaPerfMark('t4_export')
+        gyartasbaPerfMark('t5_folder')
       }
+      gyartasbaPerfMark('t5_folder')
+      try {
+        await printKiadasMunkalap(r.row, r.barcode)
+      } catch {
+        toast.message('Munkalap később nyomtatható.')
+      }
+      gyartasbaPerfMark('t6_print')
       if (
         previousMachineId &&
         previousMachineId !== machineId
       ) {
         await cleanupOldMachineFiles(previousMachineId)
       }
+      gyartasbaPerfMark('t7_toast')
       router.refresh()
     } finally {
+      gyartasbaPerfFinish()
       setKiadasBusy(false)
     }
   }
@@ -2360,6 +2558,30 @@ export function SzabasTerkepClient({
     router
   ])
 
+  // L1c javaslat: page-ready után, a dialógus nyitása előtt.
+  useEffect(() => {
+    if (!persistEnabled || isDraftPreview) return
+    if (quoteStatus !== 'ordered') return
+    if (status !== 'ready' || !savedPlan) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void cuttingPlanSuggest(quoteId).then((r) => {
+        if (!cancelled) setSuggestPrefetch(r)
+      })
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [
+    persistEnabled,
+    isDraftPreview,
+    quoteStatus,
+    status,
+    savedPlan,
+    quoteId
+  ])
+
   // Módosítás gépcsere → ?gep=&ujrakiadas=1[&datum=]
   useEffect(() => {
     if (!persistEnabled || isDraftPreview) return
@@ -2367,7 +2589,7 @@ export function SzabasTerkepClient({
     const gep = searchParams.get('gep')
     const datum = searchParams.get('datum')
     if (gep && cutMachines.some((m) => m.id === gep)) {
-      defaultMachineResolvedRef.current = true
+      setMachineReady(true)
       pendingUjraMachineRef.current = gep
       setMachineId(gep)
     } else {
@@ -3552,10 +3774,7 @@ export function SzabasTerkepClient({
         deltaCutM: null as number | null
       }
     }
-    let cutM = 0
-    for (const t of selectedAnyagTerv.tablak) {
-      cutM += elhelyez(t, selectedBeallitas).vagasM
-    }
+    const cutM = anyagVagasHosszM(selectedAnyagTerv.tablak, selectedBeallitas)
     const boards = selectedAnyagTerv.tablak.length
     let deltaBoards: number | null = null
     let deltaCutM: number | null = null
@@ -3564,10 +3783,7 @@ export function SzabasTerkepClient({
         ? alapTervById[selectedMaterialId]
         : undefined
     if (alap && waitingCount === 0) {
-      let alapCut = 0
-      for (const t of alap.tablak) {
-        alapCut += elhelyez(t, selectedBeallitas).vagasM
-      }
+      const alapCut = anyagVagasHosszM(alap.tablak, selectedBeallitas)
       deltaBoards = boards - alap.tablak.length
       deltaCutM = cutM - alapCut
     }
@@ -3591,14 +3807,20 @@ export function SzabasTerkepClient({
   const projektOsszesito = useMemo(() => {
     if (!savedPlan?.materials.length) return null
     let boards = 0
-    let cutMm = 0
+    const cutParts: number[] = []
     for (const mat of savedPlan.materials) {
-      boards += mat.result.metrics.boards_used
-      cutMm += mat.result.metrics.total_cut_length_mm
+      if (mat.terv?.length && mat.beallitas) {
+        boards += mat.terv.length
+        cutParts.push(anyagVagasHosszM(mat.terv, mat.beallitas))
+      } else {
+        boards += mat.result.metrics.boards_used
+        cutParts.push(mat.result.metrics.total_cut_length_mm / 1000)
+      }
     }
+    const cutM = vagasHosszOsszegM(cutParts)
     return {
       boards,
-      cutM: cutMm / 1000,
+      cutM,
       anyagok: savedPlan.materials.length
     }
   }, [savedPlan])
@@ -3939,6 +4161,18 @@ export function SzabasTerkepClient({
             </>
           ) : null}
 
+          {topPrimary.kind === 'reoptimize' ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              disabled={status !== 'ready' || !profile}
+              title="Újraszámolás a jelenlegi tételekre"
+              onClick={() => setReoptStaleOpen(true)}
+            >
+              Optimalizálás újra
+            </Button>
+          ) : null}
           {topPrimary.kind === 'save' ? (
             <>
               <Button
@@ -4349,8 +4583,20 @@ export function SzabasTerkepClient({
               Nem mentett módosítás — gépfájl tilos
             </span>
           ) : panelsStale ? (
-            <span className="truncate text-danger-ink" role="status">
-              {PANELS_STALE_MSG}
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-danger-ink" role="status">
+                {PANELS_STALE_MSG}
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 shrink-0"
+                disabled={status !== 'ready' || !profile}
+                onClick={() => setReoptStaleOpen(true)}
+              >
+                Optimalizálás újra
+              </Button>
             </span>
           ) : dbMeta && dbMeta.kiadas < 1 && dbPersistable ? (
             <span className="truncate text-ink-secondary" role="status">
@@ -4861,6 +5107,22 @@ export function SzabasTerkepClient({
       />
 
       <ConfirmDialog
+        open={reoptStaleOpen}
+        onOpenChange={setReoptStaleOpen}
+        title="Optimalizálás újra"
+        description="A kézi módosítások elvesznek. Újraszámolod a jelenlegi tételekre?"
+        confirmLabel="Optimalizálás újra"
+        cancelLabel="Mégse"
+        variant="primary"
+        loading={status === 'loading'}
+        onConfirm={() => {
+          setReoptStaleOpen(false)
+          clearAllKeziSessionsForQuote(quoteId)
+          void runOptimizeAndMaybeSave()
+        }}
+      />
+
+      <ConfirmDialog
         open={ujraKiadasOpen}
         onOpenChange={(open) => {
           if (kiadasBusy) return
@@ -4890,6 +5152,7 @@ export function SzabasTerkepClient({
             barcode: barcode ?? null
           }}
           turinovaOnly={quoteStatus === 'ordered'}
+          prefetchedSuggestion={suggestPrefetch}
           turinovaSubmit={
             quoteStatus === 'ordered'
               ? (input) => runTurinovaGyartasbaPipeline(input)

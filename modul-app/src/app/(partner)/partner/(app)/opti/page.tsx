@@ -14,8 +14,11 @@ import {
   listOptiSheetMaterials
 } from '@/lib/opti/queries'
 import { resolvePartnerCompanyLabel } from '@/lib/partner/company-label'
+import { optiGabbianiProfile } from '@/lib/opti/opti-gabbiani'
 import { getQuoteForOptiEdit } from '@/lib/quotes/opti-edit'
 import { createClient } from '@/lib/supabase/server'
+import { getWorkshopSettings } from '@/lib/workshop-settings/queries'
+import { workshopToCsikok } from '@/lib/workshop-settings/types'
 
 export const metadata: Metadata = {
   title: 'Opti'
@@ -80,20 +83,32 @@ export default async function PartnerOptiPage({
   let cuttingFee: ReturnType<typeof toOptiCuttingFeeConfig> = null
   let initialEdit: Awaited<ReturnType<typeof getQuoteForOptiEdit>> = null
   let editLoadError: string | null = null
+  let savosProfile: ReturnType<typeof optiGabbianiProfile> = null
 
   const supabase = await createClient()
   if (!supabase) {
     loadError = 'Az adatbázis kapcsolat nem elérhető.'
   } else {
     try {
-      const [sheets, edges, feeRow] = await Promise.all([
+      const [sheets, edges, feeRow, machineRows, workshop] = await Promise.all([
         listOptiSheetMaterials(supabase, tenantId),
         listOptiEdgeMaterials(supabase, tenantId),
-        getCuttingFee(supabase, tenantId)
+        getCuttingFee(supabase, tenantId),
+        supabase
+          .from('production_machines')
+          .select('id, name, priority, cut_controller, cut_settings, active')
+          .eq('tenant_id', tenantId)
+          .eq('active', true)
+          .is('deleted_at', null),
+        getWorkshopSettings(supabase, tenantId)
       ])
       sheetMaterials = sheets
       edgeMaterials = edges
       cuttingFee = toOptiCuttingFeeConfig(feeRow)
+      savosProfile = optiGabbianiProfile(
+        machineRows.data ?? [],
+        workshopToCsikok(workshop)
+      )
 
       if (quoteId) {
         const edit = await getQuoteForOptiEdit(
@@ -143,6 +158,7 @@ export default async function PartnerOptiPage({
       sheetMaterials={sheetMaterials}
       edgeMaterials={edgeMaterials}
       cuttingFee={cuttingFee}
+      savosProfile={savosProfile}
       customers={[]}
       partnerCustomer={partnerCustomer}
       companyLabel={companyLabel}

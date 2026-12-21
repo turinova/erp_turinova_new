@@ -11,6 +11,10 @@
 
 > Opti konfigurál → piszkozat ajánlat → **megrendelés** (szám) → **gyártásba adás** (gép/nap/barcode) → műhely **kész** → ügyfél **átadás** (+ opcionális befizetés / SMS).
 
+Az Opti, a partner Opti és a kiosk ára a sávos motorral készül, ugyanazzal a gyártási sorral, mint a szabástérkép. Az árazás alapgépe az aktív Gabbiani; több esetén a kisebb `priority` nyer. Nincs aktív Gabbiani, vagy a motor kimaradt darabot ad: nincs menthető ár. A már mentett ajánlat ára nem íródik át.
+
+Opti mentéskor a meglévő `quote_panels` azonosító megmarad (`quote_opti_gyerek_mentes`, `20261086`). Új tétel új UUID-t kap, törölt tétel kikerül. A szabásterv fingerprint és a darabazonosító (`panelId-n`) így nem változik, ha a tétel mérete / éle ugyanaz.
+
 ---
 
 ## 1. Státuszgép
@@ -171,7 +175,7 @@ Nincs Gantt/drag/fizetés. Auto-refresh ~60 mp.
 
 ## 5. Árajánlat összesítő — Mennyiség (main-app parity)
 
-Kiírás: `(charged_sqm / waste_multi) m² / boards_charged db`.
+Kiírás: `(charged_sqm / waste_multi) m² / boards_charged db`. A munkalap mindkét példánya ugyanezt a két számot írja: **Tábla** = `boards_charged`, **m²** = `charged_sqm / waste_multi`. A fejléc **Összes tábla** a szabásterv fizikai táblaszáma marad.
 
 | Mező | Jelentés |
 |---|---|

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import minta from './minta-terv.json'
-import { elhelyez, type Beallitas, type Tabla } from './szabasterkep'
+import { anyagVagasHosszM, elhelyez, type Beallitas, type Tabla } from './szabasterkep'
 import { vagasiSor } from './vagasok'
 
 const b: Beallitas = { hossz: 2800, szel: 2070, furesz: 5, szelezes: 20, hatsoSzelezes: 5, forgathato: true, vVagas: true }
@@ -15,6 +15,7 @@ function ellenoriz(t: Tabla, x: Beallitas) {
   const { vagasok, kesz } = vagasiSor(t, x)
   const rajz = elhelyez(t, x)
   expect(vagasok.reduce((a, v) => a + v.hosszMm, 0) / 1000).toBeCloseTo(rajz.vagasM, 6)
+  expect(anyagVagasHosszM([t], x)).toBeCloseTo(rajz.vagasM, 9)
   expect(Object.keys(kesz)).toHaveLength(rajz.darabok.length)
   vagasok.forEach((v, i) => {
     expect(v.sorszam).toBe(i + 1)

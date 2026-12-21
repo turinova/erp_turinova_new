@@ -21,6 +21,8 @@ import type { CimkeDarabAdat } from '@/lib/opti/cutting-plan-hash'
 export type PlanMunkalapFejlec = {
   vevo: string
   munka?: string
+  vevoTelefon?: string
+  vevoEmail?: string
   rendeles: string
   vonalkod: string
   gep: string
@@ -35,6 +37,10 @@ export type PlanMunkalapFejlec = {
     hosszM: number
   }>
   cegNev?: string
+  /** Komplett ajánlat bruttó végösszege. */
+  bruttoOsszesen?: number
+  /** Ajánlat összesítő szolgáltatásai, csak mennyiség. */
+  szolgaltatasok?: import('@/lib/opti/engine/munkalap').MunkalapSzolgaltatas[]
 }
 
 export type EnrichPlanForSaveInput = {
@@ -47,6 +53,13 @@ export type EnrichPlanForSaveInput = {
   /** Élanyag-címke hiba anyagonként — gépfájl csak ezen az anyagon tilos. */
   cimkeHibaByMaterialId?: Record<string, string>
   munkalap: PlanMunkalapFejlec
+  /** Ajánlat anyagsor mennyiség — munkalap Tábla / m². */
+  anyagMennyiseg?: Array<{
+    sheetMaterialId: string
+    boardsCharged: number
+    chargedSqm: number
+    wasteMulti: number
+  }>
 }
 
 export type EmbedCheckFail = {
@@ -126,6 +139,26 @@ function cimkeToAdat(
   return out
 }
 
+/** Csak a gyártás napja a már embedelt planen — prepare date-patch. */
+export function patchPlanGyartasDatum(
+  plan: SzabasSavedPlan,
+  gyartasIso: string,
+  gyartasLabel?: string | null
+): SzabasSavedPlan | null {
+  const fej = plan.munkalap
+  if (!fej?.vevo?.trim()) return null
+  const iso = gyartasIso.trim()
+  if (!iso) return null
+  return {
+    ...plan,
+    munkalap: {
+      ...fej,
+      gyartasIso: iso,
+      gyartas: (gyartasLabel || '').trim() || formatGyartasDatum(iso)
+    }
+  }
+}
+
 /** Gyártási dátum a munkalap fejléchez (ISO → hu). */
 export function formatGyartasDatum(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -185,11 +218,24 @@ export function enrichPlanForSave(
       input.cimkeHibaByMaterialId?.[mat.material_id] ??
       liveErrs[0]?.message ??
       undefined
+    const line = input.anyagMennyiseg?.find(
+      (l) => l.sheetMaterialId === mat.material_id
+    )
+    if (input.anyagMennyiseg && mat.terv.length && !line) {
+      throw new Error(`Hiányzik az ajánlat mennyisége: ${mat.material_name}`)
+    }
     return {
       ...mat,
       adat,
       cimkeHiba,
-      vastagsagMm: sheet?.thickness_mm ?? mat.vastagsagMm ?? 18
+      vastagsagMm: sheet?.thickness_mm ?? mat.vastagsagMm ?? 18,
+      ...(line
+        ? {
+            boardsCharged: line.boardsCharged,
+            chargedSqm: line.chargedSqm,
+            wasteMulti: line.wasteMulti
+          }
+        : {})
     }
   })
   return {

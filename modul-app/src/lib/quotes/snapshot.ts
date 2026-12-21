@@ -112,6 +112,16 @@ function pricingMethodOf(
   return 'mixed'
 }
 
+export type QuotePanelRpcRow = QuotePanelInsert & {
+  /** Meglévő DB azonosító. Új tételnél a kliens UUID-ja; INSERT-nél az RPC nem használja. */
+  id: string | null
+}
+
+export type QuoteMaterialRpcRow = Omit<QuoteMaterialLineInsert, 'quote_id'> & {
+  edges: Omit<QuoteEdgeLineInsert, 'quote_material_line_id'>[]
+  services: Omit<QuoteServiceLineInsert, 'quote_material_line_id'>[]
+}
+
 export function panelsToInserts(
   quoteId: string,
   panels: OptiPanelDraft[]
@@ -158,6 +168,57 @@ export function panelsToInserts(
       panthelyfuras_oldal:
         panthely > 0 ? (panel.panthelyfurasOldal ?? 'hosszu') : null
     }
+  })
+}
+
+/** RPC payload: a draft id megy, a többi mező ugyanaz, mint az insert. */
+export function panelsToRpcRows(
+  quoteId: string,
+  panels: OptiPanelDraft[]
+): QuotePanelRpcRow[] {
+  return panelsToInserts(quoteId, panels).map((row, index) => ({
+    ...row,
+    id: panels[index]?.id?.trim() || null
+  }))
+}
+
+function nelkul<T extends object, K extends keyof T>(
+  row: T,
+  key: K
+): Omit<T, K> {
+  const copy = { ...row }
+  delete copy[key]
+  return copy
+}
+
+export function materialsToRpcRows(
+  quoteId: string,
+  quote: QuoteResult,
+  sheetMaterials: OptiSheetMaterialOption[]
+): QuoteMaterialRpcRow[] {
+  return quote.materials.map((material) => {
+    const sheet = sheetMaterials.find((m) => m.id === material.material_id)
+    return {
+      ...nelkul(materialLineFromPricing(quoteId, material, sheet), 'quote_id'),
+      edges: edgeLinesFromPricing('', material).map((edge) =>
+        nelkul(edge, 'quote_material_line_id')
+      ),
+      services: serviceLinesFromPricing('', material).map((service) =>
+        nelkul(service, 'quote_material_line_id')
+      )
+    }
+  })
+}
+
+/** Mentés után a draft id-k a DB UUID-k legyenek, sorrendben. */
+export function applyPersistedPanelIds(
+  panels: OptiPanelDraft[],
+  panelIds: string[]
+): OptiPanelDraft[] {
+  if (panelIds.length !== panels.length) return panels
+  return panels.map((panel, index) => {
+    const id = panelIds[index]
+    return id && id !== panel.id ? { ...panel, id } : panel
   })
 }
 

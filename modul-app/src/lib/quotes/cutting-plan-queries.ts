@@ -100,6 +100,67 @@ export async function loadCuttingPlanRow(
   return { ok: true, row: mapRow(data as Record<string, unknown>) }
 }
 
+const KIADAS_LIST_SELECT =
+  'id, plan_id, kiadas, tartalom_hash, motor_verzio, panels_fingerprint, kiadta, kiadva'
+const KIADAS_FULL_SELECT =
+  'id, plan_id, kiadas, tartalom_hash, plan, csoportok, motor_verzio, panels_fingerprint, kiadta, kiadva'
+
+const EMPTY_KIADAS_PLAN = { materials: [] } as unknown as SzabasSavedPlan
+
+function mapKiadasRow(
+  raw: Record<string, unknown>,
+  withSnapshot: boolean
+): CuttingPlanKiadasRow {
+  return {
+    id: String(raw.id),
+    plan_id: String(raw.plan_id),
+    kiadas: Number(raw.kiadas),
+    tartalom_hash: String(raw.tartalom_hash ?? ''),
+    plan: withSnapshot
+      ? (raw.plan as SzabasSavedPlan)
+      : EMPTY_KIADAS_PLAN,
+    csoportok: withSnapshot
+      ? ((raw.csoportok ?? {}) as Record<string, Csoport[]>)
+      : {},
+    motor_verzio: String(raw.motor_verzio ?? ''),
+    panels_fingerprint: String(raw.panels_fingerprint ?? ''),
+    kiadta: raw.kiadta ? String(raw.kiadta) : null,
+    kiadva: String(raw.kiadva ?? ''),
+    snapshotLoaded: withSnapshot
+  }
+}
+
+export async function loadCuttingPlanMeta(
+  supabase: SupabaseClient,
+  tenantId: string,
+  quoteId: string,
+  machineId: string
+): Promise<
+  | { ok: true; id: string; kiadas: number; verzio: number }
+  | { ok: false; code: 'not_found' | 'db'; message: string }
+> {
+  const { data, error } = await supabase
+    .from('quote_cutting_plans')
+    .select('id, kiadas, verzio')
+    .eq('tenant_id', tenantId)
+    .eq('quote_id', quoteId)
+    .eq('machine_id', machineId)
+    .maybeSingle()
+  if (error) {
+    console.error('loadCuttingPlanMeta', error.message)
+    return { ok: false, code: 'db', message: error.message }
+  }
+  if (!data) {
+    return { ok: false, code: 'not_found', message: 'Nincs mentett szabásterv.' }
+  }
+  return {
+    ok: true,
+    id: String(data.id),
+    kiadas: Number(data.kiadas) || 0,
+    verzio: Number(data.verzio) || 1
+  }
+}
+
 export async function loadCuttingPlanKiadasok(
   supabase: SupabaseClient,
   tenantId: string,
@@ -110,9 +171,7 @@ export async function loadCuttingPlanKiadasok(
 > {
   const { data, error } = await supabase
     .from('quote_cutting_plan_kiadasok')
-    .select(
-      'id, plan_id, kiadas, tartalom_hash, plan, csoportok, motor_verzio, panels_fingerprint, kiadta, kiadva'
-    )
+    .select(KIADAS_FULL_SELECT)
     .eq('tenant_id', tenantId)
     .eq('plan_id', planId)
     .order('kiadas', { ascending: false })
@@ -122,19 +181,71 @@ export async function loadCuttingPlanKiadasok(
     return { ok: false, code: 'db', message: error.message }
   }
 
-  const rows: CuttingPlanKiadasRow[] = (data ?? []).map((raw) => ({
-    id: String(raw.id),
-    plan_id: String(raw.plan_id),
-    kiadas: Number(raw.kiadas),
-    tartalom_hash: String(raw.tartalom_hash ?? ''),
-    plan: raw.plan as SzabasSavedPlan,
-    csoportok: (raw.csoportok ?? {}) as Record<string, Csoport[]>,
-    motor_verzio: String(raw.motor_verzio ?? ''),
-    panels_fingerprint: String(raw.panels_fingerprint ?? ''),
-    kiadta: raw.kiadta ? String(raw.kiadta) : null,
-    kiadva: String(raw.kiadva ?? '')
-  }))
+  const rows = (data ?? []).map((raw) =>
+    mapKiadasRow(raw as Record<string, unknown>, true)
+  )
   return { ok: true, rows }
+}
+
+/** Lista UI: nincs plan/csoportok JSON. */
+export async function loadCuttingPlanKiadasokLean(
+  supabase: SupabaseClient,
+  tenantId: string,
+  planId: string
+): Promise<
+  | { ok: true; rows: CuttingPlanKiadasRow[] }
+  | { ok: false; code: 'db'; message: string }
+> {
+  const { data, error } = await supabase
+    .from('quote_cutting_plan_kiadasok')
+    .select(KIADAS_LIST_SELECT)
+    .eq('tenant_id', tenantId)
+    .eq('plan_id', planId)
+    .order('kiadas', { ascending: false })
+
+  if (error) {
+    console.error('loadCuttingPlanKiadasokLean', error.message)
+    return { ok: false, code: 'db', message: error.message }
+  }
+
+  const rows = (data ?? []).map((raw) =>
+    mapKiadasRow(raw as Record<string, unknown>, false)
+  )
+  return { ok: true, rows }
+}
+
+export async function loadCuttingPlanKiadasByNumber(
+  supabase: SupabaseClient,
+  tenantId: string,
+  planId: string,
+  kiadas: number
+): Promise<
+  | { ok: true; row: CuttingPlanKiadasRow }
+  | { ok: false; code: 'not_found' | 'db'; message: string }
+> {
+  const n = Math.floor(Number(kiadas) || 0)
+  if (n < 1) {
+    return { ok: false, code: 'not_found', message: 'Érvénytelen kiadásszám.' }
+  }
+  const { data, error } = await supabase
+    .from('quote_cutting_plan_kiadasok')
+    .select(KIADAS_FULL_SELECT)
+    .eq('tenant_id', tenantId)
+    .eq('plan_id', planId)
+    .eq('kiadas', n)
+    .maybeSingle()
+  if (error) {
+    console.error('loadCuttingPlanKiadasByNumber', error.message)
+    return { ok: false, code: 'db', message: error.message }
+  }
+  if (!data) {
+    return {
+      ok: false,
+      code: 'not_found',
+      message: 'A kiadás snapshotja nem olvasható.'
+    }
+  }
+  return { ok: true, row: mapKiadasRow(data as Record<string, unknown>, true) }
 }
 
 /**

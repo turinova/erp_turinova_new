@@ -6,6 +6,7 @@ import type { OptiEdgeMaterialOption } from '@/lib/opti/queries'
 import type { SzabasSavedPlan } from '@/lib/opti/szabas-plan'
 import {
   enrichPlanForSave,
+  patchPlanGyartasDatum,
   planHasEmbeddedAdat
 } from '@/lib/quotes/cutting-plan-embed'
 
@@ -209,5 +210,30 @@ describe('cutting-plan-embed', () => {
       }
     })
     expect(planHasEmbeddedAdat(enriched)).toBe(true)
+  })
+})
+
+describe('patchPlanGyartasDatum', () => {
+  it('csak a gyártás napját írja, az adat megmarad', () => {
+    const plan = makePlan()
+    const enriched = enrichPlanForSave({
+      plan,
+      panels: [panel],
+      sheetMaterials: [sheet],
+      edgeMaterials: [edge],
+      munkalap: {
+        vevo: 'Teszt',
+        rendeles: 'Q-1',
+        vonalkod: '',
+        gep: 'Sigma',
+        gyartas: '—',
+        gyartasIso: null
+      }
+    })
+    const patched = patchPlanGyartasDatum(enriched, '2026-12-22')
+    expect(patched?.munkalap?.gyartasIso).toBe('2026-12-22')
+    expect(patched?.munkalap?.gyartas).toBe('2026. 12. 22.')
+    expect(patched?.munkalap?.vevo).toBe('Teszt')
+    expect(patched?.materials[0]?.adat).toEqual(enriched.materials[0]?.adat)
   })
 })

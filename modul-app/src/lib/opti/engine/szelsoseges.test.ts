@@ -234,6 +234,7 @@ describe('egész tábla megspórolása', () => {
       gyartas: 'ma',
       kiadas: 1,
       nyomtatva: 'ma',
+      bruttoOsszesen: 0,
       anyagok: [
         {
           nev: 'a',
@@ -241,10 +242,14 @@ describe('egész tábla megspórolása', () => {
           terv: uj.terv,
           beallitas: uj.beallitas,
           adat,
+          boardsCharged: uj.terv.length,
+          chargedSqm: 0,
+          wasteMulti: 1,
           szelezesselSporolt: plan.materials[0].szelezesselSporolt
         }
       ]
     })
-    expect(html).toContain('10 MM SZÉLEZÉS, 1 TÁBLÁVAL KEVESEBB')
+    expect(html).toContain('<span class="sep neg">SZÉLEZÉS 10 mm</span>')
+    expect(html).not.toContain('TÁBLÁVAL KEVESEBB')
   })
 })

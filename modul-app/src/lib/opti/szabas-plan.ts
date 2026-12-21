@@ -88,6 +88,12 @@ export type SzabasMaterialPlan = {
   cimkeHiba?: string
   /** Lapvastagság mm — munkalap / gépfájl. */
   vastagsagMm?: number
+  /** Ajánlat összesítő: teljes táblaként árazott db. Mentéskor beágyazva. */
+  boardsCharged?: number
+  /** Ajánlat összesítő: panel_area charged m² (waste már benne). */
+  chargedSqm?: number
+  /** Ajánlat hulladékszorzó — a kiírt m² = chargedSqm / wasteMulti. */
+  wasteMulti?: number
   /** Első kiadáskori alapnév (r nélkül); átütemezés nem változtatja. */
   gepfajl?: GepfajlMeta
 }
@@ -96,6 +102,8 @@ export type SzabasMaterialPlan = {
 export type SzabasPlanMunkalap = {
   vevo: string
   munka?: string
+  vevoTelefon?: string
+  vevoEmail?: string
   rendeles: string
   vonalkod: string
   gep: string
@@ -108,6 +116,10 @@ export type SzabasPlanMunkalap = {
     hosszM: number
   }>
   cegNev?: string
+  /** Komplett ajánlat bruttó végösszege, mentéskor befagyasztva. */
+  bruttoOsszesen?: number
+  /** Ajánlat összesítő szolgáltatásai, csak mennyiség. Mentéskor befagyasztva. */
+  szolgaltatasok?: import('@/lib/opti/engine/munkalap').MunkalapSzolgaltatas[]
 }
 
 /** Egy ajánlat mentett szabásterve egy konkrét géphez. */

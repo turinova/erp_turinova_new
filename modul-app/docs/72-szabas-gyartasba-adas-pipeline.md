@@ -16,6 +16,8 @@
 
 `panelsStale` + mentési zsákutca javítva: friss **optimize** mentés nem bukik `PANELS_STALE`-en; sikeres opti után a stale flag törlődik. Manual mentés stale mellett továbbra is tiltott.
 
+Ha a tételek tényleg változtak: a sávban és a primary helyén **Optimalizálás újra**. Megerősítés: „A kézi módosítások elvesznek. Újraszámolod a jelenlegi tételekre?” Utána új terv készül a jelenlegi panelekre. A korábbi kiadás megmarad. `in_production` után a következő lépés az **Újra kiadás**; `ordered` státuszban a **Gyártásba adás**.
+
 ---
 
 ## 2. Turinova vs Korpusz
@@ -50,8 +52,10 @@ Ha a DB-pipeline **bármely** lépése hibázik: **nincs új kiadás-snapshot**,
 
 ### Best-effort utána (nincs rollback)
 
-4. Munkalap nyomtatás (dátum már megvan → nincs „nincs gyártás napja” confirm)  
-5. Kiküldés gépmappába — **kézi gépnél kihagyva**. Hiba / ZIP → `in_production` + **„Nincs gépre küldve”** amíg nincs sikeres `gepre_kuldve_*`
+4. Kiküldés gépmappába — **kézi gépnél kihagyva**. Hiba / ZIP → `in_production` + **„Nincs gépre küldve”** amíg nincs sikeres `gepre_kuldve_*`  
+5. Munkalap nyomtatás (dátum már megvan → nincs „nincs gyártás napja” confirm)
+
+Prepare: ha a plan már embedelt, csak a gyártás napját írja be (nincs újra `getQuoteForOptiEdit`). A DB hívás fetch (`/api/quotes/cutting-plan`), nem Server Action — a lap nem frissül a mappaírás közben. `router.refresh()` a pipeline végén.
 
 Gomb előfeltétel = mai gépfájl / Kiküldés tiltások (stale, régi motor, cimke élhiba, …); tooltip indoklással.
 
@@ -65,7 +69,7 @@ Gomb előfeltétel = mai gépfájl / Kiküldés tiltások (stale, régi motor, c
 | `ordered`, pipeline-kész | **Gyártásba adás** |
 | dirty + menthető | **Mentés** (rövid ideig) |
 | `in_production`, van kiadás **és** terv nem módosult | **Munkalap** (újranyomtatás); újra küldés = másodlagos **Kiküldés** |
-| `in_production`, nincs kiadás ezen a gépen **vagy** terv módosult | **Újra kiadás** (Mentés → új Kiadás → munkalap → Kiküldés; kézinél nincs Küldés). Confirm: új kiadás, gépfájlok felülíródnak |
+| `in_production`, nincs kiadás ezen a gépen **vagy** terv módosult | **Újra kiadás** (Mentés → új Kiadás → Kiküldés → munkalap; kézinél nincs Küldés). Confirm: új kiadás, gépfájlok felülíródnak |
 
 **Terv módosult** = `dirty` **VAGY** mentett `tartalom_hash` ≠ utolsó kiadás hash.
 
@@ -91,7 +95,7 @@ Külön **Kiadás** / **Kiküldés** gomb **nincs** a topbaron.
 
 - Mindig a `gyartasba_adas_turinova` RPC-n megy (új gép + meglévő / módosított `production_date` → újraszámolt `planned_ready_date`), hogy a `production_machine_id` is frissüljön.
 - R-B (Korpusz) továbbra is tiltva — klasszikus ablak.
-- Utána best-effort: munkalap → Kiküldés az **új** gépre.
+- Utána best-effort: Kiküldés az **új** gépre → munkalap.
 
 **Plan sor mezők** (`quote_cutting_plans`):
 
@@ -109,11 +113,35 @@ Külön **Kiadás** / **Kiküldés** gomb **nincs** a topbaron.
 
 ## 6. Nem változik
 
-Adatmodell alap (`quote_cutting_plans`, kiadások, Újra küldendő), gépfájlnév, munkalap tartalom, vonalkód-szabály, Kész, Átadás, L1c suggest (`37` §3). Korpusz Módosítás dialógus.
+Adatmodell alap (`quote_cutting_plans`, kiadások, Újra küldendő), gépfájlnév, vonalkód-szabály, Kész, Átadás, L1c suggest (`37` §3). Korpusz Módosítás dialógus. Munkalap 1. lap: Megrendelő alatt `Tel.:` / `E-mail:`; anyag-összesítőben anyagonkénti vágáshossz és Összesen sor ([15](15-print-and-documents.md)).
 
 ---
 
-## 7. Elfogadás
+## 7. Sebességmérés (baseline)
+
+Confirm → mappa: a konzol `[gyartasba-perf]` és `window.__turinovaLastGyartasbaPerf`.
+
+| Mark | Jelentés |
+|---|---|
+| `t0_confirm` | Pipeline indul (dialógus Gyártásba adás) |
+| `t1_save` | Mentés kész / nem dirty |
+| `t2_db` | DB pipeline vissza (fetch) |
+| `t3_list` | Kiadás sor a válaszból (nincs külön lista roundtrip) |
+| `t4_export` | Gépfájlok legenerálva (FSA előtt) |
+| `t5_folder` | Mappaírás / ZIP / kihagyás kész |
+| `t6_print` | Munkalap hívás kész |
+| `t7_toast` | Siker toast előtt |
+| `t8_done` | Pipeline finally |
+
+Származtatott: `untilFolderMs` = t4−t0 (fájlok készen, mappaírás előtt); `folderOnlyMs` = t5−t4; `totalMs` = t7−t0.
+
+Mérés: production build, 3 futás medián. Fixture: S/M/L helyi mappa + M a **gép share**-en. `next dev` nem baseline.
+
+Cél (javaslat, mérés után zárolható): M helyi teljes < 4 s; M-share teljes < 6 s.
+
+---
+
+## 8. Elfogadás
 
 - Turinova `ordered` → térkép → Gyártásba adás (L1c nap) → egy kattintás: kiadás + barcode + munkalap dátummal + (automata) mappa vagy „Nincs gépre küldve” + `in_production`  
 - Kézi: nincs mappaírás, nincs téves figyelmeztetés  

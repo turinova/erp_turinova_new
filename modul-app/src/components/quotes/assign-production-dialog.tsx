@@ -31,7 +31,10 @@ import { Input } from '@/components/ui/input'
 import { MenuSelect } from '@/components/ui/menu-select'
 import type { ProductionMachineOption } from '@/lib/production-machines/queries'
 import { formatShortDay } from '@/lib/partner/order-status-copy'
-import { listQuoteCuttingPlanMachineIdsAction } from '@/lib/quotes/cutting-plan-actions'
+import {
+  cuttingPlanMachineIds,
+  cuttingPlanSuggest
+} from '@/lib/quotes/cutting-plan-client'
 import {
   assignQuoteProduction,
   clearQuoteProduction
@@ -46,7 +49,7 @@ import {
 import { isWorkdayYmd } from '@/lib/orders/late-cutoff'
 import { computeReadyEtaYmd } from '@/lib/quotes/production-eta'
 import { defaultProductionDateIso } from '@/lib/quotes/production-utils'
-import { suggestQuoteProduction } from '@/lib/quotes/suggest-production-action'
+import type { SuggestProductionResult } from '@/lib/quotes/suggest-production-action'
 import type { ProductionSuggestion } from '@/lib/quotes/suggest-production'
 import { normalizeScannerBarcode } from '@/lib/scanner/normalize-wedge'
 
@@ -78,6 +81,8 @@ type AssignProductionDialogProps = {
   }) => Promise<{ ok: true } | { ok: false; message: string }>
   /** Turinova-only dialógus (Korpusz választó rejtve). */
   turinovaOnly?: boolean
+  /** Page-ready után előtöltött L1c javaslat. */
+  prefetchedSuggestion?: SuggestProductionResult | null
 }
 
 function formatWeekdayHu(ymd: string): string {
@@ -126,7 +131,8 @@ export function AssignProductionDialog({
   existing,
   onSuccess,
   turinovaSubmit,
-  turinovaOnly = false
+  turinovaOnly = false,
+  prefetchedSuggestion = null
 }: AssignProductionDialogProps) {
   const router = useRouter()
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -151,6 +157,8 @@ export function AssignProductionDialog({
   const [suggestLoading, setSuggestLoading] = useState(false)
   const [suggestNote, setSuggestNote] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
+  const prefetchRef = useRef(prefetchedSuggestion)
+  prefetchRef.current = prefetchedSuggestion
 
   const hasPlanForSelected = Boolean(
     machineId && planMachineIds.includes(machineId)
@@ -193,15 +201,14 @@ export function AssignProductionDialog({
     }
 
     let cancelled = false
-    void listQuoteCuttingPlanMachineIdsAction(quoteId).then((r) => {
+    void cuttingPlanMachineIds(quoteId).then((r) => {
       if (cancelled || !r.ok) return
       setPlanMachineIds(r.machineIds)
       setMaxKiadas(r.maxKiadas)
     })
 
     if (!isEdit && machines.length > 0) {
-      setSuggestLoading(true)
-      void suggestQuoteProduction(quoteId).then((result) => {
+      const applyResult = (result: SuggestProductionResult) => {
         if (cancelled) return
         setSuggestLoading(false)
         if (!result.ok) {
@@ -221,13 +228,46 @@ export function AssignProductionDialog({
         }
         setProductionDate(s.productionDate)
         setDirty(false)
-      })
+      }
+      const pref = prefetchRef.current
+      if (pref) {
+        applyResult(pref)
+      } else {
+        setSuggestLoading(true)
+        void cuttingPlanSuggest(quoteId).then(applyResult)
+      }
     }
 
     return () => {
       cancelled = true
     }
   }, [open, existing, machines, quoteId, isEdit, existingBarcode, turinovaOnly])
+
+  useEffect(() => {
+    if (!open || isEdit || dirty) return
+    if (!prefetchedSuggestion) return
+    if (suggestion) return
+    if (!prefetchedSuggestion.ok) {
+      setSuggestLoading(false)
+      setSuggestNote(prefetchedSuggestion.message)
+      return
+    }
+    if (!prefetchedSuggestion.suggestion) {
+      setSuggestLoading(false)
+      setSuggestNote(
+        'Nincs automatikus javaslat (hiányzó fm vagy tele a horizont) — válassz kézzel.'
+      )
+      return
+    }
+    const s = prefetchedSuggestion.suggestion
+    setSuggestLoading(false)
+    setSuggestion(s)
+    if (machines.some((m) => m.id === s.machineId)) {
+      setMachineId(s.machineId)
+    }
+    setProductionDate(s.productionDate)
+    setDirty(false)
+  }, [open, isEdit, dirty, prefetchedSuggestion, suggestion, machines])
 
   // Hol készül? alapérték a KIVÁLASZTOTT gépre (ha a user még nem nyúlt hozzá).
   // turinovaOnly (szabástérkép): soha ne ugorjon Korpuszra — pl. Gyuri, ha nincs
@@ -260,7 +300,7 @@ export function AssignProductionDialog({
     setSuggestLoading(true)
     setSuggestNote(null)
     try {
-      const result = await suggestQuoteProduction(quoteId)
+      const result = await cuttingPlanSuggest(quoteId)
       if (!result.ok) {
         setSuggestNote(result.message)
         setSuggestion(null)

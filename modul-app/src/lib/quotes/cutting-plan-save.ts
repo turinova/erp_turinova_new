@@ -62,6 +62,13 @@ export type SaveCuttingPlanDeps = {
   edgeMaterials: OptiEdgeMaterialOption[]
   workshop: WorkshopSettings
   panels: OptiPanelDraft[]
+  /** Ajánlat anyagsor — munkalap Tábla / m². */
+  anyagMennyiseg: Array<{
+    sheetMaterialId: string
+    boardsCharged: number
+    chargedSqm: number
+    wasteMulti: number
+  }>
   existing: CuttingPlanRow | null
   insert: (row: Record<string, unknown>) => Promise<
     | { ok: true; id: string; verzio: number; kiadas: number; updated_at: string }
@@ -196,7 +203,8 @@ export async function saveCuttingPlanCore(
       edgeMaterials: deps.edgeMaterials,
       cimkeByMaterialId: validated.cimkeByMaterialId,
       cimkeHibaByMaterialId: validated.cimkeHibaByMaterialId,
-      munkalap: input.munkalap
+      munkalap: input.munkalap,
+      anyagMennyiseg: deps.anyagMennyiseg
     })
   } catch (e) {
     return {

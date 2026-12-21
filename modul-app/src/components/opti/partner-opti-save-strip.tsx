@@ -37,7 +37,8 @@ export function PartnerOptiSaveStrip({
   initialProjectName,
   initialSessionProjectName,
   onSessionProjectNameChange,
-  onSaveSuccess
+  onSaveSuccess,
+  onPanelsPersisted
 }: {
   customer: PartnerOptiCustomerSnapshot
   companyLabel: string | null
@@ -49,6 +50,7 @@ export function PartnerOptiSaveStrip({
   initialSessionProjectName?: string | null
   onSessionProjectNameChange?: (projectName: string) => void
   onSaveSuccess?: () => void
+  onPanelsPersisted?: (panelIds: string[]) => void
 }) {
   const router = useRouter()
   const href = usePartnerHref()
@@ -89,6 +91,7 @@ export function PartnerOptiSaveStrip({
           ? `Ajánlat frissítve: ${result.quoteNumber}`
           : `Ajánlat mentve: ${result.quoteNumber} (még nem beküldve)`
       )
+      onPanelsPersisted?.(result.panelIds)
       onSaveSuccess?.()
       router.push(`${href(PARTNER_QUOTES_PATH)}/${result.id}`)
       router.refresh()

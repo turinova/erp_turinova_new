@@ -13,8 +13,11 @@ import {
   listOptiEdgeMaterials,
   listOptiSheetMaterials
 } from '@/lib/opti/queries'
+import { optiGabbianiProfile } from '@/lib/opti/opti-gabbiani'
 import { getQuoteForOptiEdit } from '@/lib/quotes/opti-edit'
 import { createClient } from '@/lib/supabase/server'
+import { getWorkshopSettings } from '@/lib/workshop-settings/queries'
+import { workshopToCsikok } from '@/lib/workshop-settings/types'
 
 export const metadata: Metadata = {
   title: 'Opti'
@@ -40,21 +43,34 @@ export default async function OptiPage({
   let customers: Awaited<ReturnType<typeof listCustomersForSelect>> = []
   let initialEdit: Awaited<ReturnType<typeof getQuoteForOptiEdit>> = null
   let editLoadError: string | null = null
+  let savosProfile: ReturnType<typeof optiGabbianiProfile> = null
 
   if (user?.tenantId && !user.isDevSession) {
     const supabase = await createClient()
     if (supabase) {
       try {
-        const [sheets, edges, feeRow, customerRows] = await Promise.all([
-          listOptiSheetMaterials(supabase, user.tenantId),
-          listOptiEdgeMaterials(supabase, user.tenantId),
-          getCuttingFee(supabase, user.tenantId),
-          listCustomersForSelect(supabase, user.tenantId)
-        ])
+        const [sheets, edges, feeRow, customerRows, machineRows, workshop] =
+          await Promise.all([
+            listOptiSheetMaterials(supabase, user.tenantId),
+            listOptiEdgeMaterials(supabase, user.tenantId),
+            getCuttingFee(supabase, user.tenantId),
+            listCustomersForSelect(supabase, user.tenantId),
+            supabase
+              .from('production_machines')
+              .select('id, name, priority, cut_controller, cut_settings, active')
+              .eq('tenant_id', user.tenantId)
+              .eq('active', true)
+              .is('deleted_at', null),
+            getWorkshopSettings(supabase, user.tenantId)
+          ])
         sheetMaterials = sheets
         edgeMaterials = edges
         cuttingFee = toOptiCuttingFeeConfig(feeRow)
         customers = customerRows
+        savosProfile = optiGabbianiProfile(
+          machineRows.data ?? [],
+          workshopToCsikok(workshop)
+        )
 
         if (quoteId) {
           const edit = await getQuoteForOptiEdit(
@@ -126,6 +142,7 @@ export default async function OptiPage({
       edgeMaterials={edgeMaterials}
       cuttingFee={cuttingFee}
       customers={customers}
+      savosProfile={savosProfile}
       initialEdit={initialEdit}
       editLoadError={editLoadError}
     />

@@ -32,10 +32,12 @@ import type { OptiCuttingFeeConfig } from '@/lib/cutting-fees/queries'
 import type { OptiCustomerOption } from '@/lib/customers/queries'
 import { buildOptiQuote } from '@/lib/opti/build-opti-quote'
 import {
-  buildOptimizeRequest,
+  buildSavosOptimizeRequest,
   summarizeOptimizeResults,
   type OptiRunResult
 } from '@/lib/opti/build-optimize-request'
+import type { CutMachineProfile } from '@/lib/opti/machine-profile'
+import { OPTI_GABBIANI_HIANYZIK } from '@/lib/opti/opti-gabbiani'
 import {
   clearOptiSession,
   readOptiSession,
@@ -80,6 +82,7 @@ import {
   type OptiSheetMaterialOption
 } from '@/lib/opti/queries'
 import type { QuoteForOptiEdit } from '@/lib/quotes/opti-edit'
+import { applyPersistedPanelIds } from '@/lib/quotes/snapshot'
 import { cn } from '@/lib/utils'
 
 type EdgeSlot = 'a' | 'b' | 'c' | 'd'
@@ -136,6 +139,8 @@ type OptiWorkspaceClientProps = {
   sheetMaterials: OptiSheetMaterialOption[]
   edgeMaterials: OptiEdgeMaterialOption[]
   cuttingFee: OptiCuttingFeeConfig | null
+  /** Aktív Gabbiani profil a sávos árazáshoz. Null: nincs ilyen gép. */
+  savosProfile: CutMachineProfile | null
   customers: OptiCustomerOption[]
   initialEdit?: QuoteForOptiEdit | null
   editLoadError?: string | null
@@ -161,6 +166,7 @@ export function OptiWorkspaceClient({
   sheetMaterials,
   edgeMaterials,
   cuttingFee,
+  savosProfile,
   customers,
   initialEdit = null,
   editLoadError = null,
@@ -1124,7 +1130,16 @@ export function OptiWorkspaceClient({
     setIsOptimizing(true)
     setOptiError(null)
     try {
-      const body = buildOptimizeRequest(panels, allSheetMaterials)
+      if (!savosProfile) {
+        setOptiError(OPTI_GABBIANI_HIANYZIK)
+        return
+      }
+      const body = buildSavosOptimizeRequest(
+        panels,
+        allSheetMaterials,
+        savosProfile,
+        edgeMaterials
+      )
       if (body.materials.length === 0) {
         setOptiError(
           'Nincs érvényes táblás anyag a panelekhez. Válassz újra anyagot.'
@@ -1134,20 +1149,16 @@ export function OptiWorkspaceClient({
       const response = await fetch('/api/optimize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...body,
-          algorithm: 'ensemble',
-          sortStrategy: 'height'
-        })
+        body: JSON.stringify(body)
       })
       const data = (await response.json()) as
         | OptimizationResult[]
-        | { error?: string }
+        | { error?: string; detail?: string }
 
       if (!response.ok) {
         setOptiError(
-          !Array.isArray(data) && data.error
-            ? data.error
+          !Array.isArray(data)
+            ? data.detail || data.error || 'Az optimalizálás sikertelen.'
             : 'Az optimalizálás sikertelen.'
         )
         return
@@ -1158,6 +1169,20 @@ export function OptiWorkspaceClient({
         return
       }
 
+      const kimaradt = data.flatMap((r) =>
+        (r.unplaced ?? []).map((u) => {
+          const meret = `${Math.round(u.w_mm)} × ${Math.round(u.h_mm)} mm`
+          return u.reason ? `${meret}: ${u.reason}` : meret
+        })
+      )
+      if (kimaradt.length) {
+        setOptiResult(null)
+        setOptiError(
+          `Nem fér fel a táblára. ${kimaradt.join(' · ')}`
+        )
+        return
+      }
+
       shouldScrollToResultsRef.current = true
       setOptiResult(summarizeOptimizeResults(data))
     } catch {
@@ -1165,7 +1190,7 @@ export function OptiWorkspaceClient({
     } finally {
       setIsOptimizing(false)
     }
-  }, [panels, allSheetMaterials, isOptimizing])
+  }, [panels, allSheetMaterials, edgeMaterials, savosProfile, isOptimizing])
 
   function handleEntryKeyDown(e: React.KeyboardEvent) {
     if (e.key !== 'Enter') return
@@ -1797,6 +1822,9 @@ export function OptiWorkspaceClient({
               onSaveSuccess={
                 persistSession ? handleSessionClearedAfterSave : undefined
               }
+              onPanelsPersisted={(panelIds) =>
+                setPanels((prev) => applyPersistedPanelIds(prev, panelIds))
+              }
             />
           ) : null}
           {quoteResult && !isPartner ? (
@@ -1819,6 +1847,9 @@ export function OptiWorkspaceClient({
               }
               onSaveSuccess={
                 persistSession ? handleSessionClearedAfterSave : undefined
+              }
+              onPanelsPersisted={(panelIds) =>
+                setPanels((prev) => applyPersistedPanelIds(prev, panelIds))
               }
             />
           ) : null}

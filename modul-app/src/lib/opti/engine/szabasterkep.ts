@@ -97,6 +97,65 @@ export function elhelyez(t: Tabla, anyag: Beallitas): Rajz {
   return { darabok, maradek: maradek.filter((m) => m.szel > 0.5 && m.mag > 0.5), vagasM: vagas / 1000, sorok };
 }
 
+/**
+ * Egy anyag vágáshossza méterben: minden tábla külön, az `elhelyez().vagasM` szerint.
+ * Azonos, egymásra rakott táblák is táblánként számítanak. Munkalap és szabástérkép ezt használja.
+ */
+export function anyagVagasHosszM(tablak: Tabla[], beallitas: Beallitas): number {
+  let m = 0;
+  for (const t of tablak) m += elhelyez(t, beallitas).vagasM;
+  return m;
+}
+
+/** Vágáshossz felirat: méter, egy tizedes, vessző. Pl. "42,6 m". */
+export function vagasHosszFelirat(m: number): string {
+  return `${m.toFixed(1).replace('.', ',')} m`;
+}
+
+/** A kiírt egy tizedes értékek összege — az összesítő ugyanazt adja, mint a sorok. */
+export function vagasHosszOsszegM(ertekek: number[]): number {
+  return ertekek.reduce((n, m) => n + Number(m.toFixed(1)), 0);
+}
+
+function vagasTized(m: number): number {
+  return Math.round(Number(m.toFixed(1)) * 10);
+}
+
+/**
+ * Táblánkénti tizedméter. Ha a táblánként kerekített értékek összege az anyag
+ * kerekített vágáshossza, azok maradnak; különben a hiányzó tized a legnagyobb törtrészé.
+ */
+export function tablaVagasTizedek(nyers: number[]): number[] {
+  if (!nyers.length) return [];
+  const cel = vagasTized(nyers.reduce((n, m) => n + m, 0));
+  const kerekitett = nyers.map(vagasTized);
+  if (kerekitett.reduce((n, t) => n + t, 0) === cel) return kerekitett;
+  const also = nyers.map((m) => Math.floor(m * 10 + 1e-8));
+  let marad = cel - also.reduce((n, t) => n + t, 0);
+  const ki = also.slice();
+  const sorrend = nyers
+    .map((m, i) => ({ i, tort: m * 10 - Math.floor(m * 10 + 1e-8) }))
+    .sort((a, b) => b.tort - a.tort || a.i - b.i);
+  for (let k = 0; marad > 0 && k < sorrend.length * 4; k++) {
+    ki[sorrend[k % sorrend.length]!.i] += 1;
+    marad -= 1;
+  }
+  const vissza = [...sorrend].reverse();
+  for (let k = 0; marad < 0 && k < vissza.length * 4; k++) {
+    const i = vissza[k % vissza.length]!.i;
+    if (ki[i]! <= 0) continue;
+    ki[i] -= 1;
+    marad += 1;
+  }
+  return ki;
+}
+
+/** Táblánkénti vágáshossz felirat; az összeg az anyag 1. lapi vágáshossza. */
+export function tablaVagasHosszFeliratok(tablak: Tabla[], beallitas: Beallitas): string[] {
+  const nyers = tablak.map((t) => elhelyez(t, beallitas).vagasM);
+  return tablaVagasTizedek(nyers).map((t) => vagasHosszFelirat(t / 10));
+}
+
 // ---------- műveletek: mindig új tervet adnak vissza, az eredetit nem módosítják ----------
 
 export const masol = (t: AnyagTerv): AnyagTerv => structuredClone(t);

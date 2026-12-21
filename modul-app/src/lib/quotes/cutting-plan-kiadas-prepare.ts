@@ -11,12 +11,17 @@ import {
   checkPlanEmbed,
   enrichPlanForSave,
   formatGyartasDatum,
+  patchPlanGyartasDatum,
   type PlanMunkalapFejlec
 } from '@/lib/quotes/cutting-plan-embed'
 import { loadCuttingPlanRow } from '@/lib/quotes/cutting-plan-queries'
+import {
+  loadQuoteBruttoOsszesen,
+  loadQuoteMaterialQtyForMunkalap,
+  loadQuoteSzolgaltatasokForMunkalap
+} from '@/lib/quotes/munkalap-mennyiseg'
 import { getQuoteForOptiEdit } from '@/lib/quotes/opti-edit'
 import { createClient } from '@/lib/supabase/server'
-
 /**
  * Kiadás / Gyártásba adás előkészítés: munkalap embed a planben.
  * NEM hoz létre kiadás-snapshotot.
@@ -68,18 +73,19 @@ export async function prepareKiadasForPipeline(input: {
   let barcode = ''
   if (input.deferBarcodeToRpc) {
     // Meglévő kód a planen / quote-on — új R-T-t az RPC oszt.
-    const { data: quoteRow } = await supabase
-      .from('quotes')
-      .select('barcode')
-      .eq('id', input.quoteId)
-      .eq('tenant_id', tenantId)
-      .maybeSingle()
-    barcode =
-      (planRow.plan.munkalap?.vonalkod || '').trim() ||
-      (typeof quoteRow?.barcode === 'string'
-        ? quoteRow.barcode.trim()
-        : '') ||
-      ''
+    barcode = (planRow.plan.munkalap?.vonalkod || '').trim()
+    if (!barcode) {
+      const { data: quoteRow } = await supabase
+        .from('quotes')
+        .select('barcode')
+        .eq('id', input.quoteId)
+        .eq('tenant_id', tenantId)
+        .maybeSingle()
+      barcode =
+        (typeof quoteRow?.barcode === 'string'
+          ? quoteRow.barcode.trim()
+          : '') || ''
+    }
   } else {
     const { data: barcodeRaw, error: bcErr } = await supabase.rpc(
       'rendeles_vonalkod',
@@ -111,11 +117,62 @@ export async function prepareKiadasForPipeline(input: {
     }
   }
 
-  const [sheetMaterials, edgeMaterials, company] = await Promise.all([
+  // Embed kész: csak a gyártás napját írjuk a fejlécbe — nincs újra-enrich.
+  if (embed.ok && kodOk && wantGyartas && !gyartasAlready) {
+    const patchedBase = patchPlanGyartasDatum(
+      planRow.plan,
+      wantGyartas,
+      input.gyartasLabel
+    )
+    if (patchedBase?.munkalap) {
+      const patched: SzabasSavedPlan = {
+        ...patchedBase,
+        munkalap: {
+          ...patchedBase.munkalap,
+          vonalkod: barcode || patchedBase.munkalap.vonalkod
+        }
+      }
+      const nextVerzio = planRow.verzio + 1
+      const { data, error } = await supabase
+        .from('quote_cutting_plans')
+        .update({
+          plan: patched,
+          verzio: nextVerzio,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', planRow.id)
+        .eq('tenant_id', tenantId)
+        .eq('verzio', planRow.verzio)
+        .select('id, verzio')
+      if (error) {
+        return { ok: false, message: error.message }
+      }
+      if (!data?.length) {
+        return {
+          ok: false,
+          message: 'Közben módosították a tervet. Töltsd be újra.'
+        }
+      }
+      return {
+        ok: true,
+        verzio: nextVerzio,
+        barcode,
+        planId: planRow.id
+      }
+    }
+  }
+
+  const [sheetMaterials, edgeMaterials, company, anyagMennyiseg, bruttoOsszesen, szolgaltatasok] = await Promise.all([
     listOptiSheetMaterials(supabase, tenantId),
     listOptiEdgeMaterials(supabase, tenantId),
-    getTenantCompany(supabase, tenantId).catch(() => null)
+    getTenantCompany(supabase, tenantId).catch(() => null),
+    loadQuoteMaterialQtyForMunkalap(supabase, input.quoteId),
+    loadQuoteBruttoOsszesen(supabase, input.quoteId),
+    loadQuoteSzolgaltatasokForMunkalap(supabase, input.quoteId)
   ])
+  if (bruttoOsszesen == null) {
+    return { ok: false, message: 'Hiányzik az ajánlat bruttó végösszege.' }
+  }
   const quoteEdit = await getQuoteForOptiEdit(
     supabase,
     tenantId,
@@ -150,6 +207,14 @@ export async function prepareKiadasForPipeline(input: {
   const munkalap: PlanMunkalapFejlec = {
     vevo,
     munka: existing?.munka ?? (quoteEdit.project_name?.trim() || undefined),
+    vevoTelefon:
+      existing?.vevoTelefon?.trim() ||
+      quoteEdit.customer?.mobile?.trim() ||
+      undefined,
+    vevoEmail:
+      existing?.vevoEmail?.trim() ||
+      quoteEdit.customer?.email?.trim() ||
+      undefined,
     rendeles:
       existing?.rendeles?.trim() ||
       quoteEdit.order_number?.trim() ||
@@ -162,7 +227,13 @@ export async function prepareKiadasForPipeline(input: {
       formatGyartasDatum(gyartasIso),
     gyartasIso,
     elzarok: existing?.elzarok,
-    cegNev: existing?.cegNev ?? company?.name ?? undefined
+    cegNev: existing?.cegNev ?? company?.name ?? undefined,
+    bruttoOsszesen,
+    ...(szolgaltatasok != null
+      ? { szolgaltatasok }
+      : existing?.szolgaltatasok != null
+        ? { szolgaltatasok: existing.szolgaltatasok }
+        : {})
   }
 
   let enriched: SzabasSavedPlan
@@ -172,7 +243,8 @@ export async function prepareKiadasForPipeline(input: {
       panels: quoteEdit.panels,
       sheetMaterials,
       edgeMaterials,
-      munkalap
+      munkalap,
+      anyagMennyiseg
     })
   } catch (e) {
     return {

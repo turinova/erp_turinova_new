@@ -6,7 +6,6 @@ import {
   computeProductionSuggestion,
   type ProductionSuggestion
 } from '@/lib/quotes/suggest-production'
-
 export type SuggestProductionResult =
   | { ok: true; suggestion: ProductionSuggestion | null }
   | { ok: false; message: string }

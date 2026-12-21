@@ -227,17 +227,21 @@ export async function computeProductionSuggestion(
 ): Promise<ProductionSuggestion | null> {
   const today = budapestTodayYmd()
   const horizonEnd = addDaysYmd(today, SUGGEST_HORIZON_DAYS + 14)
-  const calendar = await loadWorkCalendar(supabase, tenantId, today, horizonEnd)
+  const [calendar, machineRes, fm, slipMap] = await Promise.all([
+    loadWorkCalendar(supabase, tenantId, today, horizonEnd),
+    supabase
+      .from('production_machines')
+      .select(
+        'id, name, usage_limit_per_day, machine_type, priority, max_job_fm'
+      )
+      .eq('tenant_id', tenantId)
+      .eq('active', true)
+      .is('deleted_at', null),
+    loadQuoteCuttingAndEdgeFm(supabase, quoteId),
+    loadMachineSlips(supabase, tenantId)
+  ])
   const startDay = nextWorkdayAfter(today, calendar)
-
-  const { data: machineRows, error: machineError } = await supabase
-    .from('production_machines')
-    .select(
-      'id, name, usage_limit_per_day, machine_type, priority, max_job_fm'
-    )
-    .eq('tenant_id', tenantId)
-    .eq('active', true)
-    .is('deleted_at', null)
+  const { data: machineRows, error: machineError } = machineRes
 
   if (machineError || !machineRows?.length) return null
 
@@ -255,10 +259,7 @@ export async function computeProductionSuggestion(
 
   if (machines.length === 0) return null
 
-  const { cuttingFm, edgeFm } = await loadQuoteCuttingAndEdgeFm(
-    supabase,
-    quoteId
-  )
+  const { cuttingFm, edgeFm } = fm
   if (!(cuttingFm > 0)) return null
   const hasEdge = edgeFm > 0
 
@@ -322,7 +323,6 @@ export async function computeProductionSuggestion(
     m.set(mid, (m.get(mid) ?? 0) + fm)
   }
 
-  const slipMap = await loadMachineSlips(supabase, tenantId)
   const slipByMachineId = slipsRecord(slipMap)
 
   const slot = pickProductionSlot({

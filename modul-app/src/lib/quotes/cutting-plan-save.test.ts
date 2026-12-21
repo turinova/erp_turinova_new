@@ -243,6 +243,20 @@ function baseDeps(
     edgeMaterials: [edgeAbs],
     workshop: { ...WORKSHOP_SETTINGS_DEFAULT },
     panels: [panel({ id: 'p1' })],
+    anyagMennyiseg: [
+      {
+        sheetMaterialId: 'mat-1',
+        boardsCharged: 1,
+        chargedSqm: 0,
+        wasteMulti: 1
+      },
+      {
+        sheetMaterialId: 'mat-2',
+        boardsCharged: 1,
+        chargedSqm: 0,
+        wasteMulti: 1
+      }
+    ],
     existing: over.existing === undefined ? null : over.existing,
     insert: async () => ({
       ok: true,

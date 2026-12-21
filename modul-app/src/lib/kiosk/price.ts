@@ -16,10 +16,17 @@ import {
 } from '@/lib/cutting-fees/queries'
 import { buildOptiQuote } from '@/lib/opti/build-opti-quote'
 import {
-  buildOptimizeRequest,
+  buildSavosOptimizeRequest,
   summarizeOptimizeResults,
-  type OptiRunResult
+  type OptiRunResult,
+  type SavosOptimizeRequest
 } from '@/lib/opti/build-optimize-request'
+import {
+  OPTI_GABBIANI_HIANYZIK,
+  optiGabbianiProfile
+} from '@/lib/opti/opti-gabbiani'
+import { getWorkshopSettings } from '@/lib/workshop-settings/queries'
+import { workshopToCsikok } from '@/lib/workshop-settings/types'
 import type { OptimizationResult } from '@/lib/opti/optimization-types'
 import type { OptiPanelDraft } from '@/lib/opti/panel-draft'
 import type {
@@ -222,18 +229,14 @@ export type KioskPriceFailure = {
 }
 
 async function runOptimizeEngine(
-  body: ReturnType<typeof buildOptimizeRequest>
+  body: SavosOptimizeRequest
 ): Promise<OptimizationResult[]> {
   const { NextRequest } = await import('next/server')
   const { POST } = await import('@/app/api/optimize/route')
   const req = new NextRequest('http://localhost/api/optimize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...body,
-      algorithm: 'ensemble',
-      sortStrategy: 'height'
-    })
+    body: JSON.stringify(body)
   })
   const res = await POST(req)
   const data = (await res.json()) as OptimizationResult[] | { error?: string }
@@ -313,11 +316,28 @@ export async function buildKioskCartQuote(
     }
   }
 
-  const [sheets, edges, cuttingFeeRow] = await Promise.all([
+  const [sheets, edges, cuttingFeeRow, machineRows, workshop] = await Promise.all([
     listOptiSheetMaterials(admin, tenantId),
     listOptiEdgeMaterials(admin, tenantId),
-    getCuttingFee(admin, tenantId)
+    getCuttingFee(admin, tenantId),
+    admin
+      .from('production_machines')
+      .select('id, name, priority, cut_controller, cut_settings, active')
+      .eq('tenant_id', tenantId)
+      .eq('active', true)
+      .is('deleted_at', null),
+    getWorkshopSettings(admin, tenantId)
   ])
+  const savosProfile = optiGabbianiProfile(
+    machineRows.data ?? [],
+    workshopToCsikok(workshop)
+  )
+  if (!savosProfile) {
+    return {
+      ok: false,
+      error: { code: 'optimize', message: OPTI_GABBIANI_HIANYZIK }
+    }
+  }
 
   const sheetById = new Map(sheets.map((s) => [s.id, s]))
   for (const line of lines) {
@@ -368,7 +388,12 @@ export async function buildKioskCartQuote(
     panels.some((p) => p.sheetMaterialId === s.id)
   )
 
-  const optimizeBody = buildOptimizeRequest(panels, usedSheets)
+  const optimizeBody = buildSavosOptimizeRequest(
+    panels,
+    usedSheets,
+    savosProfile,
+    edges
+  )
   if (optimizeBody.materials.length === 0) {
     return {
       ok: false,
