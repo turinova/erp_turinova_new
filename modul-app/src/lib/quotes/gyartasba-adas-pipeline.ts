@@ -95,26 +95,30 @@ export async function gyartasbaAdasTurinovaAction(input: {
   }
 
   const today = budapestTodayYmd()
-  const [{ cuttingFm, edgeFm }, calendar, slips] = await Promise.all([
-    loadQuoteCuttingAndEdgeFm(supabase, input.quoteId),
-    loadWorkCalendar(
-      supabase,
-      tenantId,
-      productionDate < today ? productionDate : today,
-      addDaysYmd(productionDate, 21)
-    ),
-    loadMachineSlips(supabase, tenantId)
-  ])
-  const machineSlip = slips.get(machine.id as string)?.slipWorkdays ?? 0
-  const plannedReadyDate = computeReadyEtaYmd({
-    productionDate,
-    fm: cuttingFm,
-    hasEdge: edgeFm > 0,
-    machineType: machine.machine_type === 'manual' ? 'manual' : 'auto',
-    slipWorkdays: machineSlip,
-    todayYmd: today,
-    calendar
-  })
+  // A kész dátum számítása párhuzamosan fut a kiadás előkészítésével; az RPC előtt megvárjuk.
+  const plannedReadyDatePromise = (async () => {
+    const [{ cuttingFm, edgeFm }, calendar, slips] = await Promise.all([
+      loadQuoteCuttingAndEdgeFm(supabase, input.quoteId),
+      loadWorkCalendar(
+        supabase,
+        tenantId,
+        productionDate < today ? productionDate : today,
+        addDaysYmd(productionDate, 21)
+      ),
+      loadMachineSlips(supabase, tenantId)
+    ])
+    const machineSlip = slips.get(machine.id as string)?.slipWorkdays ?? 0
+    return computeReadyEtaYmd({
+      productionDate,
+      fm: cuttingFm,
+      hasEdge: edgeFm > 0,
+      machineType: machine.machine_type === 'manual' ? 'manual' : 'auto',
+      slipWorkdays: machineSlip,
+      todayYmd: today,
+      calendar
+    })
+  })()
+  plannedReadyDatePromise.catch(() => {})
 
   const pipeline = await runGyartasbaDbPipeline({
     saveIfNeeded: async () => ({ ok: true }),
@@ -129,6 +133,7 @@ export async function gyartasbaAdasTurinovaAction(input: {
         deferBarcodeToRpc: true
       }),
     kiadasAndAssignAtomic: async ({ planId, verzio }) => {
+      const plannedReadyDate = await plannedReadyDatePromise
       const { data, error } = await supabase.rpc('gyartasba_adas_turinova', {
         p_plan_id: planId,
         p_verzio: verzio,
@@ -166,13 +171,16 @@ export async function gyartasbaAdasTurinovaAction(input: {
     }
   }
 
+  const plannedReadyDate = await plannedReadyDatePromise
+
+  let naploPromise: PromiseLike<unknown> = Promise.resolve()
   if (input.suggestionSnapshot) {
     const snap = input.suggestionSnapshot
     const accepted =
       snap.machineId === input.machineId &&
       snap.productionDate === productionDate
     if (accepted && productionDate !== today) {
-      await supabase.from('production_suggestion_events').insert({
+      naploPromise = supabase.from('production_suggestion_events').insert({
         tenant_id: tenantId,
         quote_id: input.quoteId,
         suggested_machine_id: snap.machineId,
@@ -187,12 +195,12 @@ export async function gyartasbaAdasTurinovaAction(input: {
     }
   }
 
-  const meta = await loadCuttingPlanMeta(
-    supabase,
-    tenantId,
-    input.quoteId,
-    input.machineId
-  )
+  const [, meta] = await Promise.all([
+    Promise.resolve(naploPromise).catch((e: unknown) => {
+      console.error('production_suggestion_events', e)
+    }),
+    loadCuttingPlanMeta(supabase, tenantId, input.quoteId, input.machineId)
+  ])
   if (!meta.ok) {
     return {
       ok: false,

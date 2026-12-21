@@ -78,7 +78,9 @@ type AssignProductionDialogProps = {
     productionMachineId: string
     productionDate: string
     suggestionSnapshot: import('@/lib/quotes/production-actions').SuggestionSnapshot | null
-  }) => Promise<{ ok: true } | { ok: false; message: string }>
+  }) => Promise<
+    { ok: true } | { ok: false; message: string; cancelled?: boolean }
+  >
   /** Turinova-only dialógus (Korpusz választó rejtve). */
   turinovaOnly?: boolean
   /** Page-ready után előtöltött L1c javaslat. */
@@ -366,6 +368,7 @@ export function AssignProductionDialog({
           suggestionSnapshot
         })
         if (!result.ok) {
+          if (result.cancelled) return
           setError(result.message)
           toast.error(result.message)
           return

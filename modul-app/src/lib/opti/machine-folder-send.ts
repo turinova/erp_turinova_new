@@ -163,12 +163,43 @@ export type WriteExportResult = {
   listCount: number
 }
 
+/** Egyszerre ennyi fájlművelet fut egy mappában (hálózati mappánál a késleltetés a szűk keresztmetszet). */
+export const MAPPA_PARHUZAM = 5
+
+/** Korlátozott párhuzamosság. Az első hiba után új elemet nem indít; a hibát továbbdobja. */
+export async function poolban<T>(
+  elemek: T[],
+  max: number,
+  fn: (elem: T) => Promise<void>
+): Promise<void> {
+  let kov = 0
+  let hiba: unknown = null
+  const dolgozo = async () => {
+    while (hiba === null && kov < elemek.length) {
+      const e = elemek[kov++]!
+      try {
+        await fn(e)
+      } catch (err) {
+        if (hiba === null) hiba = err
+      }
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(max, elemek.length || 1)) }, dolgozo)
+  )
+  if (hiba !== null) throw hiba
+}
+
 /**
  * Programfájlok → verify → lista. Eltérő létező fájlnál megáll, lista nem íródik.
+ * Előellenőrzés minden fájlra írás előtt: eltérő létező fájlnál egy fájl sem íródik ki.
+ * A programok egymással párhuzamosan (max MAPPA_PARHUZAM), a lista csak akkor indul,
+ * ha minden program visszaellenőrzése sikerült.
  */
 export async function writeExportFilesToDirs(
   files: ExportFile[],
-  dirs: { program: DirAdapter; list: DirAdapter }
+  dirs: { program: DirAdapter; list: DirAdapter },
+  opts: { parhuzam?: number } = {}
 ): Promise<WriteExportResult> {
   const programs: { name: string; data: Uint8Array }[] = []
   const lists: { name: string; data: Uint8Array }[] = []
@@ -187,25 +218,29 @@ export async function writeExportFilesToDirs(
   if (!programs.length) {
     throw new Error('Nincs programfájl a küldéshez.')
   }
+  const parhuzam = Math.max(1, opts.parhuzam ?? MAPPA_PARHUZAM)
 
   let written = 0
   let skippedSame = 0
 
-  async function writeOne(
-    dir: DirAdapter,
-    name: string,
-    data: Uint8Array
-  ): Promise<void> {
-    const existing = await dir.readFileBytes(name)
-    if (existing) {
-      if (bytesEqual(existing, data)) {
-        skippedSame += 1
-        return
-      }
-      throw new Error(
-        `Létező, eltérő tartalmú fájl — nem írom felül: ${name}`
-      )
+  type Elem = { name: string; data: Uint8Array; kihagy?: boolean }
+
+  async function ellenoriz(dir: DirAdapter, e: Elem): Promise<void> {
+    const existing = await dir.readFileBytes(e.name)
+    if (!existing) return
+    if (bytesEqual(existing, e.data)) {
+      e.kihagy = true
+      skippedSame += 1
+      return
     }
+    throw new Error(
+      `Létező, eltérő tartalmú fájl — nem írom felül: ${e.name}`
+    )
+  }
+
+  async function writeOne(dir: DirAdapter, e: Elem): Promise<void> {
+    if (e.kihagy) return
+    const { name, data } = e
     await dir.writeFileBytes(name, data)
     const back = await dir.readFileBytes(name)
     if (!back || !bytesEqual(back, data)) {
@@ -216,12 +251,22 @@ export async function writeExportFilesToDirs(
     written += 1
   }
 
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
   try {
-    for (const p of programs) {
-      await writeOne(dirs.program, p.name, p.data)
-    }
-    for (const l of lists) {
-      await writeOne(dirs.list, l.name, l.data)
+    const pElemek: Elem[] = programs.map((p) => ({ ...p }))
+    const lElemek: Elem[] = lists.map((l) => ({ ...l }))
+    await Promise.all([
+      poolban(pElemek, parhuzam, (e) => ellenoriz(dirs.program, e)),
+      poolban(lElemek, parhuzam, (e) => ellenoriz(dirs.list, e))
+    ])
+    await poolban(pElemek, parhuzam, (e) => writeOne(dirs.program, e))
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    await poolban(lElemek, parhuzam, (e) => writeOne(dirs.list, e))
+    const t2 = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (typeof console !== 'undefined') {
+      console.debug(
+        `[gepre-iras] ${programs.length} program ${Math.round(t1 - t0)} ms, ${lists.length} lista ${Math.round(t2 - t1)} ms (párhuzam ${parhuzam})`
+      )
     }
   } catch (e) {
     if (
@@ -248,6 +293,24 @@ export async function writeExportFilesToDirs(
     skippedSame,
     programCount: programs.length,
     listCount: lists.length
+  }
+}
+
+export type MappaHandlek = {
+  program: FileSystemDirectoryHandle
+  list: FileSystemDirectoryHandle
+}
+
+/**
+ * A két mappa engedélye sorban: program, majd lista.
+ * A kattintás kezelőjében, már meglévő handle-ökkel kell meghívni.
+ */
+export async function mappaEngedelySorban(m: MappaHandlek): Promise<boolean> {
+  try {
+    if (!(await ensureDirPermission(m.program))) return false
+    return await ensureDirPermission(m.list)
+  } catch {
+    return false
   }
 }
 

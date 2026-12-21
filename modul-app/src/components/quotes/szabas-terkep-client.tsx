@@ -181,6 +181,7 @@ import {
   exportFilesToSentEntries,
   formatSendSuccess,
   formatZipFallback,
+  mappaEngedelySorban,
   removeExportFilesFromDirs,
   writeExportFilesToDirs
 } from '@/lib/opti/machine-folder-send'
@@ -624,6 +625,21 @@ export function SzabasTerkepClient({
     meta: DbPlanMeta
   } | null>(null)
   const dbVerzioRef = useRef<number | null>(null)
+  /** Kattintáskor indított mappa-engedélykérés. */
+  const mappaEngedelyRef = useRef<Promise<boolean> | null>(null)
+  /** Gépenként a mappa-handle-ök, hogy kattintáskor await nélkül lehessen engedélyt kérni. */
+  const mappaCacheRef = useRef<
+    Map<string, import('@/lib/opti/machine-folder-store').StoredMachineFolders>
+  >(new Map())
+  const dirtyMasGepResolve = useRef<((ok: boolean) => void) | null>(null)
+  const [dirtyMasGepOpen, setDirtyMasGepOpen] = useState(false)
+  const [dirtyMasGepSzoveg, setDirtyMasGepSzoveg] = useState('')
+  /** Másik gép kiadása után a képernyő nem mentett terve — refresh/boot ne dobja el. */
+  const keptDirtyRef = useRef<{
+    machineId: string
+    plan: SzabasSavedPlan
+    csoportok: Record<string, Csoport[]>
+  } | null>(null)
   const loadGenRef = useRef(0)
 
   useEffect(() => {
@@ -655,6 +671,26 @@ export function SzabasTerkepClient({
   }, [gepfajlMenuOpen, zipMenuOpen])
 
   useEffect(() => {
+    if (!canUseDirectoryPicker()) return
+    let cancelled = false
+    void (async () => {
+      for (const m of machines) {
+        try {
+          const row = await loadMachineFolders(m.id)
+          if (cancelled) return
+          if (row) mappaCacheRef.current.set(m.id, row)
+          else mappaCacheRef.current.delete(m.id)
+        } catch {
+          /* ignore */
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [machines])
+
+  useEffect(() => {
     let cancelled = false
     async function checkFolders() {
       if (!machineId || !canUseDirectoryPicker()) {
@@ -663,6 +699,8 @@ export function SzabasTerkepClient({
       }
       try {
         const row = await loadMachineFolders(machineId)
+        if (row) mappaCacheRef.current.set(machineId, row)
+        else mappaCacheRef.current.delete(machineId)
         if (!cancelled) setMachineFoldersReady(Boolean(row))
       } catch {
         if (!cancelled) setMachineFoldersReady(false)
@@ -1014,6 +1052,9 @@ export function SzabasTerkepClient({
       clearPlanStorage(quoteId)
       clearAllKeziSessionsForQuote(quoteId)
       setSavedPlan(cleanPlan)
+      if (keptDirtyRef.current?.machineId === machineId) {
+        keptDirtyRef.current = null
+      }
       if (result.unchanged) {
         toast.message('Nincs változás')
       }
@@ -1180,6 +1221,21 @@ export function SzabasTerkepClient({
             hydrateKezi: false
           })
           setSaveError(PANELS_STALE_MSG)
+          return
+        }
+        const kept = keptDirtyRef.current
+        if (kept && kept.machineId === machine.id) {
+          showPlanOnCanvas(kept.plan, {
+            dirty: false,
+            csoportok: kept.csoportok,
+            alapPlan: loaded.alapPlan,
+            hydrateKezi: false
+          })
+          setCleanSnapshot({
+            plan: structuredClone(loaded.plan),
+            csoportok: structuredClone(loaded.csoportok)
+          })
+          void refreshKiadasList()
           return
         }
         showPlanOnCanvas(loaded.plan, {
@@ -1413,15 +1469,17 @@ export function SzabasTerkepClient({
     setVagasiNezet('terv')
   }, [selectedMaterialId, selectedBoardId])
 
-  function controllerLabel(): string {
-    const k = selectedMachine?.cut_controller
+  function controllerLabel(gepId: string | null = machineId): string {
+    const gep = machines.find((m) => m.id === gepId) ?? selectedMachine
+    const k = gep?.cut_controller
     if (k === 'sigma') return 'Sigma'
     if (k === 'gabbiani') return 'Gabbiani'
-    return selectedMachine?.name?.trim() || 'gép'
+    return gep?.name?.trim() || 'gép'
   }
 
   async function ensureKiadasRowSnapshot(
-    row: CuttingPlanKiadasRow
+    row: CuttingPlanKiadasRow,
+    gepId: string | null = machineId
   ): Promise<CuttingPlanKiadasRow | null> {
     if (
       row.snapshotLoaded !== false &&
@@ -1429,10 +1487,10 @@ export function SzabasTerkepClient({
     ) {
       return row
     }
-    if (!machineId) return null
+    if (!gepId) return null
     const loaded = await cuttingPlanLoadKiadasSnapshot(
       quoteId,
-      machineId,
+      gepId,
       row.kiadas
     )
     if (!loaded.ok) {
@@ -1448,9 +1506,10 @@ export function SzabasTerkepClient({
   async function exportFilesFromKiadasRow(
     row: CuttingPlanKiadasRow,
     latestKiadas: number,
-    materialId?: string
+    materialId?: string,
+    gepId: string | null = machineId
   ) {
-    const full = await ensureKiadasRowSnapshot(row)
+    const full = await ensureKiadasRowSnapshot(row, gepId)
     if (!full) throw new Error('A kiadás snapshotja nem olvasható.')
     return exportMachineFilesFromKiadas({
       row: full,
@@ -1489,10 +1548,41 @@ export function SzabasTerkepClient({
    * Gépre írás, ha van mappa + engedély; különben ZIP tartalék.
    * Csak legutolsó kiadás.
    */
+  function mappaEngedelyElore(gepId: string | null | undefined) {
+    mappaEngedelyRef.current = null
+    if (!gepId || !canUseDirectoryPicker()) return
+    const cached = mappaCacheRef.current.get(gepId)
+    mappaEngedelyRef.current = cached
+      ? mappaEngedelySorban(cached)
+      : loadMachineFolders(gepId)
+          .then((row) => {
+            if (!row) return false
+            mappaCacheRef.current.set(gepId, row)
+            return mappaEngedelySorban(row)
+          })
+          .catch(() => false)
+  }
+
+  function kerdezDirtyMasGep(szoveg: string): Promise<boolean> {
+    setDirtyMasGepSzoveg(szoveg)
+    setDirtyMasGepOpen(true)
+    return new Promise((resolve) => {
+      dirtyMasGepResolve.current = resolve
+    })
+  }
+
+  function zarDirtyMasGep(ok: boolean) {
+    setDirtyMasGepOpen(false)
+    const resolve = dirtyMasGepResolve.current
+    dirtyMasGepResolve.current = null
+    resolve?.(ok)
+  }
+
   async function sendOrZipFromKiadasRow(
     row: CuttingPlanKiadasRow,
     latestKiadas: number,
-    materialId?: string
+    materialId?: string,
+    gepId: string | null = machineId
   ): Promise<'sent' | 'zip'> {
     if (row.kiadas < latestKiadas) {
       throw new Error('ÉRVÉNYTELEN, van újabb kiadás — küldés tilos.')
@@ -1500,12 +1590,13 @@ export function SzabasTerkepClient({
     const { files, warnings, zipBase } = await exportFilesFromKiadasRow(
       row,
       latestKiadas,
-      materialId
+      materialId,
+      gepId
     )
     gyartasbaPerfMark('t4_export')
     const zipName = `${zipBase ?? 'gepfajl'}.zip`
 
-    if (!machineId || !canUseDirectoryPicker()) {
+    if (!gepId || !canUseDirectoryPicker()) {
       await downloadExportFilesAsZip(files, zipName)
       const reason = !canUseDirectoryPicker()
         ? 'böngésző nem támogatja'
@@ -1516,7 +1607,7 @@ export function SzabasTerkepClient({
       return 'zip'
     }
 
-    const stored = await loadMachineFolders(machineId)
+    const stored = await loadMachineFolders(gepId)
     if (!stored) {
       await downloadExportFilesAsZip(files, zipName)
       const msg = formatZipFallback({
@@ -1528,6 +1619,10 @@ export function SzabasTerkepClient({
       return 'zip'
     }
 
+    if (mappaEngedelyRef.current) {
+      await mappaEngedelyRef.current.catch(() => false)
+      mappaEngedelyRef.current = null
+    }
     const progOk = await ensureDirPermission(stored.program)
     const listOk = await ensureDirPermission(stored.list)
     if (!progOk || !listOk) {
@@ -1550,7 +1645,7 @@ export function SzabasTerkepClient({
         list: directoryHandleToAdapter(stored.list)
       })
       const ok = formatSendSuccess({
-        machineLabel: controllerLabel(),
+        machineLabel: controllerLabel(gepId),
         programCount: result.programCount
       })
       toast.success(ok)
@@ -1563,7 +1658,7 @@ export function SzabasTerkepClient({
       gyartasbaPerfMark('t5_folder')
       const marked = await cuttingPlanMarkSent({
         quoteId,
-        machineId,
+        machineId: gepId,
         kiadas: row.kiadas,
         files: exportFilesToSentEntries(files)
       })
@@ -1619,6 +1714,7 @@ export function SzabasTerkepClient({
   }
 
   async function handleSendToMachine(scope: 'material' | 'all') {
+    mappaEngedelyElore(machineId)
     setExportError(null)
     setSendBusy(true)
     try {
@@ -2264,9 +2360,10 @@ export function SzabasTerkepClient({
 
   async function printKiadasMunkalap(
     row: CuttingPlanKiadasRow,
-    vonalkodFallback?: string | null
+    vonalkodFallback?: string | null,
+    gepId: string | null = machineId
   ) {
-    const full = await ensureKiadasRowSnapshot(row)
+    const full = await ensureKiadasRowSnapshot(row, gepId)
     if (!full) throw new Error('A kiadás snapshotja nem olvasható.')
     const nevInput = {
       vevo: full.plan.munkalap?.vevo ?? customerName,
@@ -2315,38 +2412,71 @@ export function SzabasTerkepClient({
     productionMachineId: string
     productionDate: string
     suggestionSnapshot: import('@/lib/quotes/production-actions').SuggestionSnapshot | null
-  }): Promise<{ ok: true } | { ok: false; message: string }> {
+  }): Promise<
+    { ok: true } | { ok: false; message: string; cancelled?: boolean }
+  > {
     gyartasbaPerfStart('gyartasba')
+    mappaEngedelyElore(input.productionMachineId)
+    const kiadottGepId = input.productionMachineId
+    const masikGep = Boolean(machineId && kiadottGepId !== machineId)
     try {
-      if (!savedPlan) {
-        return { ok: false, message: 'Nincs mentett terv ehhez a géphez.' }
-      }
-      if (input.productionMachineId !== machineId) {
-        setMachineId(input.productionMachineId)
-      }
-      if (dirty) {
-        const saved = await persistPlan({
-          plan: savedPlan,
-          csoportok: csoportokById,
-          source: 'manual'
-        })
-        if (!saved) {
-          return {
-            ok: false,
-            message: 'Mentés sikertelen — gyártásba adás megszakítva.'
+      let expectedVerzio: number | null = null
+      if (!masikGep) {
+        if (!savedPlan) {
+          return { ok: false, message: 'Nincs mentett terv ehhez a géphez.' }
+        }
+        if (dirty) {
+          const saved = await persistPlan({
+            plan: savedPlan,
+            csoportok: csoportokById,
+            source: 'manual'
+          })
+          if (!saved) {
+            return {
+              ok: false,
+              message: 'Mentés sikertelen — gyártásba adás megszakítva.'
+            }
           }
         }
+        expectedVerzio = dbVerzioRef.current
+        if (expectedVerzio == null) {
+          return { ok: false, message: 'Nincs mentett terv verzió.' }
+        }
+      } else {
+        if (dirty) {
+          const kepernyoGep =
+            selectedMachine?.name?.trim() || 'képernyő gépe'
+          const dialogGep =
+            machines.find((m) => m.id === kiadottGepId)?.name?.trim() ||
+            'választott gép'
+          const tovabb = await kerdezDirtyMasGep(
+            `A(z) ${kepernyoGep} terven nem mentett módosítás van — ez nem kerül a(z) ${dialogGep} kiadásába.`
+          )
+          if (!tovabb) {
+            return { ok: false, message: '', cancelled: true }
+          }
+        }
+        const loaded = await cuttingPlanLoad(quoteId, kiadottGepId)
+        if (!loaded.ok) {
+          return {
+            ok: false,
+            message:
+              loaded.code === 'not_found'
+                ? 'Nincs mentett terv ehhez a géphez.'
+                : loaded.message
+          }
+        }
+        expectedVerzio = loaded.verzio
       }
-      gyartasbaPerfMark('t1_save')
-      const expectedVerzio = dbVerzioRef.current
       if (expectedVerzio == null) {
         return { ok: false, message: 'Nincs mentett terv verzió.' }
       }
+      gyartasbaPerfMark('t1_save')
       setKiadasBusy(true)
       try {
         const r = await cuttingPlanGyartasba({
           quoteId,
-          machineId: input.productionMachineId,
+          machineId: kiadottGepId,
           productionDate: input.productionDate,
           expectedVerzio,
           suggestionSnapshot: input.suggestionSnapshot
@@ -2355,26 +2485,34 @@ export function SzabasTerkepClient({
         if (!r.ok) {
           return { ok: false, message: r.message }
         }
-        dbVerzioRef.current = r.verzio
-        setDbMeta((prev) =>
-          prev
-            ? { ...prev, kiadas: r.kiadas, verzio: r.verzio }
-            : {
-                verzio: r.verzio,
-                kiadas: r.kiadas,
-                panelsFingerprint: '',
-                tartalomHash: '',
-                alapPlan: savedPlan
-              }
-        )
-        setKiadasRows((prev) => [
-          r.row,
-          ...prev.filter((row) => row.kiadas !== r.kiadas)
-        ])
+        if (!masikGep) {
+          dbVerzioRef.current = r.verzio
+          setDbMeta((prev) =>
+            prev
+              ? { ...prev, kiadas: r.kiadas, verzio: r.verzio }
+              : {
+                  verzio: r.verzio,
+                  kiadas: r.kiadas,
+                  panelsFingerprint: '',
+                  tartalomHash: '',
+                  alapPlan: savedPlan!
+                }
+          )
+          setKiadasRows((prev) => [
+            r.row,
+            ...prev.filter((row) => row.kiadas !== r.kiadas)
+          ])
+        }
         gyartasbaPerfMark('t3_list')
 
-        if (!isManualMachine && canExportThisMachine) {
-          const send = await sendOrZipFromKiadasRow(r.row, r.kiadas)
+        const kiadottGep = machines.find((m) => m.id === kiadottGepId) ?? null
+        if (kiadottGep && canExportMachineFiles(kiadottGep)) {
+          const send = await sendOrZipFromKiadasRow(
+            r.row,
+            r.kiadas,
+            undefined,
+            kiadottGepId
+          )
           if (send === 'zip') {
             toast.message('Nincs gépre küldve — ZIP letöltve / mappa hiányzik.')
           }
@@ -2385,7 +2523,7 @@ export function SzabasTerkepClient({
         gyartasbaPerfMark('t5_folder')
 
         try {
-          await printKiadasMunkalap(r.row, r.barcode)
+          await printKiadasMunkalap(r.row, r.barcode, kiadottGepId)
         } catch (e) {
           toast.message(
             e instanceof Error
@@ -2395,6 +2533,18 @@ export function SzabasTerkepClient({
         }
         gyartasbaPerfMark('t6_print')
         gyartasbaPerfMark('t7_toast')
+        if (masikGep && dirty && machineId && savedPlan) {
+          keptDirtyRef.current = {
+            machineId,
+            plan: {
+              ...savedPlan,
+              csikokKihagy,
+              overridesByMaterialId
+            },
+            csoportok: csoportokById
+          }
+        }
+        if (masikGep) setMachineId(kiadottGepId)
         router.refresh()
         return { ok: true }
       } finally {
@@ -2457,6 +2607,7 @@ export function SzabasTerkepClient({
 
   async function confirmUjraKiadas() {
     if (!savedPlan || !machineId) return
+    mappaEngedelyElore(machineId)
     const dateForRpc =
       pendingUjraDate?.trim() || productionDate?.trim() || ''
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateForRpc)) {
@@ -2913,6 +3064,7 @@ export function SzabasTerkepClient({
     setDbMeta(last.meta)
     dbVerzioRef.current = last.meta.verzio
     setSaveError(null)
+    keptDirtyRef.current = null
     clearAllKeziSessionsForQuote(quoteId)
   }
 
@@ -5120,6 +5272,19 @@ export function SzabasTerkepClient({
           clearAllKeziSessionsForQuote(quoteId)
           void runOptimizeAndMaybeSave()
         }}
+      />
+
+      <ConfirmDialog
+        open={dirtyMasGepOpen}
+        onOpenChange={(open) => {
+          if (!open) zarDirtyMasGep(false)
+        }}
+        title="Nem mentett módosítás"
+        description={dirtyMasGepSzoveg}
+        confirmLabel="Kiadás folytatása"
+        cancelLabel="Mégse"
+        variant="primary"
+        onConfirm={() => zarDirtyMasGep(true)}
       />
 
       <ConfirmDialog

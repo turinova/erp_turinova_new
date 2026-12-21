@@ -31,6 +31,7 @@ export default defineConfig({
       'src/lib/quotes/opti-panel-persist.test.ts',
       'src/lib/quotes/munkalap-mennyiseg.test.ts',
       'src/lib/quotes/gyartasba-adas-pipeline-core.test.ts',
+      'src/lib/quotes/cutting-plan-elavult.test.ts',
       'src/lib/quotes/gyartasba-adas-perf.test.ts',
       'src/lib/quotes/cutting-plan-embed.test.ts',
       'src/lib/quotes/quote-barcode.test.ts',

@@ -14,6 +14,8 @@ import {
   patchPlanGyartasDatum,
   type PlanMunkalapFejlec
 } from '@/lib/quotes/cutting-plan-embed'
+import { panelsFingerprint } from '@/lib/opti/cutting-plan-hash'
+import { elavultTervKiadaskor } from '@/lib/quotes/cutting-plan-elavult'
 import { loadCuttingPlanRow } from '@/lib/quotes/cutting-plan-queries'
 import {
   loadQuoteBruttoOsszesen,
@@ -68,6 +70,44 @@ export async function prepareKiadasForPipeline(input: {
       ok: false,
       message: 'Közben módosították a tervet. Töltsd be újra.'
     }
+  }
+
+  const [sheetForFp, machineForFp] = await Promise.all([
+    listOptiSheetMaterials(supabase, tenantId),
+    supabase
+      .from('production_machines')
+      .select('name')
+      .eq('id', input.machineId)
+      .eq('tenant_id', tenantId)
+      .maybeSingle()
+  ])
+  const quoteForFp = await getQuoteForOptiEdit(
+    supabase,
+    tenantId,
+    planRow.quote_id,
+    sheetForFp,
+    [],
+    { loadPanelsWhenLocked: true }
+  )
+  if (!quoteForFp) {
+    return {
+      ok: false,
+      message: 'A rendelés tételei nem olvashatók a kiadás előtt.'
+    }
+  }
+  const grainByMaterialId: Record<string, boolean> = {}
+  for (const s of sheetForFp) grainByMaterialId[s.id] = Boolean(s.grain_direction)
+  const gepNev =
+    (typeof machineForFp.data?.name === 'string' && machineForFp.data.name.trim()) ||
+    planRow.plan.machineName ||
+    'gép'
+  const elavult = elavultTervKiadaskor(
+    planRow.panels_fingerprint,
+    panelsFingerprint({ panels: quoteForFp.panels, grainByMaterialId }),
+    gepNev
+  )
+  if (elavult) {
+    return { ok: false, message: elavult }
   }
 
   let barcode = ''

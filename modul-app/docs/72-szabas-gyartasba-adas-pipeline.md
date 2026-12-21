@@ -39,8 +39,8 @@ Dialógus: meglévő **L1c javasló** (gép + nap + várható kész). Nap defaul
 
 RPC: `gyartasba_adas_turinova` (`20261083` / guard `20261084`).
 
-1. Mentés, ha dirty (kliens)  
-2. Prepare: gyártás nap a planben — **vonalkódot nem oszt** (`deferBarcodeToRpc`)  
+1. Mentés, ha dirty **és** a dialógus gépe a képernyő gépe. Ha a dialógus másik gépet választ: a képernyő piszkos terve nem mentődik a másik gépre. Látható figyelmeztetés: „A(z) {képernyő gépe} terven nem mentett módosítás van — ez nem kerül a(z) {dialógus gépe} kiadásába.” Folytatás csak megerősítéssel; a képernyő módosítása a saját gépén megmarad, a frissítés sem dobja el és nem menti a másik gépre. A kiadás a másik gép már mentett tervére és annak verziójára megy. Nincs mentett terv: „Nincs mentett terv ehhez a géphez.”  
+2. Prepare: a mentett terv `panels_fingerprint` egyezzen a mostani tételek fingerprintjével. Eltérésnél nincs kiadás: „A(z) {gép} terve elavult — nyisd meg és optimalizáld újra.” Utána gyártás nap a planben — **vonalkódot nem oszt** (`deferBarcodeToRpc`)  
 3. Atomi RPC:  
    - `p_machine_id` = `plan.machine_id` (különben hiba)  
    - R-B barcode → hiba (Korpusz → klasszikus ablak)  
@@ -52,10 +52,10 @@ Ha a DB-pipeline **bármely** lépése hibázik: **nincs új kiadás-snapshot**,
 
 ### Best-effort utána (nincs rollback)
 
-4. Kiküldés gépmappába — **kézi gépnél kihagyva**. Hiba / ZIP → `in_production` + **„Nincs gépre küldve”** amíg nincs sikeres `gepre_kuldve_*`  
+4. Kiküldés a **kiadott gép** mappájába — **kézi gépnél kihagyva**. A mappaengedély a kattintáskor, sorban indul (program, majd lista). A programok és a listák legfeljebb 5-ösével íródnak; a lista csak akkor, ha minden program visszaolvasása sikerült. Eltérő létező fájlnál egy fájl sem íródik ki. Hiba / ZIP → `in_production` + **„Nincs gépre küldve”** amíg nincs sikeres `gepre_kuldve_*`  
 5. Munkalap nyomtatás (dátum már megvan → nincs „nincs gyártás napja” confirm)
 
-Prepare: ha a plan már embedelt, csak a gyártás napját írja be (nincs újra `getQuoteForOptiEdit`). A DB hívás fetch (`/api/quotes/cutting-plan`), nem Server Action — a lap nem frissül a mappaírás közben. `router.refresh()` a pipeline végén.
+Prepare: a fingerprint-ellenőrzéshez a mostani tételeket mindig beolvassa. Ha a plan már embedelt, utána csak a gyártás napját írja be. A DB hívás fetch (`/api/quotes/cutting-plan`), nem Server Action — a lap nem frissül a mappaírás közben. `router.refresh()` a pipeline végén. A képernyő gépe a sikeres kiadás után vált a dialógus gépére, nem előtte.
 
 Gomb előfeltétel = mai gépfájl / Kiküldés tiltások (stale, régi motor, cimke élhiba, …); tooltip indoklással.
 

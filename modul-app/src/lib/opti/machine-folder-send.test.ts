@@ -13,6 +13,7 @@ import {
   toExportBytes,
   warnFolderChoice,
   writeExportFilesToDirs,
+  poolban,
   type DirAdapter
 } from '@/lib/opti/machine-folder-send'
 
@@ -194,5 +195,108 @@ describe('exportFilesToSentEntries / removeExportFilesFromDirs', () => {
     expect(r.removed).toEqual(['a.012', 'missing.012'])
     expect(r.failed).toEqual(['job.012'])
     expect(program.files.has('a.012')).toBe(false)
+  })
+})
+
+describe('writeExportFilesToDirs – párhuzamos írás', () => {
+  function lassuDir(name: string, kesesMs: number) {
+    const d = mockDir(name)
+    let fut = 0
+    let csucs = 0
+    const iro = d.writeFileBytes.bind(d)
+    d.writeFileBytes = async (n, data) => {
+      fut++
+      csucs = Math.max(csucs, fut)
+      await new Promise((r) => setTimeout(r, kesesMs))
+      await iro(n, data)
+      fut--
+    }
+    return Object.assign(d, { csucs: () => csucs })
+  }
+  const prg = (n: number): ExportFile[] =>
+    Array.from({ length: n }, (_, i) => ({ nev: `xPrg/p${i}.xPrg`, tartalom: `P${i}` }))
+
+  it('a programok párhuzamosan íródnak, legfeljebb a megadott számban', async () => {
+    const program = lassuDir('xPrg', 15)
+    const list = mockDir('xMix')
+    const r = await writeExportFilesToDirs(
+      [...prg(12), { nev: 'xMix/m.xMix', tartalom: 'M' }],
+      { program, list },
+      { parhuzam: 4 }
+    )
+    expect(r.written).toBe(13)
+    expect(program.csucs()).toBe(4)
+    expect(program.files.size).toBe(12)
+  })
+
+  it('a lista csak az összes program után íródik', async () => {
+    const sorrend: string[] = []
+    const program = lassuDir('xPrg', 10)
+    const pIro = program.writeFileBytes
+    program.writeFileBytes = async (n, d) => {
+      await pIro(n, d)
+      sorrend.push(n)
+    }
+    const list = mockDir('xMix')
+    const lIro = list.writeFileBytes.bind(list)
+    list.writeFileBytes = async (n, d) => {
+      sorrend.push(n)
+      await lIro(n, d)
+    }
+    await writeExportFilesToDirs([...prg(7), { nev: 'xMix/m.xMix', tartalom: 'M' }], { program, list })
+    expect(sorrend.at(-1)).toBe('m.xMix')
+    expect(sorrend.indexOf('m.xMix')).toBe(7)
+  })
+
+  it('egy program visszaolvasási hibája: a lista nem íródik', async () => {
+    const program = mockDir('xPrg')
+    const olvas = program.readFileBytes.bind(program)
+    program.readFileBytes = async (n) => (n === 'p3.xPrg' && program.files.has(n) ? new Uint8Array([0]) : olvas(n))
+    const list = mockDir('xMix')
+    await expect(
+      writeExportFilesToDirs([...prg(8), { nev: 'xMix/m.xMix', tartalom: 'M' }], { program, list })
+    ).rejects.toThrow('Visszaolvasás hibás')
+    expect(list.files.size).toBe(0)
+  })
+
+  it('létező eltérő program: hiba, a lista nem íródik', async () => {
+    const program = mockDir('xPrg')
+    program.files.set('p2.xPrg', new TextEncoder().encode('MAS'))
+    const list = mockDir('xMix')
+    await expect(
+      writeExportFilesToDirs([...prg(6), { nev: 'xMix/m.xMix', tartalom: 'M' }], { program, list })
+    ).rejects.toThrow('Létező, eltérő tartalmú')
+    expect(list.files.size).toBe(0)
+  })
+
+  it('a második program eltérése: az első sem kerül ki', async () => {
+    const program = mockDir('xPrg')
+    program.files.set('p1.xPrg', new TextEncoder().encode('MAS'))
+    const list = mockDir('xMix')
+    await expect(
+      writeExportFilesToDirs([...prg(3), { nev: 'xMix/m.xMix', tartalom: 'M' }], { program, list })
+    ).rejects.toThrow('Létező, eltérő tartalmú')
+    expect(program.files.has('p0.xPrg')).toBe(false)
+    expect(program.files.has('p2.xPrg')).toBe(false)
+    expect(list.files.size).toBe(0)
+  })
+})
+
+describe('poolban', () => {
+  it('minden elem lefut, hiba után nem indul új', async () => {
+    const lefutott: number[] = []
+    await expect(
+      poolban([1, 2, 3, 4, 5, 6], 2, async (n) => {
+        if (n === 2) throw new Error('x')
+        await new Promise((r) => setTimeout(r, 5))
+        lefutott.push(n)
+      })
+    ).rejects.toThrow('x')
+    expect(lefutott.length).toBeLessThan(6)
+    const ok: number[] = []
+    await poolban([1, 2, 3], 5, async (n) => {
+      ok.push(n)
+    })
+    expect(ok.sort()).toEqual([1, 2, 3])
   })
 })
