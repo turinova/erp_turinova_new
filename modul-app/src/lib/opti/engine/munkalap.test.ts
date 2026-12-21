@@ -271,7 +271,7 @@ describe('munkalap', () => {
     expect(tabla).not.toContain('<th class=')
     expect(h).toContain('th{font-size:3mm;font-weight:700')
     expect(h).toContain('.ossz td.vh{text-align:right;font-weight:700;font-size:4.6mm}')
-    expect(h).toContain('.ossz td.m2{text-align:right;font-weight:700;font-size:7mm}')
+    expect(h).toContain('.ossz td.m2{text-align:right;font-weight:700;font-size:4.6mm}')
     expect(h).toContain('.ossz tr.sum td.m2{font-size:4.6mm;line-height:6mm}')
     expect(h).toContain('.ossz tr.sum .nagy{font-size:4.6mm;line-height:6mm}')
     expect(h).toContain('.ossz tr.sum td{height:7mm;max-height:7mm;padding-top:0;padding-bottom:0;line-height:6mm')
@@ -578,5 +578,30 @@ describe('munkalap', () => {
     const tized = elIgenyTizedek(nyers)
     expect(tized.reduce((n, t) => n + t, 0)).toBe(275)
     expect(tized.map((t) => (t / 10).toFixed(1)).join('+')).toBe('6.4+3.3+4.8+1.5+0.8+3.1+4.1+3.5')
+  })
+
+  it('vevő példány élzáró összesítő: Jel és Kikészítve nélkül, a műhelyen megvan', () => {
+    const h = munkalapHtml({ ...lap, elzarok: [{ anyag: 'Próba <18>', elzaro: 'ABS-22/2', jel: 'ABS2', hosszM: 12.04 }] })
+    const [vevo, muhely] = h.split('</article>')
+    expect(vevo).toContain('<table class="elz ev"><tr><th>Anyag</th><th>Élzáró</th><th>Kell</th></tr>')
+    expect(vevo).toContain('<td>ABS-22/2</td><td class="n">12,1 m</td></tr>')
+    expect(vevo).not.toContain('<th>Jel</th>')
+    expect(vevo).not.toContain('Kikészítve')
+    expect(muhely).toContain('<th>Anyag</th><th>Jel</th><th>Élzáró</th><th>Kell</th><th>Kikészítve</th>')
+    expect(muhely).toContain('<td class="p"><u></u></td>')
+  })
+
+  it('átvétel: az ünnepi / rendkívüli nyitvatartás nem kerül a lapra', () => {
+    const h = munkalapHtml({ ...lap, atvetel: { nev: 'Cég', nyitvatartas: 'H–P 8:00–17:00', nyitvatartasMegjegyzes: 'December 24. – január 2. zárva.' } })
+    expect(h).toContain('Nyitvatartás: H–P 8:00–17:00')
+    expect(h).not.toContain('December 24.')
+    expect(munkalapHtml({ ...lap, atvetel: { nyitvatartasMegjegyzes: 'Zárva' } })).not.toContain('class="atvetel"')
+  })
+
+  it('szabáslista: a számok egy alapvonalon, a fejlécek az értékekhez igazítva', () => {
+    const h = munkalapHtml(lap)
+    expect(h).toContain('.lista td{height:5.6mm;line-height:5mm;vertical-align:middle}')
+    expect(h).toContain('.lista th:nth-child(2),.lista th:nth-child(3){text-align:right}')
+    expect(h).toContain('.lista th:nth-child(4),.lista th:nth-child(5){text-align:center}')
   })
 })
