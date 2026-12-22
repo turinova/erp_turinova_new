@@ -187,6 +187,42 @@ export async function loadCuttingPlanKiadasok(
   return { ok: true, rows }
 }
 
+/**
+ * Az adott terv legnagyobb kiadása. A tervsor `kiadas` mezője csak azt dönti el,
+ * hogy van-e egyáltalán kiadás; a hash a kiadástábla utolsó sorából jön.
+ */
+export async function loadLatestKiadasHash(
+  supabase: SupabaseClient,
+  tenantId: string,
+  planId: string,
+  planKiadas: number
+): Promise<
+  | { ok: true; latest: { kiadas: number; tartalomHash: string } | null }
+  | { ok: false; code: 'db'; message: string }
+> {
+  if (planKiadas < 1) return { ok: true, latest: null }
+  const { data, error } = await supabase
+    .from('quote_cutting_plan_kiadasok')
+    .select('kiadas, tartalom_hash')
+    .eq('tenant_id', tenantId)
+    .eq('plan_id', planId)
+    .order('kiadas', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) {
+    console.error('loadLatestKiadasHash', error.message)
+    return { ok: false, code: 'db', message: error.message }
+  }
+  if (!data) return { ok: true, latest: null }
+  return {
+    ok: true,
+    latest: {
+      kiadas: Number(data.kiadas) || 0,
+      tartalomHash: String(data.tartalom_hash ?? '')
+    }
+  }
+}
+
 /** Lista UI: nincs plan/csoportok JSON. */
 export async function loadCuttingPlanKiadasokLean(
   supabase: SupabaseClient,

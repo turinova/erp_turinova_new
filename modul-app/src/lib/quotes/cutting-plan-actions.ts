@@ -31,7 +31,8 @@ import {
   loadCuttingPlanKiadasByNumber,
   loadCuttingPlanKiadasokLean,
   loadCuttingPlanMeta,
-  loadCuttingPlanRow
+  loadCuttingPlanRow,
+  loadLatestKiadasHash
 } from '@/lib/quotes/cutting-plan-queries'
 import {
   saveCuttingPlanCore,
@@ -242,6 +243,8 @@ export async function loadCuttingPlanAction(
       tartalomHash: string
       source: 'optimize' | 'manual'
       motorVerzio: string
+      latestKiadas: { kiadas: number; tartalomHash: string } | null
+      latestKiadasError: string | null
     }
   | { ok: false; code: 'not_found' | 'auth' | 'db'; message: string }
 > {
@@ -262,18 +265,26 @@ export async function loadCuttingPlanAction(
   )
   if (!loaded.ok) return loaded
   const r = loaded.row
+  const latest = await loadLatestKiadasHash(
+    supabase,
+    user.tenantId,
+    r.id,
+    r.kiadas
+  )
   return {
     ok: true,
     id: r.id,
     verzio: r.verzio,
-    kiadas: r.kiadas,
+    kiadas: latest.ok && latest.latest ? latest.latest.kiadas : r.kiadas,
     plan: r.plan,
     alapPlan: r.alap_plan,
     csoportok: r.csoportok,
     panelsFingerprint: r.panels_fingerprint,
     tartalomHash: r.tartalom_hash,
     source: r.source,
-    motorVerzio: r.motor_verzio
+    motorVerzio: r.motor_verzio,
+    latestKiadas: latest.ok ? latest.latest : null,
+    latestKiadasError: latest.ok ? null : latest.message
   }
 }
 

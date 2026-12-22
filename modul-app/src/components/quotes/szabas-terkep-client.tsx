@@ -129,6 +129,14 @@ import {
   setGepreTorlesPendingAction
 } from '@/lib/quotes/cutting-plan-actions'
 import {
+  szabasKiadasPrimaryVar,
+  szabasKiadasValaszErvenyes,
+  szabasUjraKiadasNeeded,
+  szabasUjrakiadasKihagyMappa,
+  type KiadasInfoAllapot,
+  type LatestKiadas
+} from '@/lib/quotes/szabas-terkep-primary'
+import {
   cuttingPlanGyartasba,
   cuttingPlanListKiadas,
   cuttingPlanLoad,
@@ -607,6 +615,14 @@ export function SzabasTerkepClient({
 
   /** DB mentés meta (verzió, kiadás, fingerprint). */
   const [dbMeta, setDbMeta] = useState<DbPlanMeta | null>(null)
+  const [latestKiadas, setLatestKiadas] = useState<LatestKiadas | null>(null)
+  const [kiadasInfo, setKiadasInfo] = useState<KiadasInfoAllapot>('loading')
+  const [kiadasInfoError, setKiadasInfoError] = useState<string | null>(null)
+  const [kiadasListaHiba, setKiadasListaHiba] = useState<string | null>(null)
+  const [kiadasRowsMachineId, setKiadasRowsMachineId] = useState<string | null>(
+    null
+  )
+  const [kiadasBetoltesKulcs, setKiadasBetoltesKulcs] = useState(0)
   /** Utoljára mentett / tiszta állapot — ehhez viszonyítjuk a módosulást. */
   const [cleanSnapshot, setCleanSnapshot] = useState<{
     plan: SzabasSavedPlan
@@ -657,6 +673,8 @@ export function SzabasTerkepClient({
     csoportok: Record<string, Csoport[]>
   } | null>(null)
   const loadGenRef = useRef(0)
+  const machineIdRef = useRef(machineId)
+  machineIdRef.current = machineId
   const optimizeAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -1218,6 +1236,12 @@ export function SzabasTerkepClient({
       setSavedPlan(null)
       setCsikokKihagy([])
       setDbMeta(null)
+      setLatestKiadas(null)
+      setKiadasInfo('ready')
+      setKiadasInfoError(null)
+      setKiadasListaHiba(null)
+      setKiadasRows([])
+      setKiadasRowsMachineId(null)
       dbVerzioRef.current = null
       lastSavedRef.current = null
       return
@@ -1247,12 +1271,39 @@ export function SzabasTerkepClient({
       setErrorMessage(null)
       setSaveError(null)
       setPanelsStale(false)
+      setLatestKiadas(null)
+      setKiadasInfo(dbPersistable ? 'loading' : 'ready')
+      setKiadasInfoError(null)
+      setKiadasListaHiba(null)
+      setKiadasRows([])
+      setKiadasRowsMachineId(null)
 
+      const listPromise = dbPersistable
+        ? cuttingPlanListKiadas(quoteId, machine.id)
+        : null
       const loaded = await cuttingPlanLoad(quoteId, machine.id)
-      if (cancelled || loadGenRef.current !== gen) return
+      if (
+        !szabasKiadasValaszErvenyes({
+          cancelled,
+          requestGen: gen,
+          currentGen: loadGenRef.current,
+          requestMachineId: machine.id,
+          currentMachineId: machineIdRef.current
+        })
+      ) {
+        return
+      }
       fagyasValtasTervBetoltve()
 
       if (loaded.ok) {
+        setLatestKiadas(loaded.latestKiadas)
+        if (loaded.latestKiadasError) {
+          setKiadasInfo('error')
+          setKiadasInfoError(loaded.latestKiadasError)
+        } else {
+          setKiadasInfo('ready')
+          setKiadasInfoError(null)
+        }
         const stale = loaded.panelsFingerprint !== currentPanelsFp
         setPanelsStale(stale)
         const meta: DbPlanMeta = {
@@ -1278,6 +1329,7 @@ export function SzabasTerkepClient({
             hydrateKezi: false
           })
           setSaveError(PANELS_STALE_MSG)
+          void applyKiadasLista(listPromise, gen, machine.id, cancelled)
           requestAnimationFrame(() => {
             requestAnimationFrame(() => fagyasValtasElsoRajz())
           })
@@ -1295,7 +1347,7 @@ export function SzabasTerkepClient({
             plan: structuredClone(loaded.plan),
             csoportok: structuredClone(loaded.csoportok)
           })
-          void refreshKiadasList()
+          void applyKiadasLista(listPromise, gen, machine.id, cancelled)
           requestAnimationFrame(() => {
             requestAnimationFrame(() => fagyasValtasElsoRajz())
           })
@@ -1307,12 +1359,23 @@ export function SzabasTerkepClient({
           alapPlan: loaded.alapPlan,
           hydrateKezi: true
         })
-        void refreshKiadasList()
+        void applyKiadasLista(listPromise, gen, machine.id, cancelled)
         requestAnimationFrame(() => {
           requestAnimationFrame(() => fagyasValtasElsoRajz())
         })
         return
       }
+
+      if (loaded.code === 'db' || loaded.code === 'auth') {
+        setKiadasInfo('error')
+        setKiadasInfoError(loaded.message)
+        setStatus('error')
+        setErrorMessage(loaded.message)
+        return
+      }
+      setLatestKiadas(null)
+      setKiadasInfo('ready')
+      setKiadasInfoError(null)
 
       // Nincs DB: localStorage — draft/előnézetben tiszta baseline, különben piszkozat
       const cached = loadPlanFromStorage(quoteId)
@@ -1365,7 +1428,8 @@ export function SzabasTerkepClient({
     quoteId,
     machineId,
     machineReady,
-    dbPersistable
+    dbPersistable,
+    kiadasBetoltesKulcs
   ])
 
   async function reoptimizeMaterials(
@@ -1531,6 +1595,12 @@ export function SzabasTerkepClient({
     setHistoryById({})
     setVagasiNezet('terv')
     setDbMeta(null)
+    setLatestKiadas(null)
+    setKiadasInfo('loading')
+    setKiadasInfoError(null)
+    setKiadasListaHiba(null)
+    setKiadasRows([])
+    setKiadasRowsMachineId(null)
     dbVerzioRef.current = null
     lastSavedRef.current = null
     setSaveError(null)
@@ -1827,12 +1897,13 @@ export function SzabasTerkepClient({
         return
       }
       const latest =
+        latestKiadas?.kiadas ??
         dbMeta?.kiadas ??
-        (kiadasRows.length
-          ? Math.max(...kiadasRows.map((r) => r.kiadas))
+        (aktualisKiadasRows.length
+          ? Math.max(...aktualisKiadasRows.map((r) => r.kiadas))
           : 0)
       const row =
-        kiadasRows.find((r) => r.kiadas === latest) ?? null
+        aktualisKiadasRows.find((r) => r.kiadas === latest) ?? null
       if (!row || latest < 1) {
         setExportError('Nincs kiadás — előbb add ki a tervet.')
         return
@@ -2369,25 +2440,39 @@ export function SzabasTerkepClient({
     return n > 0 ? n : waitingCount
   }, [anyagTervById, waitingCount])
 
-  const latestKiadasRow = useMemo(() => {
-    if (!kiadasRows.length) return null
-    const latest = dbMeta?.kiadas ?? Math.max(...kiadasRows.map((r) => r.kiadas))
-    return kiadasRows.find((r) => r.kiadas === latest) ?? kiadasRows[0] ?? null
-  }, [kiadasRows, dbMeta?.kiadas])
-
-  /** dirty VAGY mentett hash ≠ utolsó kiadás hash */
-  const tervModosultVsKiadas = Boolean(
-    dirty ||
-      (dbMeta &&
-        dbMeta.kiadas >= 1 &&
-        latestKiadasRow &&
-        dbMeta.tartalomHash !== latestKiadasRow.tartalom_hash)
+  const aktualisKiadasRows = useMemo(
+    () =>
+      kiadasRowsMachineId && kiadasRowsMachineId === machineId ? kiadasRows : [],
+    [kiadasRows, kiadasRowsMachineId, machineId]
   )
+
+  const latestKiadasRow = useMemo(() => {
+    if (!aktualisKiadasRows.length) return null
+    const latest =
+      latestKiadas?.kiadas ??
+      dbMeta?.kiadas ??
+      Math.max(...aktualisKiadasRows.map((r) => r.kiadas))
+    return (
+      aktualisKiadasRows.find((r) => r.kiadas === latest) ??
+      aktualisKiadasRows[0] ??
+      null
+    )
+  }, [aktualisKiadasRows, dbMeta?.kiadas, latestKiadas?.kiadas])
+
   /** in_production: nincs kiadás ezen a gépen VAGY a terv eltér → Újra kiadás */
-  const needsUjraKiadas =
-    quoteStatus === 'in_production' &&
-    Boolean(savedPlan) &&
-    (tervModosultVsKiadas || !dbMeta || dbMeta.kiadas < 1 || !latestKiadasRow)
+  const needsUjraKiadas = szabasUjraKiadasNeeded({
+    quoteStatus,
+    hasSavedPlan: Boolean(savedPlan),
+    dirty,
+    kiadasInfo,
+    planHash: dbMeta?.tartalomHash ?? null,
+    latestKiadas
+  })
+  const kiadasPrimaryVar = szabasKiadasPrimaryVar({
+    quoteStatus,
+    persistEnabled: dbPersistable,
+    kiadasInfo
+  })
 
   type TopPrimary =
     | { kind: 'save' }
@@ -2418,10 +2503,12 @@ export function SzabasTerkepClient({
           ? { kind: 'save' }
           : waitingCount > 0 || hasWaitingAnyMaterial
             ? { kind: 'waiting', count: waitingTotal }
-            : needsUjraKiadas
-              ? { kind: 'ujra_kiadas' }
-              : quoteStatus === 'in_production'
-                ? { kind: 'munkalap' }
+            : kiadasPrimaryVar
+              ? { kind: 'munkalap' }
+              : needsUjraKiadas
+                ? { kind: 'ujra_kiadas' }
+                : quoteStatus === 'in_production'
+                  ? { kind: 'munkalap' }
                 : quoteStatus === 'ordered' && savedPlan && status === 'ready'
                   ? { kind: 'gyartasba' }
                   : { kind: 'none' }
@@ -2455,8 +2542,8 @@ export function SzabasTerkepClient({
   )
 
   const kiadasRowsSorted = useMemo(
-    () => [...kiadasRows].sort((a, b) => b.kiadas - a.kiadas),
-    [kiadasRows]
+    () => [...aktualisKiadasRows].sort((a, b) => b.kiadas - a.kiadas),
+    [aktualisKiadasRows]
   )
 
   const assignMachines = useMemo(
@@ -2474,14 +2561,78 @@ export function SzabasTerkepClient({
     [productionMachineId, productionDate, barcode]
   )
 
+  async function applyKiadasLista(
+    listPromise: ReturnType<typeof cuttingPlanListKiadas> | null,
+    gen: number,
+    gepId: string,
+    cancelled: boolean
+  ) {
+    if (!listPromise) return
+    const r = await listPromise
+    if (
+      !szabasKiadasValaszErvenyes({
+        cancelled,
+        requestGen: gen,
+        currentGen: loadGenRef.current,
+        requestMachineId: gepId,
+        currentMachineId: machineIdRef.current
+      })
+    ) {
+      return
+    }
+    if (!r.ok) {
+      setKiadasListaHiba(r.message)
+      return
+    }
+    setKiadasListaHiba(null)
+    setKiadasRows(r.rows)
+    setKiadasRowsMachineId(gepId)
+    const utolso = r.rows[0]
+    if (utolso) {
+      setLatestKiadas({
+        kiadas: utolso.kiadas,
+        tartalomHash: utolso.tartalom_hash
+      })
+      setDbMeta((prev) =>
+        prev ? { ...prev, kiadas: utolso.kiadas } : prev
+      )
+    }
+  }
+
   async function refreshKiadasList() {
     if (!machineId || !persistEnabled) return
-    const r = await cuttingPlanListKiadas(quoteId, machineId)
+    const gen = loadGenRef.current
+    const gepId = machineId
+    const r = await cuttingPlanListKiadas(quoteId, gepId)
+    if (
+      !szabasKiadasValaszErvenyes({
+        cancelled: false,
+        requestGen: gen,
+        currentGen: loadGenRef.current,
+        requestMachineId: gepId,
+        currentMachineId: machineIdRef.current
+      })
+    ) {
+      return
+    }
     if (r.ok) {
+      setKiadasListaHiba(null)
       setKiadasRows(r.rows)
+      setKiadasRowsMachineId(gepId)
+      const utolso = r.rows[0]
+      if (utolso) {
+        setLatestKiadas({
+          kiadas: utolso.kiadas,
+          tartalomHash: utolso.tartalom_hash
+        })
+      }
       setDbMeta((prev) =>
-        prev ? { ...prev, kiadas: r.latestKiadas } : prev
+        prev
+          ? { ...prev, kiadas: utolso?.kiadas ?? r.latestKiadas }
+          : prev
       )
+    } else {
+      setKiadasListaHiba(r.message)
     }
   }
 
@@ -2646,6 +2797,12 @@ export function SzabasTerkepClient({
                   alapPlan: savedPlan!
                 }
           )
+          setLatestKiadas({
+            kiadas: r.kiadas,
+            tartalomHash: r.row.tartalom_hash
+          })
+          setKiadasInfo('ready')
+          setKiadasRowsMachineId(kiadottGepId)
           setKiadasRows((prev) => [
             r.row,
             ...prev.filter((row) => row.kiadas !== r.kiadas)
@@ -2768,6 +2925,7 @@ export function SzabasTerkepClient({
     setKiadasBusy(true)
     setExportError(null)
     const previousMachineId = productionMachineId
+    const rendelesGepId = productionMachineId
     fagyasEsemenyAllit('gyartasba')
     gyartasbaPerfStart('ujra_kiadas')
     try {
@@ -2803,12 +2961,29 @@ export function SzabasTerkepClient({
       setDbMeta((prev) =>
         prev ? { ...prev, kiadas: r.kiadas, verzio: r.verzio } : prev
       )
+      setLatestKiadas({
+        kiadas: r.kiadas,
+        tartalomHash: r.row.tartalom_hash
+      })
+      setKiadasInfo('ready')
+      setKiadasRowsMachineId(machineId)
       setKiadasRows((prev) => [
         r.row,
         ...prev.filter((row) => row.kiadas !== r.kiadas)
       ])
       gyartasbaPerfMark('t3_list')
-      if (!isManualMachine && canExportThisMachine) {
+      const kihagyMappa = szabasUjrakiadasKihagyMappa({
+        uj: r.uj,
+        rendelesGepId,
+        kivalasztottGepId: machineId
+      })
+      if (kihagyMappa) {
+        toast.message(
+          'A terv megegyezik a kiadással — a gépfájl nem íródott felül.'
+        )
+        gyartasbaPerfMark('t4_export')
+        gyartasbaPerfMark('t5_folder')
+      } else if (!isManualMachine && canExportThisMachine) {
         const send = await sendOrZipFromKiadasRow(r.row, r.kiadas)
         if (send === 'zip') {
           toast.message('Nincs gépre küldve — ZIP / mappa hiányzik.')
@@ -4453,8 +4628,14 @@ export function SzabasTerkepClient({
                   variant="activeOutline"
                   size="md"
                   className="gap-1.5"
-                  disabled={!canPrintMunkalap}
-                  title={munkalapTiltasOk}
+                  disabled={!canPrintMunkalap || kiadasPrimaryVar}
+                  title={
+                    kiadasInfo === 'loading'
+                      ? 'Betöltés…'
+                      : kiadasInfo === 'error'
+                        ? (kiadasInfoError ?? 'A kiadás nem olvasható.')
+                        : munkalapTiltasOk
+                  }
                   onClick={() => void handlePrintMunkalap()}
                 >
                   <Printer className="size-3.5" aria-hidden />
@@ -4537,8 +4718,14 @@ export function SzabasTerkepClient({
               type="button"
               variant="active"
               size="md"
-              disabled={!canPrintMunkalap}
-              title={munkalapTiltasOk}
+              disabled={!canPrintMunkalap || kiadasPrimaryVar}
+              title={
+                kiadasInfo === 'loading'
+                  ? 'Betöltés…'
+                  : kiadasInfo === 'error'
+                    ? (kiadasInfoError ?? 'A kiadás nem olvasható.')
+                    : munkalapTiltasOk
+              }
               onClick={() => void handlePrintMunkalap()}
             >
               <Printer className="size-3.5" aria-hidden />
@@ -4847,6 +5034,36 @@ export function SzabasTerkepClient({
                 }}
               >
                 Töröltem
+              </Button>
+            </span>
+          ) : kiadasInfo === 'error' && dbPersistable ? (
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-danger-ink" role="status">
+                {kiadasInfoError ?? 'A kiadás nem olvasható.'}
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 shrink-0"
+                onClick={() => setKiadasBetoltesKulcs((n) => n + 1)}
+              >
+                Újrapróbálás
+              </Button>
+            </span>
+          ) : kiadasListaHiba && dbPersistable ? (
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-danger-ink" role="status">
+                {kiadasListaHiba}
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 shrink-0"
+                onClick={() => void refreshKiadasList()}
+              >
+                Újrapróbálás
               </Button>
             </span>
           ) : editNotice || exportError ? (

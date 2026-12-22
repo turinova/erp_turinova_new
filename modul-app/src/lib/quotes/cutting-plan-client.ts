@@ -31,6 +31,8 @@ export function cuttingPlanLoad(quoteId: string, machineId: string) {
     tartalomHash: string
     source: 'optimize' | 'manual'
     motorVerzio: string
+    latestKiadas: { kiadas: number; tartalomHash: string } | null
+    latestKiadasError: string | null
   } | { ok: false; code: string; message: string }>({
     op: 'load',
     quoteId,

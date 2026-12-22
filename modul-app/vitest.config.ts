@@ -43,6 +43,7 @@ export default defineConfig({
       'src/lib/quotes/pdf-filename.test.ts',
       'src/lib/quotes/szabas-terkep-design.test.ts',
       'src/lib/quotes/szabas-default-machine.test.ts',
+      'src/lib/quotes/szabas-terkep-primary.test.ts',
       'src/lib/quotes/assign-production-machine.test.ts'
     ],
     exclude: ['**/._*', '**/node_modules/**']

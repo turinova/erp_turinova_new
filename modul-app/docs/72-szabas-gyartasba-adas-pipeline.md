@@ -77,6 +77,10 @@ Gomb előfeltétel = mai gépfájl / Kiküldés tiltások (stale, régi motor, c
 
 **Terv módosult** = `dirty` **VAGY** mentett `tartalom_hash` ≠ utolsó kiadás hash.
 
+A primary forrása a `load.latestKiadas` (`kiadas` + `tartalomHash`): az adott gép tervéhez tartozó kiadástábla legnagyobb `kiadas` sora. A `listKiadas` ettől függetlenül, a load-dal párhuzamosan fut, és csak a kiadástörténethez kell. Amíg a kiadásinfó `loading`, `in_production` primary **Munkalap**, tiltva. `needsUjraKiadas` csak `ready` mellett lehet igaz. Olvasási hiba: látható üzenet + **Újrapróbálás**, nem **Újra kiadás**.
+
+Azonos `tartalom_hash` esetén a `gyartasba_adas_turinova` nem készít új kiadássort (`uj = false`). Ha közben a rendelés mentett gépe ugyanaz marad, a mappaírás kimarad. Gépváltáskor az RPC akkor is lefut, ha az új gép terve egyezik a saját utolsó kiadásával, mert a rendelés gépét ez állítja.
+
 **Topbar default gép:** `production_machine_id` → különben a legnagyobb `kiadas`-ú mentett terv gépe → lista első.
 
 ### ⋯ menü
