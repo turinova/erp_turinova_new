@@ -181,7 +181,6 @@ import {
   exportFilesToSentEntries,
   formatSendSuccess,
   formatZipFallback,
-  MAPPA_ELERHETETLEN,
   mappaEngedelySorban,
   removeExportFilesFromDirs,
   writeExportFilesToDirs
