@@ -688,7 +688,7 @@ export function munkalapHtml(l: Munkalap): string {
     : `<b>${esc(l.cegNev ?? '')}</b>`
   // Fejsáv (~30 mm): logó | megrendelő + munka, alatta elérhetőség | vonalkód. Alatta egy keretes sor:
   // Rendelés | Gyártás napja | Gép | példány. A vevő példány cellája negatív (fekete), a műhelyé pozitív.
-  const osszesitoFej = (i: number, peldany: string, vevo: boolean) =>
+  const osszesitoFej = () =>
     `<header class="elso">${logo}<div class="nev"><h1>${esc(l.vevo)}${munka ? `<i>·</i><span>${esc(munka)}</span>` : ''}</h1>${elerhet ? `<p class="elerhet">${elerhet}</p>` : ''}</div><div class="kod">${vonalkod(l.vonalkod, 11, 0.3)}<b>${esc(l.vonalkod)}</b></div></header>`
   // Nincs gyártási nap: a vevő „egyeztetés alatt”-ot lát, a műhelyen üres marad (kézzel beírható).
   const nincsGyartas = !l.gyartas || /^[\s—–-]*$/.test(l.gyartas)
@@ -761,7 +761,7 @@ export function munkalapHtml(l: Munkalap): string {
       `<header><b>${esc(l.vevo)}</b><span>${esc(l.rendeles)}</span><span>${esc(cim)}</span><span>${esc(l.gep)}</span><span>${esc(kiadasFej)}</span><b class="lsz">${i} / ${N}. lap</b></header>`
     }<main${fej ? ' class="osszlap"' : ''}>${tart}</main><footer><span>Ez a munkalap a Turinova Vállalatirányítási Rendszerrel készült.</span>${l.turinovaLogo ? `<img src="${esc(l.turinovaLogo)}" alt="Turinova">` : ''}</footer></article>`
   const title = l.fajlnev?.trim() || `${l.rendeles} munkalap`
-  return `<!DOCTYPE html><html lang="hu"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${lap(1, 'Munkalap', vevoLap, osszesitoFej(1, 'VEVŐ PÉLDÁNY', true))}${lap(2, 'Munkalap', elso, osszesitoFej(2, 'MŰHELY PÉLDÁNY', false))}${lapok.map((q, i) => lap(i + 3, q.cim, q.tart)).join('')}</body></html>`
+  return `<!DOCTYPE html><html lang="hu"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${lap(1, 'Munkalap', vevoLap, osszesitoFej())}${lap(2, 'Munkalap', elso, osszesitoFej())}${lapok.map((q, i) => lap(i + 3, q.cim, q.tart)).join('')}</body></html>`
 }
 
 const CSS = `@page{size:A4 portrait;margin:0}*{box-sizing:border-box;margin:0;padding:0}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font:3.4mm/1.25 Arial,"Liberation Sans",Helvetica,sans-serif;color:#000;background:#fff}
