@@ -2,7 +2,14 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import {
   ArrowLeft,
   ChevronDown,
@@ -146,6 +153,12 @@ import {
   cuttingPlanSave,
   cuttingPlanSuggest
 } from '@/lib/quotes/cutting-plan-client'
+import {
+  fetchSzabasElolegFrissen,
+  fetchSzabasMunkalapAdatok
+} from '@/lib/quotes/szabas-munkalap-client'
+import type { SzabasMunkalapAdatok } from '@/lib/quotes/szabas-munkalap-adatok'
+import type { SzabasTerkepInitialBoot } from '@/lib/quotes/szabas-terkep-page-load'
 import type { QuoteGepreTorlesPending } from '@/lib/quotes/cutting-plan-types'
 import type { SuggestProductionResult } from '@/lib/quotes/suggest-production-action'
 import {
@@ -275,6 +288,8 @@ export type SzabasTerkepClientProps = {
   szolgaltatasok?: import('@/lib/opti/engine/munkalap').MunkalapSzolgaltatas[] | null
   /** Nyomtatáskori élő befizetésösszeg. Hiányzik: 0. */
   elolegOsszesen?: number | null
+  /** Szerveroldali első terv. Megnyitáskor nincs op:load. */
+  initialBoot?: SzabasTerkepInitialBoot | null
 }
 
 type DbPlanMeta = {
@@ -423,11 +438,14 @@ export function SzabasTerkepClient({
   companyAtvetel = null,
   turinovaLogoDataUrl = null,
   elzarok = [],
-  anyagMennyiseg = [],
-  bruttoOsszesen = null,
-  szolgaltatasok = null,
-  elolegOsszesen = 0
+  initialBoot = null
 }: SzabasTerkepClientProps) {
+  const printPackRef = useRef<SzabasMunkalapAdatok | null>(null)
+  const printPackPromiseRef = useRef<Promise<SzabasMunkalapAdatok> | null>(
+    null
+  )
+  const initialBootAppliedRef = useRef(false)
+  const initialBootConsumedRef = useRef(false)
   const router = useRouter()
   const searchParams = useSearchParams()
   const projectLabel = projectName?.trim() || null
@@ -615,9 +633,22 @@ export function SzabasTerkepClient({
 
   /** DB mentés meta (verzió, kiadás, fingerprint). */
   const [dbMeta, setDbMeta] = useState<DbPlanMeta | null>(null)
-  const [latestKiadas, setLatestKiadas] = useState<LatestKiadas | null>(null)
-  const [kiadasInfo, setKiadasInfo] = useState<KiadasInfoAllapot>('loading')
-  const [kiadasInfoError, setKiadasInfoError] = useState<string | null>(null)
+  const [latestKiadas, setLatestKiadas] = useState<LatestKiadas | null>(() =>
+    initialBoot?.kind === 'plan' ? initialBoot.latestKiadas : null
+  )
+  const [kiadasInfo, setKiadasInfo] = useState<KiadasInfoAllapot>(() => {
+    if (!initialBoot) return 'loading'
+    if (initialBoot.kind === 'error') return 'error'
+    if (initialBoot.kind === 'plan' && initialBoot.latestKiadasError) {
+      return 'error'
+    }
+    return 'ready'
+  })
+  const [kiadasInfoError, setKiadasInfoError] = useState<string | null>(() => {
+    if (initialBoot?.kind === 'error') return initialBoot.message
+    if (initialBoot?.kind === 'plan') return initialBoot.latestKiadasError
+    return null
+  })
   const [kiadasListaHiba, setKiadasListaHiba] = useState<string | null>(null)
   const [kiadasRowsMachineId, setKiadasRowsMachineId] = useState<string | null>(
     null
@@ -978,6 +1009,12 @@ export function SzabasTerkepClient({
       cutMachines.find((m) => m.id === machineId)?.name?.trim() ||
       selectedMachine?.name?.trim() ||
       '—'
+    const pack = printPackRef.current
+    const elzarokMost = pack?.elzarok?.length
+      ? pack.elzarok
+      : elzarok.length
+        ? elzarok
+        : undefined
     return {
       vevo: customerName,
       munka: projectName?.trim() || undefined,
@@ -988,9 +1025,25 @@ export function SzabasTerkepClient({
       gep,
       gyartas: formatMunkalapDatum(productionDate),
       gyartasIso: productionDate?.trim() || null,
-      elzarok: elzarok.length ? elzarok : undefined,
-      cegNev: companyName || undefined
+      elzarok: elzarokMost,
+      cegNev: pack?.companyName || companyName || undefined
     }
+  }
+
+  function ensurePrintPack(): Promise<SzabasMunkalapAdatok> {
+    if (printPackRef.current) return Promise.resolve(printPackRef.current)
+    if (!printPackPromiseRef.current) {
+      printPackPromiseRef.current = fetchSzabasMunkalapAdatok(quoteId)
+        .then((adatok) => {
+          printPackRef.current = adatok
+          return adatok
+        })
+        .catch((err) => {
+          printPackPromiseRef.current = null
+          throw err
+        })
+    }
+    return printPackPromiseRef.current
   }
 
   async function persistPlan(args: {
@@ -1017,6 +1070,9 @@ export function SzabasTerkepClient({
     setSaveBusy(true)
     setSaveError(null)
     try {
+      if (persistEnabled) {
+        await ensurePrintPack()
+      }
       const result = await cuttingPlanSave({
         quoteId,
         machineId,
@@ -1228,6 +1284,52 @@ export function SzabasTerkepClient({
     }
   }
 
+  useLayoutEffect(() => {
+    if (initialBootAppliedRef.current) return
+    if (!initialBoot || initialBoot.kind !== 'plan') return
+    if (!machineId || initialBoot.machineId !== machineId) return
+    initialBootAppliedRef.current = true
+    const stale =
+      initialBoot.panelsStale ||
+      initialBoot.panelsFingerprint !== currentPanelsFp
+    const meta: DbPlanMeta = {
+      verzio: initialBoot.verzio,
+      kiadas: initialBoot.kiadas,
+      panelsFingerprint: initialBoot.panelsFingerprint,
+      tartalomHash: initialBoot.tartalomHash,
+      alapPlan: initialBoot.alapPlan
+    }
+    dbVerzioRef.current = initialBoot.verzio
+    setDbMeta(meta)
+    lastSavedRef.current = {
+      plan: initialBoot.plan,
+      csoportok: initialBoot.csoportok,
+      meta
+    }
+    setLatestKiadas(initialBoot.latestKiadas)
+    if (initialBoot.latestKiadasError) {
+      setKiadasInfo('error')
+      setKiadasInfoError(initialBoot.latestKiadasError)
+    } else {
+      setKiadasInfo('ready')
+      setKiadasInfoError(null)
+    }
+    setPanelsStale(stale)
+    clearPlanStorage(quoteId)
+    showPlanOnCanvas(initialBoot.plan, {
+      dirty: false,
+      csoportok: initialBoot.csoportok,
+      alapPlan: initialBoot.alapPlan,
+      hydrateKezi: !stale
+    })
+    if (stale) setSaveError(PANELS_STALE_MSG)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => fagyasValtasElsoRajz())
+    })
+    // Csak az első, szerverről jött terv.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     if (panels.length === 0) {
       setStatus('empty')
@@ -1266,6 +1368,62 @@ export function SzabasTerkepClient({
     const machine = selectedMachine
 
     async function boot() {
+      if (
+        !initialBootConsumedRef.current &&
+        initialBoot &&
+        initialBoot.machineId === machine.id &&
+        initialBoot.kind === 'plan'
+      ) {
+        initialBootConsumedRef.current = true
+        if (!initialBootAppliedRef.current) {
+          initialBootAppliedRef.current = true
+          const stale =
+            initialBoot.panelsStale ||
+            initialBoot.panelsFingerprint !== currentPanelsFp
+          const meta: DbPlanMeta = {
+            verzio: initialBoot.verzio,
+            kiadas: initialBoot.kiadas,
+            panelsFingerprint: initialBoot.panelsFingerprint,
+            tartalomHash: initialBoot.tartalomHash,
+            alapPlan: initialBoot.alapPlan
+          }
+          dbVerzioRef.current = initialBoot.verzio
+          setDbMeta(meta)
+          lastSavedRef.current = {
+            plan: initialBoot.plan,
+            csoportok: initialBoot.csoportok,
+            meta
+          }
+          setLatestKiadas(initialBoot.latestKiadas)
+          setPanelsStale(stale)
+          showPlanOnCanvas(initialBoot.plan, {
+            dirty: false,
+            csoportok: initialBoot.csoportok,
+            alapPlan: initialBoot.alapPlan,
+            hydrateKezi: !stale
+          })
+          if (stale) setSaveError(PANELS_STALE_MSG)
+        }
+        const listPromise = dbPersistable
+          ? cuttingPlanListKiadas(quoteId, machine.id)
+          : null
+        void applyKiadasLista(listPromise, gen, machine.id, cancelled)
+        return
+      }
+      if (
+        !initialBootConsumedRef.current &&
+        initialBoot &&
+        initialBoot.machineId === machine.id &&
+        initialBoot.kind === 'error'
+      ) {
+        initialBootConsumedRef.current = true
+        setKiadasInfo('error')
+        setKiadasInfoError(initialBoot.message)
+        setStatus('error')
+        setErrorMessage(initialBoot.message)
+        return
+      }
+
       fagyasEsemenyAllit('terv-betoltes')
       setStatus('loading')
       setErrorMessage(null)
@@ -1281,7 +1439,21 @@ export function SzabasTerkepClient({
       const listPromise = dbPersistable
         ? cuttingPlanListKiadas(quoteId, machine.id)
         : null
-      const loaded = await cuttingPlanLoad(quoteId, machine.id)
+      const skipLoad =
+        !initialBootConsumedRef.current &&
+        initialBoot?.kind === 'none' &&
+        initialBoot.machineId === machine.id
+      if (skipLoad) {
+        initialBootAppliedRef.current = true
+        initialBootConsumedRef.current = true
+      }
+      const loaded = skipLoad
+        ? ({
+            ok: false as const,
+            code: 'not_found',
+            message: 'Nincs mentett szabásterv.'
+          })
+        : await cuttingPlanLoad(quoteId, machine.id)
       if (
         !szabasKiadasValaszErvenyes({
           cancelled,
@@ -1429,7 +1601,8 @@ export function SzabasTerkepClient({
     machineId,
     machineReady,
     dbPersistable,
-    kiadasBetoltesKulcs
+    kiadasBetoltesKulcs,
+    initialBoot
   ])
 
   async function reoptimizeMaterials(
@@ -2003,7 +2176,7 @@ export function SzabasTerkepClient({
         vonalkodFallback: barcode,
         vevoTelefonFallback: customerMobile,
         vevoEmailFallback: customerEmail,
-        atvetel: companyAtvetel
+        atvetel: logok.pack.companyAtvetel ?? companyAtvetel
       })
       const html = munkalapHtml(
         enrichMunkalapMegmunkalas(
@@ -2011,14 +2184,14 @@ export function SzabasTerkepClient({
             applyElolegToMunkalap(
               applyMennyisegToMunkalap(
                 applySzolgaltatasToMunkalap(
-                  lap.bruttoOsszesen != null || bruttoOsszesen == null
+                  lap.bruttoOsszesen != null || logok.pack.bruttoOsszesen == null
                     ? lap
-                    : { ...lap, bruttoOsszesen },
-                  szolgaltatasok
+                    : { ...lap, bruttoOsszesen: logok.pack.bruttoOsszesen },
+                  logok.pack.szolgaltatasok
                 ),
-                anyagMennyiseg
+                logok.pack.anyagMennyiseg
               ),
-              elolegOsszesen
+              logok.eloleg
             ),
             panels,
             edgeMaterials
@@ -2107,7 +2280,7 @@ export function SzabasTerkepClient({
         vonalkodFallback: barcode,
         vevoTelefonFallback: customerMobile,
         vevoEmailFallback: customerEmail,
-        atvetel: companyAtvetel
+        atvetel: logok.pack.companyAtvetel ?? companyAtvetel
       })
       const html = munkalapHtml(
         enrichMunkalapMegmunkalas(
@@ -2115,14 +2288,14 @@ export function SzabasTerkepClient({
             applyElolegToMunkalap(
               applyMennyisegToMunkalap(
                 applySzolgaltatasToMunkalap(
-                  lap.bruttoOsszesen != null || bruttoOsszesen == null
+                  lap.bruttoOsszesen != null || logok.pack.bruttoOsszesen == null
                     ? lap
-                    : { ...lap, bruttoOsszesen },
-                  szolgaltatasok
+                    : { ...lap, bruttoOsszesen: logok.pack.bruttoOsszesen },
+                  logok.pack.szolgaltatasok
                 ),
-                anyagMennyiseg
+                logok.pack.anyagMennyiseg
               ),
-              elolegOsszesen
+              logok.eloleg
             ),
             panels,
             edgeMaterials
@@ -2639,13 +2812,39 @@ export function SzabasTerkepClient({
   async function nyomtatasiLogok(): Promise<{
     ceg: string | null
     turinova: string | null
+    pack: SzabasMunkalapAdatok
+    eloleg: number
   }> {
+    const pack = await ensurePrintPack()
+    const eloleg = await fetchSzabasElolegFrissen(quoteId)
     const [ceg, turinova] = await Promise.all([
-      kicsinyitPrintLogo(companyLogoDataUrl, MUNKALAP_FEJLEC_LOGO_PX),
-      kicsinyitPrintLogo(turinovaLogoDataUrl, MUNKALAP_LABLEC_LOGO_PX)
+      kicsinyitPrintLogo(
+        pack.companyLogoDataUrl ?? companyLogoDataUrl,
+        MUNKALAP_FEJLEC_LOGO_PX
+      ),
+      kicsinyitPrintLogo(
+        pack.turinovaLogoDataUrl ?? turinovaLogoDataUrl,
+        MUNKALAP_LABLEC_LOGO_PX
+      )
     ])
-    return { ceg, turinova }
+    return { ceg, turinova, pack, eloleg }
   }
+
+  useEffect(() => {
+    if (!persistEnabled) return
+    const start = () => {
+      void ensurePrintPack().catch(() => {
+        /* A Munkalap kattintás újra megpróbálja. */
+      })
+    }
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(start)
+      return () => cancelIdleCallback(id)
+    }
+    const t = window.setTimeout(start, 1)
+    return () => window.clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [persistEnabled, quoteId])
 
   async function printKiadasMunkalap(
     row: CuttingPlanKiadasRow,
@@ -2670,7 +2869,7 @@ export function SzabasTerkepClient({
       vonalkodFallback: vonalkodFallback ?? barcode,
       vevoTelefonFallback: customerMobile,
       vevoEmailFallback: customerEmail,
-      atvetel: companyAtvetel
+      atvetel: logok.pack.companyAtvetel ?? companyAtvetel
     })
     const html = munkalapHtml(
       enrichMunkalapMegmunkalas(
@@ -2678,14 +2877,14 @@ export function SzabasTerkepClient({
           applyElolegToMunkalap(
             applyMennyisegToMunkalap(
               applySzolgaltatasToMunkalap(
-                lap.bruttoOsszesen != null || bruttoOsszesen == null
+                lap.bruttoOsszesen != null || logok.pack.bruttoOsszesen == null
                   ? lap
-                  : { ...lap, bruttoOsszesen },
-                szolgaltatasok
+                  : { ...lap, bruttoOsszesen: logok.pack.bruttoOsszesen },
+                logok.pack.szolgaltatasok
               ),
-              anyagMennyiseg
+              logok.pack.anyagMennyiseg
             ),
-            elolegOsszesen
+            logok.eloleg
           ),
           panels,
           edgeMaterials

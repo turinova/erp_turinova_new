@@ -224,6 +224,96 @@ export async function listOptiSheetMaterials(
   })
 }
 
+const SHEET_LEAN_SELECT = `
+  id,
+  name,
+  machine_code,
+  length_mm,
+  width_mm,
+  thickness_mm,
+  on_stock,
+  grain_direction,
+  rotatable,
+  kerf_mm,
+  trim_top_mm,
+  trim_right_mm,
+  trim_bottom_mm,
+  trim_left_mm,
+  price_net,
+  usage_limit,
+  waste_multi
+`
+
+/**
+ * Szabástérkép: csak a rendelés / terv anyagai.
+ * Nincs image_url, gyártó, ÁFA — a térkép ezeket nem használja.
+ */
+export async function listOptiSheetMaterialsByIds(
+  supabase: SupabaseClient,
+  tenantId: string,
+  ids: string[]
+): Promise<OptiSheetMaterialOption[]> {
+  const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))]
+  if (unique.length === 0) return []
+
+  const { data, error } = await supabase
+    .from('sheet_materials')
+    .select(SHEET_LEAN_SELECT)
+    .eq('tenant_id', tenantId)
+    .eq('active', true)
+    .is('deleted_at', null)
+    .in('id', unique)
+
+  if (error) {
+    console.error('listOptiSheetMaterialsByIds', error)
+    throw new Error('Nem sikerült betölteni a táblás anyagokat.')
+  }
+
+  return (data ?? []).map((row) => {
+    const r = row as {
+      id: string
+      name: string
+      machine_code: string | null
+      length_mm: number | string
+      width_mm: number | string
+      thickness_mm: number | string
+      on_stock: boolean
+      grain_direction: boolean
+      rotatable: boolean
+      kerf_mm: number | string
+      trim_top_mm: number | string
+      trim_right_mm: number | string
+      trim_bottom_mm: number | string
+      trim_left_mm: number | string
+      price_net: number | string
+      usage_limit: number | string
+      waste_multi: number | string
+    }
+    return {
+      id: r.id,
+      name: r.name,
+      machine_code: (r.machine_code ?? '').trim(),
+      length_mm: Number(r.length_mm),
+      width_mm: Number(r.width_mm),
+      thickness_mm: Number(r.thickness_mm),
+      on_stock: r.on_stock,
+      image_url: null,
+      grain_direction: Boolean(r.grain_direction),
+      rotatable: r.rotatable !== false,
+      kerf_mm: Number(r.kerf_mm ?? 3),
+      trim_top_mm: Number(r.trim_top_mm),
+      trim_right_mm: Number(r.trim_right_mm),
+      trim_bottom_mm: Number(r.trim_bottom_mm),
+      trim_left_mm: Number(r.trim_left_mm),
+      manufacturer_name: '',
+      price_net: Number(r.price_net),
+      usage_limit: Number(r.usage_limit),
+      waste_multi: Number(r.waste_multi),
+      vat_rate_percent: 0
+    } satisfies OptiSheetMaterialOption
+  })
+}
+
 export async function listOptiEdgeMaterials(
   supabase: SupabaseClient,
   tenantId: string

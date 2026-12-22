@@ -1910,23 +1910,19 @@ export function QuoteDetailClient({
                           ? 'PDF generálása…'
                           : 'PDF generálás'}
                       </Button>
-                      <Button
-                        type="button"
-                        variant="active"
-                        className="w-full justify-start"
-                        onClick={() =>
-                          router.push(
-                            isPartner
-                              ? partnerHref(
-                                  `/ajanlatok/${quote.id}/szabas-terkep`
-                                )
-                              : `/ajanlatok/${quote.id}/szabas-terkep`
-                          )
-                        }
-                      >
-                        <MapIcon className="size-3.5" aria-hidden />
-                        Szabás térkép
-                      </Button>
+                      {isPartner ? null : (
+                        <Button
+                          type="button"
+                          variant="active"
+                          className="w-full justify-start"
+                          onClick={() =>
+                            router.push(`/ajanlatok/${quote.id}/szabas-terkep`)
+                          }
+                        >
+                          <MapIcon className="size-3.5" aria-hidden />
+                          Szabás térkép
+                        </Button>
+                      )}
                     </div>
 
                     {isPartnerDraft ? (
@@ -2152,23 +2148,19 @@ export function QuoteDetailClient({
                             ? `Export Excel — ${aliveExportTargets[0].equipmentName}`
                             : 'Export Excel…'}
                       </Button>
-                      <Button
-                        type="button"
-                        variant="active"
-                        className="w-full justify-start"
-                        onClick={() =>
-                          router.push(
-                            isPartner
-                              ? partnerHref(
-                                  `/ajanlatok/${quote.id}/szabas-terkep`
-                                )
-                              : `/ajanlatok/${quote.id}/szabas-terkep`
-                          )
-                        }
-                      >
-                        <MapIcon className="size-3.5" aria-hidden />
-                        Szabás térkép
-                      </Button>
+                      {isPartner ? null : (
+                        <Button
+                          type="button"
+                          variant="active"
+                          className="w-full justify-start"
+                          onClick={() =>
+                            router.push(`/ajanlatok/${quote.id}/szabas-terkep`)
+                          }
+                        >
+                          <MapIcon className="size-3.5" aria-hidden />
+                          Szabás térkép
+                        </Button>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">

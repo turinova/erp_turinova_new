@@ -33,6 +33,8 @@ export type QuoteForOptiEdit = {
   barcode: string | null
   status: QuoteStatus
   editable: boolean
+  production_machine_id: string | null
+  production_machine_name: string | null
   project_name: string | null
   customer: OptiCustomerOption | null
   panels: OptiPanelDraft[]
@@ -88,6 +90,8 @@ export async function getQuoteForOptiEdit(
       source,
       portal_submitted_at,
       partner_profile_id,
+      production_machine_id,
+      production_machines ( id, name ),
       project_name,
       customers (
         id,
@@ -197,6 +201,9 @@ export async function getQuoteForOptiEdit(
       barcode: (data.barcode as string | null) ?? null,
       status,
       editable: false,
+      production_machine_id:
+        (data.production_machine_id as string | null) ?? null,
+      production_machine_name: null,
       project_name: (data.project_name as string | null) ?? null,
       customer: null,
       panels: [],
@@ -407,6 +414,18 @@ export async function getQuoteForOptiEdit(
     barcode: (data.barcode as string | null) ?? null,
     status,
     editable: true,
+    production_machine_id:
+      (data.production_machine_id as string | null) ?? null,
+    production_machine_name: (() => {
+      const raw = data.production_machines as
+        | { id: string; name: string }
+        | { id: string; name: string }[]
+        | null
+        | undefined
+      const row = Array.isArray(raw) ? raw[0] : raw
+      const name = row?.name?.trim()
+      return name || null
+    })(),
     project_name: (data.project_name as string | null) ?? null,
     customer,
     panels,

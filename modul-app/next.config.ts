@@ -13,6 +13,7 @@ const zebrashCoreRoot = path.join(
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ['sharp'],
   // Szabásterv mentés (nagy jsonb) — Q-2026-798 ~MB tartomány.
   experimental: {
     serverActions: {
