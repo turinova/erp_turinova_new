@@ -21,14 +21,14 @@ describe('munkalap', () => {
     expect(h).toContain('Kovács &amp; Társa')
     expect(h.split('</article>')[0].split('Kovács &amp; Társa').length).toBe(2) // az első lapon egyszer
     expect(h).toContain('<td class="ek">1-0</td><td class="el">ABS1</td>')
-    expect(h).toContain('<td class="ek">0-0</td><td class="el"></td>')
+    expect(h).toContain('<td class="ek"><span class="nul">–</span></td><td class="el"><span class="nul">–</span></td>')
     expect(h).toContain('Próba &lt;18&gt;')
     expect(h.split('Turinova Vállalatirányítási Rendszerrel készült').length).toBe(h.split('<article>').length)
     expect(munkalapHtml({ ...lap, cegLogo: '/logo.svg' })).toContain('<img src="/logo.svg"')
     expect(h).toContain('ÁLLÓ TÁBLA')
     expect(h).not.toContain('érvénytelen')
     const falc = { ...anyag, adat: { ...anyag.adat, 'b-1': { hossz: 700, szel: 85, el1: '1-2', el1Nev: 'ABS1', el2: '1-0', el2Nev: 'FALC' } } }
-    expect(munkalapHtml({ ...lap, anyagok: [falc] })).toContain('<td class="ek">1-2 + 1-0</td><td class="el">ABS1 + FALC</td>')
+    expect(munkalapHtml({ ...lap, anyagok: [falc] })).toContain('<td class="ek">1-2 + 1-0</td><td class="el">ABS1 · FALC</td>')
     expect(munkalapHtml({ ...lap, kiadas: 2 })).toContain('2. KIADÁS')
     expect(munkalapHtml({ ...lap, kiadas: 1, ervenytelen: true })).toContain(
       '1. kiadás · ÉRVÉNYTELEN'
@@ -45,16 +45,16 @@ describe('munkalap', () => {
       vevoEmail: 'eva@example.com'
     })
     const elso = h.split('</article>')[0]
-    expect(elso).toContain('class="cimke van-elerhet"')
-    expect(elso).toContain(
-      '<p class="elerhet">Tel.: +36 30 555 1001 · E-mail: eva@example.com</p>'
-    )
-    expect(h.split('Tel.:').length).toBe(3)
+    // Címke nélkül, félkövéren: csak a telefonszám és az e-mail.
+    const sor = '<p class="elerhet"><b>+36 30 555 1001</b><i>·</i><b>eva@example.com</b></p>'
+    expect(elso).toContain(sor)
+    expect(h).not.toContain('Tel.:')
+    expect(h).not.toContain('E-mail:')
     const masodik = h.split('</article>')[1]
-    expect(masodik).toContain('Tel.: +36 30 555 1001')
+    expect(masodik).toContain(sor)
     const tobbi = h.split('</article>').slice(2).join('')
-    expect(tobbi).not.toContain('Tel.:')
-    expect(tobbi).not.toContain('E-mail:')
+    expect(tobbi).not.toContain('+36 30 555 1001')
+    expect(tobbi).not.toContain('eva@example.com')
     expect(munkalapElerhetosegSor('+36 30 555 1001', 'eva@example.com')).toBe(
       'Tel.: +36 30 555 1001 · E-mail: eva@example.com'
     )
@@ -65,15 +65,14 @@ describe('munkalap', () => {
 
   it('1. lap: csak telefon, elválasztó nélkül', () => {
     const h = munkalapHtml({ ...lap, vevoTelefon: '06301234567' })
-    expect(h).toContain('<p class="elerhet">Tel.: 06301234567</p>')
-    expect(h).not.toContain('E-mail:')
+    expect(h).toContain('<p class="elerhet"><b>06301234567</b></p>')
+    expect(h).not.toContain('<i>·</i><b></b>')
     expect(munkalapElerhetosegSor('06301234567', '')).toBe('Tel.: 06301234567')
   })
 
   it('1. lap: nincs elérhetőség → a sor elmarad', () => {
     const h = munkalapHtml(lap)
     expect(h).not.toContain('class="elerhet"')
-    expect(h).not.toContain('class="cimke van-elerhet"')
     expect(h).not.toContain('Tel.:')
     expect(h).not.toContain('E-mail:')
     expect(munkalapElerhetosegSor(null, null)).toBe('')
@@ -86,11 +85,12 @@ describe('munkalap', () => {
     const vevo = lapok[0]
     const muhely = lapok[1]
     const harmadik = lapok[2]
-    expect(vevo).toContain('<div class="fejjobb"><strong>MUNKALAP</strong><span class="peldany vevo">VEVŐ PÉLDÁNY</span><span class="kiad">1. kiadás, ma</span></div>')
+    // A példány cella kitölti a sáv utolsó celláját: vevőn negatív, műhelyen pozitív.
+    expect(vevo).toContain('<div class="peldany vevo"><strong>VEVŐ PÉLDÁNY</strong><small>1. kiadás · ma</small></div>')
     expect(vevo).not.toContain('MŰHELY PÉLDÁNY')
     expect(vevo).not.toContain('1 / ')
-    expect(muhely).toContain('<span class="peldany">MŰHELY PÉLDÁNY</span>')
-    expect(muhely).toContain('<span class="kiad">1. kiadás, ma<b>2 / ')
+    expect(muhely).toContain('<div class="peldany"><strong>MŰHELY PÉLDÁNY</strong><small>1. kiadás · ma · 2 / ')
+    expect(h).not.toContain('<strong>MUNKALAP</strong>')
     expect(muhely).not.toContain('VEVŐ PÉLDÁNY')
     expect(muhely).toContain('Kovács &amp; Társa')
     expect(muhely).toContain('R-B1')
@@ -102,8 +102,9 @@ describe('munkalap', () => {
     expect(lapSzam).toBe('3')
     expect(vevo).not.toContain('<th>Lap</th>')
     expect(harmadik).toContain(`${lapSzam} / `)
-    expect(h).toContain('header.elso{height:19mm;align-items:center;justify-content:space-between;padding-bottom:2mm}')
-    expect(h).toContain('.fejjobb .peldany.vevo{background:#000;color:#fff}')
+    expect(h).toContain('header.elso{display:grid;grid-template-columns:auto 1fr auto;')
+    expect(h).toContain('.sav .peldany.vevo{background:#000;color:#fff}')
+    expect(vevo.indexOf('class="vk"')).toBeLessThan(vevo.indexOf('class="sav"'))
     expect(h).toContain('print-color-adjust:exact')
   })
 
@@ -119,10 +120,14 @@ describe('munkalap', () => {
     const muhely = h.split('</article>')[1]
     const tabla = vevo.match(/<table class="ossz[\s\S]*?<\/table>/)?.[0] ?? ''
     expect(tabla).toContain('<th>Tábla</th>')
+    // Az élzárók az anyag sora alatt, behúzva (vevőn Jel nélkül).
+    expect(tabla).toContain('<tr class="al"><td></td><td colspan="2"><span class="beh">└</span>ABS1</td><td></td><td></td><td></td><td></td><td class="el">1,3 m</td></tr>')
+    expect(vevo).not.toContain('Élzáró összesítő')
+    expect(muhely).toContain('<span class="jel">ABS2</span>ABS2</td><td colspan="3" class="kell">2,1 m</td>')
     expect(tabla).toContain('<th>m²</th>')
     expect(tabla).toContain('<th>Panel</th>')
     expect(tabla).toContain('<th>Élzárás</th>')
-    expect(tabla).toContain('<td class="nagy">2</td><td class="m2">0,00</td>')
+    expect(tabla).toContain('<td class="nagy">2</td><td class="m2">–</td>')
     expect(tabla).not.toContain('<th>Lap</th>')
     expect(tabla).not.toContain('Kikészítve')
     expect(tabla).not.toContain('<th>Szabás</th>')
@@ -132,16 +137,21 @@ describe('munkalap', () => {
     expect(muhely).toContain('<th>Szabás</th>')
   })
 
-  it('vevői példányon bruttó összesen és üres előleg, a műhely példányon nincs', () => {
+  it('vevői példányon bruttó összesen és előleg, a műhely példányon is', () => {
     const h = munkalapHtml(lap)
     const vevo = h.split('</article>')[0]
     const muhely = h.split('</article>')[1]
     expect(vevo).toContain('<div class="fiz">')
-    expect(vevo).toContain('<small>Bruttó összesen</small><b>405 302 Ft</b>')
-    expect(vevo).toContain('<small>Előleg</small><span class="vonal"></span><i>Ft</i>')
-    expect(vevo.indexOf('class="fiz"')).toBeLessThan(vevo.indexOf('class="atvetel"') === -1 ? vevo.length : vevo.indexOf('class="atvetel"'))
-    expect(muhely).not.toContain('Bruttó összesen')
-    expect(muhely).not.toContain('class="fiz"')
+    // Nyugta-logika: bruttó, levont előleg (nincs: 0 Ft), kiemelt fizetendő.
+    const nincs = '<div class="fiz"><div class="sor"><span>Bruttó összesen</span><b>405 302 Ft</b></div><div class="sor el"><span>Befizetett előleg</span><b>0 Ft</b></div><div class="fz"><span>Fizetendő átvételkor<small>bruttó összesen − előleg</small></span><b>405 302 Ft</b></div></div>'
+    expect(vevo).toContain(nincs)
+    expect(muhely).toContain(nincs)
+    expect(vevo).not.toContain('class="vonal"')
+    const fizetve = munkalapHtml({ ...lap, elolegOsszesen: 20000 })
+    for (const pld of fizetve.split('</article>').slice(0, 2)) {
+      expect(pld).toContain('<span>Befizetett előleg</span><b>− 20 000 Ft</b>')
+      expect(pld).toContain('</small></span><b>385 302 Ft</b></div></div>')
+    }
     expect(() => munkalapHtml({ ...lap, bruttoOsszesen: undefined })).toThrow(
       'Hiányzik az ajánlat bruttó végösszege'
     )
@@ -164,9 +174,12 @@ describe('munkalap', () => {
     })
     const vevo = h.split('</article>')[0]
     const muhely = h.split('</article>')[1]
-    expect(vevo).toContain('<h4 class="ec">Szolgáltatások</h4><table class="szolg">')
-    expect(vevo).toContain('<th>Szolgáltatás</th><th>Mennyiség</th>')
-    expect(vevo).toContain('<td>Szabás</td><td class="n">217,16 m</td>')
+    expect(vevo).toContain('<div class="also"><div><h4 class="ec">Szolgáltatások</h4><table class="szolg">')
+    expect(vevo).not.toContain('<th>Szolgáltatás</th>')
+    // A Szabás a lap Vágáshossz összegét írja (nem az ajánlat 217,16-át), hogy egyezzen a táblázattal.
+    const vagas = vagasHosszFelirat(vagasHosszOsszegM([anyagVagasHosszM(anyag.terv, anyag.beallitas)]))
+    expect(vevo).toContain(`<td>Szabás</td><td class="n">${vagas}</td>`)
+    expect(vevo).not.toContain('217')
     expect(vevo).toContain('<td>Élzárás</td><td class="n">32,0 m</td>')
     expect(vevo).not.toContain('141,02 m')
     expect(vevo).not.toContain('Szabás díj')
@@ -174,9 +187,12 @@ describe('munkalap', () => {
     expect(vevo).toContain('<td>Szögvágás</td><td class="n">4 db</td>')
     expect(vevo).toContain('<td>Pánthelyfúrás</td><td class="n">8 db</td>')
     expect(vevo.indexOf('Szolgáltatások')).toBeLessThan(vevo.indexOf('Bruttó összesen'))
-    expect(vevo).toContain('<div class="fiz"><div><small>Bruttó összesen</small><b>405 302 Ft</b>')
-    expect(muhely).not.toContain('Szolgáltatások')
-    expect(muhely).not.toContain('class="fiz"')
+    expect(vevo).toContain('<div class="fiz"><div class="sor"><span>Bruttó összesen</span><b>405 302 Ft</b>')
+    expect(muhely).toContain('<h4 class="ec">Szolgáltatások</h4><table class="szolg">')
+    // Szolgáltatások + fizetés alul, fix helyen: a műhelyen az aláírások, a vevőn az átvétel felett.
+    expect(h).toContain('.also{display:grid;grid-template-columns:1fr 1fr;gap:6mm;align-items:start;margin-top:auto;')
+    expect(muhely.indexOf('class="also"')).toBeLessThan(muhely.indexOf('class="alair"'))
+    expect(muhely.indexOf('Szolgáltatások')).toBeLessThan(muhely.indexOf('Bruttó összesen'))
     expect(munkalapHtml(lap).split('</article>')[0]).not.toContain('Szolgáltatások')
     expect(munkalapHtml({ ...lap, szolgaltatasok: [] }).split('</article>')[0]).not.toContain('class="szolg"')
   })
@@ -212,8 +228,9 @@ describe('munkalap', () => {
     expect(lapok[2]).toContain('720 × 400 mm')
     expect(lapok[2]).toContain('ABS 22 — Felső')
     expect(lapok[2]).toContain('<svg viewBox="0 0 10 10"></svg>')
-    expect(lapok[3]).toContain(panthely)
+    expect(lapok[3]).toContain('<td class="mj"><b>Pánthelyfúrás 3 db – hosszú oldal</b> (720 mm)</td>')
     expect(lapok[3]).toContain('class="m2"')
+    expect(h).not.toContain('Szögkártya szerint: a kész oldalak élzárása')
     expect(munkalapHtml(lap)).not.toContain('Szögvágott panelek')
   })
 
@@ -233,11 +250,11 @@ describe('munkalap', () => {
     const vevo = lapok[0]
     const muhely = lapok[1]
     expect(vevo).toContain('<div class="atvetel">')
-    expect(vevo).toContain('<b>Átvétel</b>')
+    expect(vevo).toContain('<p><b>Átvétel:</b> Hírös-Ablak Kft., 6000 Kecskemét, Mindszenti Krt. 10. · Nyitvatartás: H–P 8:00–17:00, Szo 8:00–12:00</p>')
+    expect(vevo).toContain('<p><b>Kérdése van?</b> +36 30 999 2800 · hirosablak@hirosablak.hu · hirosablak.hu · Hivatkozzon a rendelésszámra.</p>')
     expect(vevo).toContain('Hírös-Ablak Kft.')
     expect(vevo).toContain('6000 Kecskemét, Mindszenti Krt. 10.')
     expect(vevo).toContain('Nyitvatartás: H–P 8:00–17:00, Szo 8:00–12:00')
-    expect(vevo).toContain('Tel.: +36 30 999 2800')
     expect(vevo).toContain('hirosablak@hirosablak.hu · hirosablak.hu')
     expect(vevo).toContain('Hivatkozzon a rendelésszámra.')
     expect(muhely).not.toContain('class="atvetel"')
@@ -249,7 +266,18 @@ describe('munkalap', () => {
     expect(telefonNelkul.split('</article>')[0]).not.toContain('Tel.:')
   })
 
-  it('vevői példányon nincs jelmagyarázat és aláírás, a műhely példányon megvan', () => {
+  it('műhely példányon is ott a szolgáltatások és a bruttó / előleg blokk, átvétel nélkül', () => {
+    const h = munkalapHtml(lap)
+    const lapok = h.split('</article>')
+    const vevo = lapok[0]
+    const muhely = lapok[1]
+    expect(vevo).toContain('class="fiz"')
+    expect(muhely).toContain('class="fiz"')
+    expect(muhely.indexOf('class="fiz"')).toBeLessThan(muhely.indexOf('class="alair"'))
+    expect(muhely).not.toContain('class="atvetel"')
+  })
+
+  it('jelmagyarázat egyik példányon sincs, aláírás csak a műhely példányon, fix helyen', () => {
     const h = munkalapHtml(lap)
     const lapok = h.split('</article>')
     const vevo = lapok[0]
@@ -258,7 +286,11 @@ describe('munkalap', () => {
     expect(vevo).not.toContain('Szabta')
     expect(vevo).not.toContain('Élzárta')
     expect(vevo).not.toContain('Ellenőrizte')
-    expect(muhely).toContain('Jelmagyarázat')
+    expect(muhely).not.toContain('Jelmagyarázat')
+    expect(h).not.toContain('class="jel"')
+    expect(muhely).toContain('<div class="alair"><div>Szabta</div>')
+    expect(h).toContain('main.osszlap{display:flex;flex-direction:column}')
+    expect(h).toContain('.alair{display:grid;grid-template-columns:repeat(3,1fr);gap:8mm;padding-top:12mm;padding-bottom:4mm}')
     expect(muhely).toContain('Szabta')
     expect(muhely).toContain('Élzárta')
     expect(muhely).toContain('Ellenőrizte')
@@ -269,28 +301,23 @@ describe('munkalap', () => {
     const tabla = h.match(/<table class="ossz[\s\S]*?<\/table>/)?.[0] ?? ''
     expect(tabla).toContain('<th>Vágáshossz</th>')
     expect(tabla).not.toContain('<th class=')
-    expect(h).toContain('th{font-size:3mm;font-weight:700')
-    expect(h).toContain('.ossz td.vh{text-align:right;font-weight:700;font-size:4.6mm}')
-    expect(h).toContain('.ossz td.m2{text-align:right;font-weight:700;font-size:4.6mm}')
-    expect(h).toContain('.ossz tr.sum td.m2{font-size:4.6mm;line-height:6mm}')
-    expect(h).toContain('.ossz tr.sum .nagy{font-size:4.6mm;line-height:6mm}')
-    expect(h).toContain('.ossz tr.sum td{height:7mm;max-height:7mm;padding-top:0;padding-bottom:0;line-height:6mm')
-    expect(h).not.toContain('th:nth-child(5){text-align:right;font-weight:700;font-size:5mm')
+    expect(h).toContain('.ossz td.vh,.ossz td.m2,.ossz td.el{text-align:right;font-weight:700;font-size:3.9mm;white-space:nowrap}')
+    expect(h).toContain('.ossz tr.fo td{height:9mm;')
     expect(tabla).not.toContain('<th>Darab</th>')
-    expect(tabla).toContain('2800 × 2070 × 18 mm')
+    expect(tabla).toContain('<th>Tábla (mm)</th>')
+    expect(tabla).toContain('<td class="tm">2800 × 2070 × 18</td>')
     const cut = vagasHosszFelirat(anyagVagasHosszM(anyag.terv, anyag.beallitas))
     expect(tabla).toContain(`<td class="vh">${cut}</td>`)
     expect(tabla).not.toContain('Összesen')
     expect(tabla).not.toContain('class="sum"')
-    expect(h).toContain('<small>Összes tábla</small><b>2</b>')
+    expect(h).not.toContain('Összes tábla')
     const vevoFej = h.split('</article>')[0]
     const muhelyFej = h.split('</article>')[1]
-    expect(vevoFej).toContain('<div class="mezok vevo"><div><small>Rendelés</small>')
-    expect(vevoFej).toContain('<small>Gyártás napja</small>')
-    expect(vevoFej).not.toContain('<small>Gép</small>')
-    expect(vevoFej).not.toContain('<small>Összes tábla</small>')
-    expect(muhelyFej).toContain('<small>Gép</small>')
-    expect(muhelyFej).toContain('<small>Összes tábla</small><b>2</b>')
+    const mezo = `<div class="sav"><div><small>Rendelés</small><b>${lap.rendeles}</b></div><div><small>Gyártás napja</small><b>${lap.gyartas}</b></div><div><small>Gép</small><b>${lap.gep}</b></div><div class="peldany`
+    expect(vevoFej).toContain(mezo)
+    expect(muhelyFej).toContain(mezo)
+    expect(h).not.toContain('class="mezok')
+    expect(h).toContain('.sav{display:grid;grid-template-columns:1fr 1fr 1fr 1.3fr;')
   })
 
   it('vágáshossz: azonos táblák táblánként, a szabástérkép számával egyezik', () => {
@@ -311,13 +338,13 @@ describe('munkalap', () => {
     expect(tabla).toContain(`<td class="vh">${vagasHosszFelirat(a)}</td>`)
     expect(tabla).toContain(`<td class="vh">${vagasHosszFelirat(b)}</td>`)
     expect(tabla).toContain(
-      `<tr class="sum"><td colspan="3">Összesen</td><td class="nagy">3</td><td class="m2">0,00</td><td class="vh">${vagasHosszFelirat(vagasHosszOsszegM([a, b]))}</td><td class="nagy">5</td><td class="el">–</td></tr>`
+      `<tr class="sum"><td colspan="3">Összesen</td><td class="nagy">3</td><td class="m2">–</td><td class="vh">${vagasHosszFelirat(vagasHosszOsszegM([a, b]))}</td><td class="nagy">5</td><td class="el">–</td></tr>`
     )
     const muhelyTabla = h.split('</article>')[1].match(/<table class="ossz[\s\S]*?<\/table>/)?.[0] ?? ''
     expect(muhelyTabla).toContain(
-      `<tr class="sum"><td colspan="3">Összesen</td><td class="nagy">3</td><td class="m2">0,00</td><td class="vh">${vagasHosszFelirat(vagasHosszOsszegM([a, b]))}</td><td></td><td></td><td></td><td></td></tr>`
+      `<tr class="sum"><td colspan="3">Összesen</td><td class="nagy">3</td><td class="m2">–</td><td class="vh">${vagasHosszFelirat(vagasHosszOsszegM([a, b]))}</td><td></td><td></td><td></td><td></td></tr>`
     )
-    expect(h).toContain('<small>Összes tábla</small><b>3</b>')
+    expect(h).not.toContain('Összes tábla')
   })
 
   it('tábla fejsor: vágáshossz, a kiírt értékek az anyag összegét adják', () => {
@@ -330,8 +357,12 @@ describe('munkalap', () => {
     expect(tized.reduce((n, t) => n + t, 0)).toBe(
       Math.round(Number(anyagVagasHosszM(anyag.terv, anyag.beallitas).toFixed(1)) * 10)
     )
-    expect(h).toContain('h3 .vg{font-weight:400;border:.4mm solid #000;padding:.6mm 1.8mm}')
-    expect(h).toContain('h3{display:flex;gap:5mm;align-items:center;height:8mm;font-size:3.8mm;font-weight:400;white-space:nowrap}')
+    // Tábla sor: egy keretes elem, szál és darabszám nélkül.
+    expect(h).toContain('<h3><b>1. tábla</b><small>(1/2)</small><em>FEKVŐ TÁBLA</em><span>2800 × 2070 mm</span><i class="p">·</i><span class="vg">vágás <b>')
+    expect(h).toContain('<i class="kesz">Kész <u></u></i></h3>')
+    expect(h).not.toMatch(/<h3>[^\n]*szál [↔↕]/)
+    expect(h).not.toMatch(/<h3>[^\n]*<span>\d+ db<\/span>/)
+    expect(h).toContain('h3{display:flex;gap:2.5mm;align-items:center;height:8mm;')
   })
 
   it('348 FS02 táblánkénti tizedek összege a lap 127,7 m értéke', () => {
@@ -344,10 +375,8 @@ describe('munkalap', () => {
   it('anyagFej: tábla keret, szál/szélezés, nincs fűrész/darab/sporolt', () => {
     // 351 FS08-szerű: nem szálirányos, szélezés 20
     const h = munkalapHtml(lap)
-    expect(h).toContain('<span class="tablak">2 tábla</span>')
-    expect(h).toContain('2800 × 2070 × 18 mm')
-    expect(h).toContain('<span class="sep norm">nem szálirányos</span>')
-    expect(h).toContain('<span class="sep norm">szélezés 20 mm</span>')
+    expect(h).toContain('<div class="afej"><h2>Próba &lt;18&gt;</h2><b class="tablak">2<small>tábla</small></b></div>')
+    expect(h).toContain('<p class="adat"><span>2800 × 2070 × 18 mm</span><i>·</i><span>Szélezés 20 mm</span><i>·</i><span>nem szálirányos</span></p>')
     const adat = h.match(/<p class="adat">[\s\S]*?<\/p>/)?.[0] ?? ''
     expect(adat).not.toContain('fűrészlap')
     expect(adat).not.toContain('darab')
@@ -364,8 +393,7 @@ describe('munkalap', () => {
         }
       ]
     })
-    expect(szal).toContain('<span class="sep neg">SZÁLIRÁNYOS</span>')
-    expect(szal).toContain('szélezés 20 mm')
+    expect(szal).toContain('<p class="adat"><span>2800 × 2070 × 18 mm</span><i>·</i><span>Szélezés 20 mm</span><span class="neg">SZÁLIRÁNYOS</span></p>')
 
     // 10 mm szélezés → negatív
     const tiz = munkalapHtml({
@@ -377,8 +405,8 @@ describe('munkalap', () => {
         }
       ]
     })
-    expect(tiz).toContain('<span class="sep neg">SZÉLEZÉS 10 mm</span>')
-    expect(tiz).not.toContain('szélezés 10 mm')
+    expect(tiz).toContain('<span class="neg">SZÉLEZÉS 10 mm</span>')
+    expect(tiz).not.toContain('Szélezés 10 mm')
 
     // szélezés nélkül
     const nulla = munkalapHtml({
@@ -390,7 +418,7 @@ describe('munkalap', () => {
         }
       ]
     })
-    expect(nulla).toContain('<span class="sep neg">SZÉLEZÉS NÉLKÜL</span>')
+    expect(nulla).toContain('<span class="neg">SZÉLEZÉS NÉLKÜL</span>')
 
     // sporolt csak szoftverben — munkalapon nincs
     const sporolt = munkalapHtml({
@@ -500,12 +528,18 @@ describe('munkalap', () => {
   })
 
   it('élzáró összesítő: az első lapon, sok sornál külön lapon', () => {
-    const e = (n: number) => Array.from({ length: n }, (_, i) => ({ anyag: 'A', elzaro: 'ABS-22/2-Színazonos', jel: 'ABS2', hosszM: 111.92 + i }))
+    const e = (n: number, anyagNev = 'Próba <18>') => Array.from({ length: n }, (_, i) => ({ anyag: anyagNev, elzaro: 'ABS-22/2-Színazonos', jel: 'ABS2', hosszM: 111.92 + i }))
     const h = munkalapHtml({ ...lap, elzarok: e(2) })
-    expect(h.split('</article>')[0]).toContain('112,0 m')
-    expect(h.split('</article>')[1]).toContain('112,0 m')
+    expect(h.split('</article>')[0]).toContain('<td class="el">112,0 m</td>')
+    expect(h.split('</article>')[1]).toContain('<td colspan="3" class="kell">112,0 m</td>')
     expect(h).toContain('2 / 4. lap')
-    const sok = munkalapHtml({ ...lap, elzarok: e(20) })
+    // Ismeretlen anyagnévhez tartozó élzáró: nem tudjuk az anyag alá tenni → külön lap.
+    expect(munkalapHtml({ ...lap, elzarok: e(2, 'A') }).split('</article>')[2]).toContain('Élzáró összesítő')
+    // 20 élzáró még elfér (sűrű mód), 40 már nem.
+    const kozepes = munkalapHtml({ ...lap, elzarok: e(20) })
+    expect(kozepes.split('</article>')[0]).toContain('ABS-22/2')
+    expect(kozepes).not.toContain('Élzáró összesítő')
+    const sok = munkalapHtml({ ...lap, elzarok: e(40) })
     expect(sok.split('</article>')[0]).not.toContain('ABS-22/2')
     expect(sok.split('</article>')[1]).not.toContain('ABS-22/2')
     expect(sok.split('</article>')[2]).toContain('Élzáró összesítő')
@@ -547,9 +581,58 @@ describe('munkalap', () => {
       }
     }
     const h = munkalapHtml({ ...lap, anyagok: [a] })
-    expect(h).toContain('<th>Él (m)</th>')
-    expect(h).toContain('<td class="ek">0-2 + 1-0</td><td class="el">4 + ABS2</td><td class="em">1,7 + 1,3</td>')
-    expect(h).toContain('<td class="ek">0-0</td><td class="el"></td><td class="em"></td>')
+    expect(h).toContain('<th class="em">Él (m)</th>')
+    expect(h).toContain('<td class="ek">0-2 + 1-0</td><td class="el">4 · ABS2</td><td class="em">1,7 · 1,3</td>')
+    expect(h).toContain('<td class="ek"><span class="nul">–</span></td><td class="el"><span class="nul">–</span></td><td class="em"><span class="nul">–</span></td>')
+    // Ha az anyag egyik tételénél sincs Él (m), az oszlop elmarad.
+    expect(munkalapHtml(lap)).not.toContain('Él (m)')
+  })
+
+  it('szögpanelnél az Élzárás a szögkártyára mutat, az Élanyag a ferde kódot is írja', () => {
+    const a: LapAnyag = {
+      ...anyag,
+      adat: {
+        ...anyag.adat,
+        'a-1': {
+          hossz: 1000,
+          szel: 500,
+          el1: '1-0',
+          el1Nev: 'ABS1',
+          el2: '1-1',
+          el2Nev: 'ABS2',
+          szogKartya: true,
+          elIgeny: [
+            { kod: 'ABS1', m: 1.04 },
+            { kod: 'ABS2', m: 1.58 },
+            { kod: '4', m: 0.66 }
+          ]
+        }
+      }
+    }
+    const h = munkalapHtml({
+      ...lap,
+      anyagok: [a],
+      szogKartyak: [
+        {
+          kod: 'H1145',
+          db: 1,
+          szabas: '1000 × 500 mm',
+          alak: 'Trapéz',
+          elek: [
+            { label: 'ABS2', sides: ['Felső', 'Bal'] },
+            { label: 'ABS1', sides: ['Alsó'] },
+            { label: '4', sides: ['Ferde'] }
+          ],
+          svg: '<svg viewBox="0 0 10 10"></svg>'
+        }
+      ]
+    })
+    expect(h).toContain(
+      '<td class="ek szog">Szögkártya</td><td class="el">ABS1 · ABS2 · 4</td>'
+    )
+    expect(h).not.toContain('<td class="ek">1-0 + 1-1</td>')
+    expect(h).toContain('4 — Ferde')
+    expect(h).not.toContain('Szögkártya szerint: a kész oldalak élzárása')
   })
 
   it('Tábla és m²: vevő és műhely ugyanazt az ajánlati mennyiséget írja', () => {
@@ -564,13 +647,32 @@ describe('munkalap', () => {
     const muhely = h.split('</article>')[1].match(/<table class="ossz[\s\S]*?<\/table>/)?.[0] ?? ''
     expect(vevo).toContain('<td class="nagy">1</td><td class="m2">3,33</td>')
     expect(muhely).toContain('<td class="nagy">1</td><td class="m2">3,33</td>')
-    expect(h).toContain('<small>Összes tábla</small><b>2</b>')
+    expect(munkalapHtml(lap)).toContain('<td class="m2">–</td>')
+    expect(munkalapHtml(lap)).not.toContain('<td class="m2">0,00</td>')
+    expect(h).not.toContain('Összes tábla')
     expect(() =>
       munkalapHtml({
         ...lap,
         anyagok: [{ ...anyag, boardsCharged: undefined, chargedSqm: undefined, wasteMulti: undefined }]
       })
     ).toThrow('Hiányzik az ajánlat mennyisége')
+  })
+
+  it('0 tábla (m²-es árazás) „–”, a szolgáltatás és a fizetés teteje egy vonalban', () => {
+    const m2es: LapAnyag = { ...anyag, boardsCharged: 0, chargedSqm: 3, wasteMulti: 1.25 }
+    const h = munkalapHtml({ ...lap, anyagok: [m2es] })
+    expect(h.split('</article>')[0]).toContain('<td class="nagy">–</td><td class="m2">2,40</td>')
+    expect(h).not.toContain('<td class="nagy">0</td>')
+    expect(h).toContain('.also{display:grid;grid-template-columns:1fr 1fr;gap:6mm;align-items:start;')
+  })
+
+  it('nincs gyártási nap: vevőn „egyeztetés alatt”, műhelyen üres', () => {
+    for (const gyartas of ['', '—', ' - ']) {
+      const [vevo, muhely] = munkalapHtml({ ...lap, gyartas }).split('</article>')
+      expect(vevo).toContain('<small>Gyártás napja</small><b class="egy">egyeztetés alatt</b>')
+      expect(muhely).toContain('<small>Gyártás napja</small><b>&nbsp;</b>')
+    }
+    expect(munkalapHtml(lap)).toContain('<small>Gyártás napja</small><b>2027. 01. 05.</b>')
   })
 
   it('Él (m) tizedei összeadva a Kell értékét adják', () => {
@@ -583,12 +685,10 @@ describe('munkalap', () => {
   it('vevő példány élzáró összesítő: Jel és Kikészítve nélkül, a műhelyen megvan', () => {
     const h = munkalapHtml({ ...lap, elzarok: [{ anyag: 'Próba <18>', elzaro: 'ABS-22/2', jel: 'ABS2', hosszM: 12.04 }] })
     const [vevo, muhely] = h.split('</article>')
-    expect(vevo).toContain('<table class="elz ev"><tr><th>Anyag</th><th>Élzáró</th><th>Kell</th></tr>')
-    expect(vevo).toContain('<td>ABS-22/2</td><td class="n">12,1 m</td></tr>')
-    expect(vevo).not.toContain('<th>Jel</th>')
+    expect(vevo).toContain('<span class="beh">└</span>ABS-22/2</td><td></td><td></td><td></td><td></td><td class="el">12,1 m</td></tr>')
+    expect(vevo).not.toContain('class="jel"')
     expect(vevo).not.toContain('Kikészítve')
-    expect(muhely).toContain('<th>Anyag</th><th>Jel</th><th>Élzáró</th><th>Kell</th><th>Kikészítve</th>')
-    expect(muhely).toContain('<td class="p"><u></u></td>')
+    expect(muhely).toContain('<tr class="al"><td></td><td colspan="2"><span class="jel">ABS2</span>ABS-22/2</td><td colspan="3" class="kell">12,1 m</td><td></td><td><u class="k"></u></td><td></td><td></td></tr>')
   })
 
   it('átvétel: az ünnepi / rendkívüli nyitvatartás nem kerül a lapra', () => {
@@ -601,7 +701,31 @@ describe('munkalap', () => {
   it('szabáslista: a számok egy alapvonalon, a fejlécek az értékekhez igazítva', () => {
     const h = munkalapHtml(lap)
     expect(h).toContain('.lista td{height:5.6mm;line-height:5mm;vertical-align:middle}')
-    expect(h).toContain('.lista th:nth-child(2),.lista th:nth-child(3){text-align:right}')
-    expect(h).toContain('.lista th:nth-child(4),.lista th:nth-child(5){text-align:center}')
+    expect(h).toContain('.lista th.me,.lista th.em{text-align:right}')
+    expect(h).toContain('.lista th.el,.lista th.mj{text-align:left}')
+    expect(h).toContain('.lista .tb{width:15mm;text-align:center}')
+  })
+})
+
+describe('szálirány-erezet a térképen', () => {
+  it('szálirányos fekvő táblán vízszintes erezet minden darabon, a feliratok fehér körvonallal', () => {
+    const a: LapAnyag = { ...anyag, beallitas: { ...anyag.beallitas, forgathato: false }, terv: [anyag.terv[0]], adat: { 'a-1': anyag.adat['a-1'], 'a-2': anyag.adat['a-2'] } }
+    const h = munkalapHtml({ ...lap, anyagok: [a] })
+    expect(h).toContain('<svg class="rajz szal"')
+    expect(h).toMatch(/<pattern id="[^"]+-g" width="10" height="1.6"/)
+    expect((h.match(/class="erezet"/g) ?? []).length).toBe(2)
+    expect(h).toContain('.rajz.szal text{paint-order:stroke;stroke:#fff;stroke-width:.5;stroke-linejoin:round}')
+  })
+  it('szálirányos álló táblán függőleges erezet', () => {
+    const a: LapAnyag = { ...anyag, beallitas: { ...anyag.beallitas, forgathato: false }, terv: [anyag.terv[1]], adat: { 'b-1': anyag.adat['b-1'] } }
+    const h = munkalapHtml({ ...lap, anyagok: [a] })
+    expect(h).toMatch(/<pattern id="[^"]+-g" width="1.6" height="10"/)
+    expect((h.match(/class="erezet"/g) ?? []).length).toBe(1)
+  })
+  it('nem szálirányos anyagon nincs erezet', () => {
+    const h = munkalapHtml(lap)
+    expect(h).not.toContain('class="erezet"')
+    expect(h).not.toContain('rajz szal')
+    expect(h).not.toMatch(/<pattern id="[^"]+-g"/)
   })
 })

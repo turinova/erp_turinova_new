@@ -140,8 +140,11 @@ export function enrichMunkalapMegmunkalas(
         const panel = resolveOrderPanel(id, panels)
         let megjegyzes = darab.megjegyzes
         megjegyzes = hozzafuz(megjegyzes, panthelyPdfMegjegyzes(panel))
-        megjegyzes = hozzafuz(megjegyzes, szogPdfMegjegyzes(panel))
-        adat[id] = { ...darab, megjegyzes }
+        const szog = szogPdfMegjegyzes(panel)
+        megjegyzes = hozzafuz(megjegyzes, szog)
+        adat[id] = szog
+          ? { ...darab, megjegyzes, szogKartya: true }
+          : { ...darab, megjegyzes }
       } catch {
         adat[id] = { ...darab }
       }

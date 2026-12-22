@@ -119,6 +119,7 @@ describe('munkalap megmunkálás', () => {
       ]
     )
     expect(next.anyagok[0]?.adat['p1-1']?.megjegyzes).toMatch(/szétv 2db 85, /)
+    expect(next.anyagok[0]?.adat['p1-1']?.szogKartya).toBe(true)
     expect(next.szogKartyak).toHaveLength(1)
     expect(next.szogKartyak?.[0]?.kod).toBe('H1145')
     expect(next.szogKartyak?.[0]?.db).toBe(2)

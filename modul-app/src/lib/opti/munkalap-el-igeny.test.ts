@@ -104,6 +104,31 @@ describe('munkalap élanyag-igény', () => {
     expect(byKod.ABS2).toBeCloseTo(elIgenyM(600, 1, 40), 6)
   })
 
+  it('szögpanel ferde éle is beleszámít', () => {
+    const edges = new Map([
+      ['abs1', edge('abs1', 'ABS1', 40)],
+      ['abs2', edge('abs2', 'ABS2', 40, 2)],
+      ['f4', edge('f4', '4', 20)]
+    ])
+    const igeny = panelEgyDarabElIgeny(
+      panel({
+        grainMm: 1000,
+        crossMm: 500,
+        szogvagas: true,
+        szogKind: 'trapezoid',
+        szogTrapShortMm: 700,
+        szogTrapAxis: 'grain',
+        szogCorners: [{ corner: 'TR', alongGrainMm: 300, alongCrossMm: 500 }],
+        edgeAId: 'abs2',
+        edgeCId: 'abs1',
+        edgeDId: 'abs2',
+        edgeFerdeId: 'f4'
+      }),
+      edges
+    )
+    expect(igeny.map((s) => s.kod)).toEqual(['ABS2', 'ABS1', '4'])
+  })
+
   it('szétv darabszám a megjegyzésből', () => {
     expect(keszDbMegjegyzesbol('szétv 2db 35')).toBe(2)
     expect(keszDbMegjegyzesbol('visszav 85')).toBe(1)

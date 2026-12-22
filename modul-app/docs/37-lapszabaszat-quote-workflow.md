@@ -177,7 +177,7 @@ Nincs Gantt/drag/fizetés. Auto-refresh ~60 mp.
 
 ## 5. Árajánlat összesítő — Mennyiség (main-app parity)
 
-Kiírás: `(charged_sqm / waste_multi) m² / boards_charged db`. A munkalap mindkét példánya ugyanezt a két számot írja: **Tábla** = `boards_charged`, **m²** = `charged_sqm / waste_multi`. A fejléc **Összes tábla** a szabásterv fizikai táblaszáma marad.
+Kiírás: `(charged_sqm / waste_multi) m² / boards_charged db`. A munkalap mindkét példánya ugyanezt a két számot írja: **Tábla** = `boards_charged`, **m²** = `charged_sqm / waste_multi`. Ha a `boards_charged` `0`, mert az anyag m²-re van árazva, a Tábla cella `–`. Ha a kerekített m² `0,00`, mert a tábla teljes táblaként van árazva és nincs m²-es rész, a munkalap m² cellája `–`.
 
 | Mező | Jelentés |
 |---|---|

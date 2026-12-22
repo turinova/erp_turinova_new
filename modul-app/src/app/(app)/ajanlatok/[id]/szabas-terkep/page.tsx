@@ -15,6 +15,7 @@ import { loadPdfLogos } from '@/lib/pdf/load-pdf-logos'
 import { loadQuoteEdgeLinesForMunkalap } from '@/lib/quotes/munkalap-edge-lines'
 import {
   loadQuoteBruttoOsszesen,
+  loadQuoteElolegOsszesen,
   loadQuoteMaterialQtyForMunkalap,
   loadQuoteSzolgaltatasokForMunkalap
 } from '@/lib/quotes/munkalap-mennyiseg'
@@ -123,12 +124,13 @@ export default async function SzabasTerkepPage({
         : null
   }))
 
-  const [logos, edgeLines, anyagMennyiseg, bruttoOsszesen, szolgaltatasok, gepreTorlesPending, planRows] = await Promise.all([
+  const [logos, edgeLines, anyagMennyiseg, bruttoOsszesen, szolgaltatasok, elolegOsszesen, gepreTorlesPending, planRows] = await Promise.all([
     loadPdfLogos(company?.logo_url ?? null),
     loadQuoteEdgeLinesForMunkalap(supabase, quote.id),
     loadQuoteMaterialQtyForMunkalap(supabase, quote.id),
     loadQuoteBruttoOsszesen(supabase, quote.id),
     loadQuoteSzolgaltatasokForMunkalap(supabase, quote.id),
+    loadQuoteElolegOsszesen(supabase, quote.id, user.tenantId),
     loadQuoteGepreTorlesPending(supabase, user.tenantId, quote.id).catch(
       () => null
     ),
@@ -191,6 +193,7 @@ export default async function SzabasTerkepPage({
         anyagMennyiseg={anyagMennyiseg}
         bruttoOsszesen={bruttoOsszesen}
         szolgaltatasok={szolgaltatasok}
+        elolegOsszesen={elolegOsszesen}
       />
     </Suspense>
   )

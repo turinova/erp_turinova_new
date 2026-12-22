@@ -16,6 +16,7 @@ import { loadPdfLogos } from '@/lib/pdf/load-pdf-logos'
 import { loadQuoteEdgeLinesForMunkalap } from '@/lib/quotes/munkalap-edge-lines'
 import {
   loadQuoteBruttoOsszesen,
+  loadQuoteElolegOsszesen,
   loadQuoteMaterialQtyForMunkalap,
   loadQuoteSzolgaltatasokForMunkalap
 } from '@/lib/quotes/munkalap-mennyiseg'
@@ -114,12 +115,13 @@ export default async function PartnerSzabasTerkepPage({
         ? (row.cut_settings as Record<string, unknown>)
         : null
   }))
-  const [logos, edgeLines, anyagMennyiseg, bruttoOsszesen, szolgaltatasok, planRows] = await Promise.all([
+  const [logos, edgeLines, anyagMennyiseg, bruttoOsszesen, szolgaltatasok, elolegOsszesen, planRows] = await Promise.all([
     loadPdfLogos(company?.logo_url ?? null),
     loadQuoteEdgeLinesForMunkalap(supabase, quote.id),
     loadQuoteMaterialQtyForMunkalap(supabase, quote.id),
     loadQuoteBruttoOsszesen(supabase, quote.id),
     loadQuoteSzolgaltatasokForMunkalap(supabase, quote.id),
+    loadQuoteElolegOsszesen(supabase, quote.id, tenantId),
     supabase
       .from('quote_cutting_plans')
       .select('machine_id, kiadas')
@@ -172,6 +174,7 @@ export default async function PartnerSzabasTerkepPage({
       anyagMennyiseg={anyagMennyiseg}
       bruttoOsszesen={bruttoOsszesen}
       szolgaltatasok={szolgaltatasok}
+      elolegOsszesen={elolegOsszesen}
     />
   )
 }

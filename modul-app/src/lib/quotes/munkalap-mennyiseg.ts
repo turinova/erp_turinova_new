@@ -56,6 +56,43 @@ export async function loadQuoteBruttoOsszesen(
   return Number.isFinite(n) ? Math.round(n) : null
 }
 
+/**
+ * Eddig befizetett előleg: élő quote_payments összege, void nélkül.
+ * Nincs sor → 0. Lekérdezési hiba → dob, mert a 0 azt hazudná, hogy nem fizettek.
+ */
+export async function loadQuoteElolegOsszesen(
+  supabase: SupabaseClient,
+  quoteId: string,
+  tenantId: string
+): Promise<number> {
+  const { data, error } = await supabase
+    .from('quote_payments')
+    .select('amount')
+    .eq('quote_id', quoteId)
+    .eq('tenant_id', tenantId)
+    .is('deleted_at', null)
+
+  if (error) {
+    console.error('loadQuoteElolegOsszesen', error.message)
+    throw new Error('Nem sikerült betölteni a befizetéseket.')
+  }
+
+  const sum = (data ?? []).reduce((s, row) => s + (Number(row.amount) || 0), 0)
+  return Math.round(sum)
+}
+
+/** Nyomtatáskor az élő befizetésösszeg; hiányzó érték 0. */
+export function applyElolegToMunkalap(
+  lap: Munkalap,
+  elolegOsszesen: number | null | undefined
+): Munkalap {
+  const n =
+    elolegOsszesen == null || !Number.isFinite(elolegOsszesen)
+      ? 0
+      : Math.round(elolegOsszesen)
+  return { ...lap, elolegOsszesen: n }
+}
+
 const SZOLGALTATAS_SORREND = [
   'duplungolas',
   'szogvagas',

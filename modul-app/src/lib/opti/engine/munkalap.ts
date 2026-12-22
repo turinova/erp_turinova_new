@@ -23,6 +23,8 @@ export type LapDarab = {
   elIgeny?: { kod: string; m: number }[]
   /** Kész darab / lerakott gyártási darab. Hiányzik: 1. */
   keszDb?: number
+  /** Ténylegesen vágott szögpanel: a szabáslista Élzárása a szögkártyára mutat. */
+  szogKartya?: boolean
 }
 export type LapAnyag = {
   nev: string
@@ -79,6 +81,8 @@ export type Munkalap = {
   szogKartyak?: MunkalapSzogKartya[]
   /** Komplett ajánlat bruttó végösszege. Csak a vevői példányon. */
   bruttoOsszesen?: number
+  /** Eddig befizetett összeg. Hiányzik: 0. Nyomtatáskor élő quote_payments. */
+  elolegOsszesen?: number
   /**
    * Ajánlat összesítő szolgáltatásai, csak mennyiség. Az Élzárás nyomtatáskor a Kell összeg.
    * Hiányzik: régi snapshot, nyomtatáskor pótolható. Üres tömb: nincs ajánlati szolgáltatássor.
@@ -132,6 +136,12 @@ export function munkalapElerhetosegSor(
   return ''
 }
 
+/** Fejsáv elérhetőség: csak a telefonszám és az e-mail, címke nélkül, félkövéren. */
+function elerhetosegHtml(telefon?: string | null, email?: string | null): string {
+  const ki = [telefon, email].map((v) => (v ?? '').trim()).filter(Boolean)
+  return ki.map((v) => `<b>${esc(v)}</b>`).join('<i>·</i>')
+}
+
 /** FALC h-sz mellett a puszta „falc” token ne jelenjen meg (régi adat is). */
 function sanitizeMunkalapMegjegyzes(note: string): string {
   const parts = note
@@ -168,7 +178,7 @@ function vonalkod(s: string, mag: number, modul = 0.38): string {
 }
 
 export type Tetel = LapDarab & { szam: number; db: number; tablak: Set<number>; idk: string[] }
-const kulcs = (d: LapDarab) => [d.hossz, d.szel, d.el1, d.el1Nev, d.el2, d.el2Nev, d.megjegyzes].join('|')
+const kulcs = (d: LapDarab) => [d.hossz, d.szel, d.el1, d.el1Nev, d.el2, d.el2Nev, d.megjegyzes, d.szogKartya ? 'szog' : ''].join('|')
 
 /** Azonos darabok egy tételben. Sorrend: hossz, majd szél szerint csökkenő. A szám a térképen is ez. */
 export function tetelek(a: LapAnyag): Tetel[] {
@@ -242,7 +252,10 @@ function terkep(a: LapAnyag, ti: number, szamok: Map<string, Tetel>, M: number, 
     const f = h > w * 1.3
     ki.push(szoveg(x + w / 2, y + h / 2, `MARADÉK ${szEgesz(m.szel)} × ${szEgesz(m.mag)}`, Math.min(3.4, (f ? h : w) / 15), `text-anchor="middle" dominant-baseline="central"${f ? ` transform="rotate(-90 ${x + w / 2} ${y + h / 2})"` : ''}`))
   }
-  for (const d of r.darabok) ki.push(darab(d, M, Y(d.y, d.mag), a.adat[d.id], szamok.get(d.id)!))
+  // Szálirányos anyagnál a darabokon halvány erezetvonalak a szálirány mentén (fekvő táblán vízszintes, állón függőleges).
+  const szal: 'h' | 'v' | null = a.beallitas.forgathato ? null : t.allo ? 'v' : 'h'
+  const gid = `${hid}-g`
+  for (const d of r.darabok) ki.push(darab(d, M, Y(d.y, d.mag), a.adat[d.id], szamok.get(d.id)!, szal ? gid : null))
   // Bal oldalt: a sávok száma és magassága, méretvonallal.
   const savok = new Map<number, { y: number; mag: number }>()
   for (const d of r.darabok) {
@@ -272,12 +285,12 @@ function terkep(a: LapAnyag, ti: number, szamok: Map<string, Tetel>, M: number, 
     }
   }
   ki.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#000" stroke-width=".7"/>`)
-  const db = r.darabok.length
-  return `<section class="terkep"><h3><b>${ti + 1}.</b> tábla <small>/ ${a.terv.length}</small><em>${t.allo ? 'ÁLLÓ TÁBLA' : 'FEKVŐ TÁBLA'}</em><span>${szEgesz(b.hossz)} × ${szEgesz(b.szel)} mm</span><span>${db} db</span><span class="vg">vágás <b>${esc(vagasFelirat)}</b></span>${a.beallitas.forgathato ? '' : `<span>szál ${t.allo ? '↕' : '↔'}</span>`}<i>kész <u></u></i></h3>
-<svg class="rajz" viewBox="${-BAL} -0.5 ${W + BAL + 1} ${H + 1}" style="width:${(W + BAL + 1).toFixed(2)}mm;height:${(H + 1).toFixed(2)}mm"><defs><pattern id="${hid}" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="#000" stroke-width=".12"/></pattern></defs>${ki.join('')}</svg></section>`
+  // Egy keretes elem (ÁLLÓ / FEKVŐ TÁBLA), a többi sima szöveg. A szál a rajzon látszik, a darabszám a listában.
+  return `<section class="terkep"><h3><b>${ti + 1}. tábla</b><small>(${ti + 1}/${a.terv.length})</small><em>${t.allo ? 'ÁLLÓ TÁBLA' : 'FEKVŐ TÁBLA'}</em><span>${szEgesz(b.hossz)} × ${szEgesz(b.szel)} mm</span><i class="p">·</i><span class="vg">vágás <b>${esc(vagasFelirat)}</b></span><i class="kesz">Kész <u></u></i></h3>
+<svg class="rajz${szal ? ' szal' : ''}" viewBox="${-BAL} -0.5 ${W + BAL + 1} ${H + 1}" style="width:${(W + BAL + 1).toFixed(2)}mm;height:${(H + 1).toFixed(2)}mm"><defs><pattern id="${hid}" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="#000" stroke-width=".12"/></pattern>${szal ? erezetMinta(gid, szal) : ''}</defs>${ki.join('')}</svg></section>`
 }
 
-function darab(d: Elhelyezett, M: number, y: number, p: LapDarab, q: Tetel): string {
+function darab(d: Elhelyezett, M: number, y: number, p: LapDarab, q: Tetel, erezetId: string | null = null): string {
   const [x, w, h] = [d.x / M, d.szel / M, d.mag / M]
   const plan = planPieceLabel({
     drawWMm: d.szel,
@@ -286,7 +299,18 @@ function darab(d: Elhelyezett, M: number, y: number, p: LapDarab, q: Tetel): str
     megjegyzes: p.megjegyzes,
     M
   })
-  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#000" stroke-width=".3"/>${renderPieceLabelSvg(plan, { x, y, M })}`
+  // Erezet: a keretnél kicsit beljebb, hogy a darab határvonala tiszta maradjon; a feliratok fölötte, fehér körvonallal.
+  const erezet = erezetId && w > 1 && h > 1
+    ? `<rect class="erezet" x="${(x + 0.4).toFixed(2)}" y="${(y + 0.4).toFixed(2)}" width="${(w - 0.8).toFixed(2)}" height="${(h - 0.8).toFixed(2)}" fill="url(#${erezetId})"/>`
+    : ''
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#000" stroke-width=".3"/>${erezet}${renderPieceLabelSvg(plan, { x, y, M })}`
+}
+
+/** Erezet-minta (mm a papíron): halvány vonalak 1,6 mm-enként, vízszintes (h) vagy függőleges (v) irányban. */
+function erezetMinta(id: string, irany: 'h' | 'v'): string {
+  return irany === 'h'
+    ? `<pattern id="${id}" width="10" height="1.6" patternUnits="userSpaceOnUse"><path d="M0 .8H10" stroke="#bdbdbd" stroke-width=".1"/></pattern>`
+    : `<pattern id="${id}" width="1.6" height="10" patternUnits="userSpaceOnUse"><path d="M.8 0V10" stroke="#bdbdbd" stroke-width=".1"/></pattern>`
 }
 
 /**
@@ -297,17 +321,16 @@ function anyagFejHtml(a: LapAnyag): string {
   const b = a.beallitas
   const n = a.terv.length
   const meret = `${Math.round(b.hossz)} × ${Math.round(b.szel)} × ${Math.round(a.vastagsag)} mm`
-  const szal = b.forgathato
-    ? `<span class="sep norm">nem szálirányos</span>`
-    : `<span class="sep neg">SZÁLIRÁNYOS</span>`
   const szelMm = Math.round(Number(b.szelezes) || 0)
   const szelez =
     szelMm <= 0
-      ? `<span class="sep neg">SZÉLEZÉS NÉLKÜL</span>`
+      ? `<span class="neg">SZÉLEZÉS NÉLKÜL</span>`
       : szelMm === 20
-        ? `<span class="sep norm">szélezés ${szelMm} mm</span>`
-        : `<span class="sep neg">SZÉLEZÉS ${szelMm} mm</span>`
-  return `<h2>${esc(a.nev)}</h2><p class="adat"><span class="tablak">${n} tábla</span><span class="sep meret">${meret}</span>${szal}${szelez}</p>`
+        ? `<i>·</i><span>Szélezés ${szelMm} mm</span>`
+        : `<span class="neg">SZÉLEZÉS ${szelMm} mm</span>`
+  const szal = b.forgathato ? `<i>·</i><span>nem szálirányos</span>` : `<span class="neg">SZÁLIRÁNYOS</span>`
+  // Két szint: név + táblaszám jobbra; alatta egy sima meta sor. Kiemelés csak a figyelmeztetés (fekete címke).
+  return `<div class="afej"><h2>${esc(a.nev)}</h2><b class="tablak">${n}<small>tábla</small></b></div><p class="adat"><span>${meret}</span>${szelez}${szal}</p>`
 }
 
 /** Kell-lel azonos kiírás: 1 tizedes, felfelé, tizedesvessző. */
@@ -369,21 +392,34 @@ function tizedFelirat(tized: number): string {
   return (tized / 10).toFixed(1).replace('.', ',')
 }
 
-/** Ahogy a Korpusz és a címke írja: "1-2" = 1 hossz és 2 szél méretű oldal. Két élanyagnál "1-2 + 1-0" és "ABS1 + FALC", azonos sorrendben. */
+/** Ahogy a Korpusz és a címke írja: "1-2" = 1 hossz és 2 szél méretű oldal. Két élanyagnál "1-2 + 1-0" és "ABS1 + FALC", azonos sorrendben. Szögpanelnél a kész oldal a szögkártyán van. */
 const elzaras = (
   d: LapDarab,
   igeny: { kod: string; m: number }[],
   tized: Map<string, number> | null
 ) => {
   const t = [[d.el1, d.el1Nev], [d.el2, d.el2Nev]].filter(([e]) => elek(e).some(Boolean))
-  const nevAlap = t.map(([, n]) => (n ?? '').trim() || '?').join(' + ')
+  const nevAlap = t.map(([, n]) => (n ?? '').trim() || '?').join(' · ')
   const vanEl = t.length > 0 || igeny.length > 0
   const kodok = igeny.length ? igeny.map((sor) => sor.kod) : []
-  const nev = kodok.length ? kodok.join(' + ') : nevAlap
+  const nev = kodok.length ? kodok.join(' · ') : nevAlap
   const elM = vanEl && igeny.length
-    ? igeny.map((sor) => tizedFelirat(tized?.get(sor.kod) ?? Math.ceil(sor.m * 10 - 1e-6))).join(' + ')
+    ? igeny.map((sor) => tizedFelirat(tized?.get(sor.kod) ?? Math.ceil(sor.m * 10 - 1e-6))).join(' · ')
     : ''
-  return `<td class="ek">${t.map(([e]) => esc(e!.trim())).join(' + ') || '0-0'}</td><td class="el">${esc(vanEl ? nev : '')}</td><td class="em">${esc(elM)}</td>`
+  const kod = d.szogKartya ? 'Szögkártya' : t.map(([e]) => esc(e!.trim())).join(' + ')
+  const ures = '<span class="nul">–</span>'
+  return {
+    html: `<td class="ek${d.szogKartya ? ' szog' : ''}">${kod || ures}</td><td class="el">${vanEl && nev ? esc(nev) : ures}</td>`,
+    em: elM ? `<td class="em">${esc(elM)}</td>` : `<td class="em">${ures}</td>`,
+    vanEm: Boolean(elM)
+  }
+}
+
+/** Megjegyzés: az alak / fő rész félkövér, a zárójeles részlet normál. */
+function megjegyzesHtml(mj: string): string {
+  const i = mj.indexOf(' (')
+  if (i <= 0) return `<b>${esc(mj)}</b>`
+  return `<b>${esc(mj.slice(0, i))}</b>${esc(mj.slice(i))}`
 }
 
 function ftFelirat(n: number): string {
@@ -402,7 +438,7 @@ const SZOLGALTATAS_NEV: Record<Exclude<MunkalapSzolgaltatas['tipus'], 'elzaras'>
 function szolgaltatasMennyisegFelirat(s: MunkalapSzolgaltatas): string {
   if (s.egyseg === 'm²') return `${s.mennyiseg.toFixed(3).replace('.', ',')} m²`
   if (s.egyseg === 'db') return `${Math.round(s.mennyiseg)} db`
-  return `${s.mennyiseg.toFixed(2).replace('.', ',')} m`
+  return `${s.mennyiseg.toFixed(1).replace('.', ',')} m`
 }
 
 /** Az élzáró összesítő kiírt Kell métereinek összege. Nincs élzáró sor: nincs Élzárás szolgáltatás. */
@@ -416,7 +452,13 @@ function szolgaltatasSorok(l: Munkalap): Array<{ nev: string; mennyiseg: string 
   const lista = l.szolgaltatasok ?? []
   const sorok: Array<{ nev: string; mennyiseg: string }> = []
   const szabas = lista.find((s) => s.tipus === 'szabas' && Number.isFinite(s.mennyiseg))
-  if (szabas) sorok.push({ nev: SZOLGALTATAS_NEV.szabas, mennyiseg: szolgaltatasMennyisegFelirat(szabas) })
+  // A Szabás ugyanazt írja, mint a lap Vágáshossz összege (ahogy az Élzárás a Kell összegét), hogy ne legyen két szám ugyanarra.
+  if (szabas) {
+    const vagas = l.anyagok.length
+      ? vagasHosszFelirat(vagasHosszOsszegM(l.anyagok.map((a) => anyagVagasHosszM(a.terv, a.beallitas))))
+      : szolgaltatasMennyisegFelirat(szabas)
+    sorok.push({ nev: SZOLGALTATAS_NEV.szabas, mennyiseg: vagas })
+  }
   const kell = elzarasKellOsszegM(l)
   if (kell != null) sorok.push({ nev: 'Élzárás', mennyiseg: `${kell.toFixed(1).replace('.', ',')} m` })
   for (const tipus of ['duplungolas', 'szogvagas', 'panthelyfuras'] as const) {
@@ -429,16 +471,25 @@ function szolgaltatasSorok(l: Munkalap): Array<{ nev: string; mennyiseg: string 
 function szolgaltatasBlokk(l: Munkalap): string {
   const sorok = szolgaltatasSorok(l)
   if (!sorok.length) return ''
-  return `<h4 class="ec">Szolgáltatások</h4><table class="szolg"><tr><th>Szolgáltatás</th><th>Mennyiség</th></tr>${sorok
+  return `<div><h4 class="ec">Szolgáltatások</h4><table class="szolg">${sorok
     .map((s) => `<tr><td>${esc(s.nev)}</td><td class="n">${esc(s.mennyiseg)}</td></tr>`)
-    .join('')}</table>`
+    .join('')}</table></div>`
 }
 
 function fizBlokk(l: Munkalap): string {
   if (l.bruttoOsszesen == null || !Number.isFinite(l.bruttoOsszesen)) {
     throw new Error('Hiányzik az ajánlat bruttó végösszege.')
   }
-  return `<div class="fiz"><div><small>Bruttó összesen</small><b>${esc(ftFelirat(l.bruttoOsszesen))}</b></div><div><small>Előleg</small><span class="vonal"></span><i>Ft</i></div></div>`
+  const eloleg =
+    l.elolegOsszesen == null || !Number.isFinite(l.elolegOsszesen) ? 0 : l.elolegOsszesen
+  // Nyugta-logika: a vevő a Fizetendő sort keresi, az előleg levonásként látszik. Nincs előleg: 0 Ft.
+  const elolegFelirat = eloleg > 0 ? `− ${ftFelirat(eloleg)}` : ftFelirat(0)
+  return `<div class="fiz"><div class="sor"><span>Bruttó összesen</span><b>${esc(ftFelirat(l.bruttoOsszesen))}</b></div><div class="sor el"><span>Befizetett előleg</span><b>${esc(elolegFelirat)}</b></div><div class="fz"><span>Fizetendő átvételkor<small>bruttó összesen − előleg</small></span><b>${esc(ftFelirat(l.bruttoOsszesen - eloleg))}</b></div></div>`
+}
+
+/** Szolgáltatások (bal) és fizetés (jobb) egymás mellett; együtt maradnak. */
+function alsoBlokk(l: Munkalap): string {
+  return `<div class="also${szolgaltatasSorok(l).length ? '' : ' egy'}">${szolgaltatasBlokk(l)}${fizBlokk(l)}</div>`
 }
 
 function atvetelBlokk(l: Munkalap): string {
@@ -453,10 +504,10 @@ function atvetelBlokk(l: Munkalap): string {
   const balVan = Boolean(nev || cim || nyit)
   const jobbVan = Boolean(tel || mail || web)
   if (!balVan && !jobbVan) return ''
-  const kapcsolat = [mail, web].filter(Boolean).join(' · ')
-  const bal = `${balVan ? '<b>Átvétel</b>' : ''}${nev ? `<p>${esc(nev)}</p>` : ''}${cim ? `<p>${esc(cim)}</p>` : ''}${nyit ? `<p>Nyitvatartás: ${esc(nyit)}</p>` : ''}`
-  const jobb = `<b>Kérdése van?</b>${tel ? `<p>Tel.: ${esc(tel)}</p>` : ''}${kapcsolat ? `<p>${esc(kapcsolat)}</p>` : ''}<p>Hivatkozzon a rendelésszámra.</p>`
-  return `<div class="atvetel"><div>${bal}</div><div>${jobb}</div></div>`
+  // Két soros sáv a lábléc felett, fix helyen.
+  const bal = [[nev, cim].filter(Boolean).join(', '), nyit ? `Nyitvatartás: ${nyit}` : ''].filter(Boolean).map(esc).join(' · ')
+  const jobb = [tel, mail, web].filter(Boolean).map(esc).join(' · ')
+  return `<div class="atvetel">${balVan ? `<p><b>Átvétel:</b> ${bal}</p>` : ''}<p><b>Kérdése van?</b> ${jobb ? `${jobb} · ` : ''}Hivatkozzon a rendelésszámra.</p></div>`
 }
 
 /** Kész panel: a lerakott darab, szétvágásnál a kész darabszám. */
@@ -494,8 +545,8 @@ function megjegyzesSorDb(mj: string): number {
   return Math.min(4, Math.ceil(n / 24))
 }
 
-function listaSorMagassag(mj: string): number {
-  const lines = megjegyzesSorDb(mj)
+function listaSorMagassag(mj: string, extraSor = 1): number {
+  const lines = Math.max(megjegyzesSorDb(mj), extraSor)
   return lines <= 1 ? SOR : lines * 3.8
 }
 
@@ -537,14 +588,24 @@ function elzaroTabla(l: Munkalap, vevo = false): string {
 export function munkalapHtml(l: Munkalap): string {
   if (!l.anyagok.length || l.anyagok.some((a) => !a.terv.length)) throw new Error('Üres munkalap: minden anyaghoz kell szabásterv')
   const elz = elzaroTabla(l)
-  // Sok anyagnál az élzáró összesítő külön lapra kerül, a két összesítő példány után.
+  // Az élzárók az anyag sora alatt állnak (csoportosított tábla). Becsült magasság (mm) az 1–2. lapon:
+  // fejsáv 30 + táblafej 6 + anyag 9 + élzáró 6 + összesen 7 + alsó blokk + átvétel/aláírás 22.
+  // Ha nem fér el: sűrű mód (7 / 5 mm), ha úgy sem: az élzárók külön lapra kerülnek, mint eddig.
   const szolgDb = szolgaltatasSorok(l).length
-  const szolgMm = szolgDb ? 12.5 + szolgDb * 7 : 0
-  const kulon = elz !== '' && (l.anyagok.length - 6) * 10.5 + l.elzarok!.length * 7 + szolgMm > 64
+  const alsoMm = Math.max(szolgDb ? 6 + szolgDb * 6 : 0, 30)
+  const nevek = new Set(l.anyagok.map((a) => a.nev))
+  const elzDb = (l.elzarok ?? []).length
+  const becsles = (anyagMm: number, elzMm: number) =>
+    30 + 6 + l.anyagok.length * anyagMm + elzDb * elzMm + (l.anyagok.length > 1 ? 7 : 0) + 5 + alsoMm + 22
+  const HASZNOS = 270
+  const surgu = becsles(9, 6) > HASZNOS
+  const kulon = elz !== '' && ((l.elzarok ?? []).some((e) => !nevek.has(e.anyag)) || becsles(7, 5) > HASZNOS)
   const lapok: { cim: string; tart: string }[] = kulon ? [{ cim: 'Élzáró összesítő', tart: elz }] : []
   lapok.push(...szogLapok(l))
   const elsoLap: number[] = []
-  const FEJ = `<tr><th>Tétel</th><th>Hossz</th><th>Szél</th><th>Db</th><th>Élzárás</th><th>Élanyag</th><th>Él (m)</th><th>Megjegyzés</th><th>Táblán</th><th>✓</th></tr>`
+  // Az Él (m) oszlop csak akkor jelenik meg, ha az anyag valamelyik tételénél van érték.
+  const listaFej = (em: boolean) =>
+    `<tr><th class="t">Tétel</th><th class="me">Hossz</th><th class="me">Szél</th><th class="db">Db</th><th class="ek">Élzárás</th><th class="el">Élanyag</th>${em ? '<th class="em">Él (m)</th>' : ''}<th class="mj">Megjegyzés</th><th class="tb">Táblán</th><th class="x">✓</th></tr>`
   l.anyagok.forEach((a, ai) => {
     const tt = tetelek(a)
     const szamok = new Map(tt.flatMap((q) => q.idk.map((id) => [id, q] as const)))
@@ -573,13 +634,18 @@ export function munkalapHtml(l: Munkalap): string {
       const tized = elIgenyTizedek(nyers)
       idx.forEach((sorI, j) => tizedSor[sorI]!.set(kod, tized[j]!))
     }
+    const cellak = tt.map((q, i) => elzaras(q, igenyek[i]!, tizedSor[i]!))
+    const vanEm = cellak.some((c) => c.vanEm)
+    const FEJ = listaFej(vanEm)
     const sorok = tt.map((q, i) => {
       const mjRaw = q.megjegyzes && q.megjegyzes !== '-' ? q.megjegyzes : ''
       const mj = sanitizeMunkalapMegjegyzes(mjRaw)
+      // Élzárás / Élanyag / Él (m) nem tördel; csak a Megjegyzés lehet több soros.
       const sorDb = megjegyzesSorDb(mj)
+      const c = cellak[i]!
       return {
-        mag: listaSorMagassag(mj),
-        html: `<tr${sorDb > 1 ? ` class="m${sorDb}"` : ''}><td class="t">${q.szam}${mj ? '*' : ''}</td><td class="me"><b>${sz(q.hossz)}</b></td><td class="me"><b>${sz(q.szel)}</b></td><td class="db">${q.db}</td>${elzaras(q, igenyek[i]!, tizedSor[i]!)}<td class="mj">${esc(mj)}</td><td class="tb">${tol(q.tablak)}</td><td class="x"><u></u></td></tr>`
+        mag: listaSorMagassag(mj, 1),
+        html: `<tr${sorDb > 1 ? ` class="m${sorDb}"` : ''}><td class="t">${q.szam}${mj ? '*' : ''}</td><td class="me"><b>${sz(q.hossz)}</b></td><td class="me"><b>${sz(q.szel)}</b></td><td class="db">${q.db}</td>${c.html}${vanEm ? c.em : ''}<td class="mj">${mj ? megjegyzesHtml(mj) : ''}</td><td class="tb">${tol(q.tablak)}</td><td class="x"><u></u></td></tr>`
       }
     })
     for (let i = 0; i < sorok.length; ) {
@@ -612,19 +678,25 @@ export function munkalapHtml(l: Munkalap): string {
     zar()
   })
   const N = lapok.length + 2
-  const ossz = l.anyagok.reduce((n, a) => n + a.terv.length, 0)
   const vagasokM = l.anyagok.map((a) => anyagVagasHosszM(a.terv, a.beallitas))
   const kiadasFej =
     `${l.kiadas}. kiadás` + (l.ervenytelen ? ' · ÉRVÉNYTELEN' : '')
-  const elerhet = munkalapElerhetosegSor(l.vevoTelefon, l.vevoEmail)
-  const fejlecAlap = `<div class="cimke${elerhet ? ' van-elerhet' : ''}"><div><small>Megrendelő</small><h1>${esc(l.vevo)}</h1>${l.munka && l.munka.trim().toLowerCase() !== l.vevo.trim().toLowerCase() ? `<p>${esc(l.munka)}</p>` : ''}${elerhet ? `<p class="elerhet">${esc(elerhet)}</p>` : ''}</div><div class="kod">${vonalkod(l.vonalkod, 17)}<b>${esc(l.vonalkod)}</b></div></div>`
+  const elerhet = elerhetosegHtml(l.vevoTelefon, l.vevoEmail)
+  const munka = l.munka && l.munka.trim().toLowerCase() !== l.vevo.trim().toLowerCase() ? l.munka.trim() : ''
+  const logo = l.cegLogo
+    ? `<img src="${esc(l.cegLogo)}" alt="${esc(l.cegNev ?? '')}">`
+    : `<b>${esc(l.cegNev ?? '')}</b>`
+  // Fejsáv (~30 mm): logó | megrendelő + munka, alatta elérhetőség | vonalkód. Alatta egy keretes sor:
+  // Rendelés | Gyártás napja | Gép | példány. A vevő példány cellája negatív (fekete), a műhelyé pozitív.
+  const osszesitoFej = (i: number, peldany: string, vevo: boolean) =>
+    `<header class="elso">${logo}<div class="nev"><h1>${esc(l.vevo)}${munka ? `<i>·</i><span>${esc(munka)}</span>` : ''}</h1>${elerhet ? `<p class="elerhet">${elerhet}</p>` : ''}</div><div class="kod">${vonalkod(l.vonalkod, 11, 0.3)}<b>${esc(l.vonalkod)}</b></div></header>`
+  // Nincs gyártási nap: a vevő „egyeztetés alatt”-ot lát, a műhelyen üres marad (kézzel beírható).
+  const nincsGyartas = !l.gyartas || /^[\s—–-]*$/.test(l.gyartas)
+  const gyartas = (vevo: boolean) =>
+    nincsGyartas ? (vevo ? '<b class="egy">egyeztetés alatt</b>' : '<b>&nbsp;</b>') : `<b>${esc(l.gyartas)}</b>`
+  const sav = (i: number, peldany: string, vevo: boolean) =>
+    `<div class="sav"><div><small>Rendelés</small><b>${esc(l.rendeles)}</b></div><div><small>Gyártás napja</small>${gyartas(vevo)}</div><div><small>Gép</small><b>${esc(l.gep)}</b></div><div class="peldany${vevo ? ' vevo' : ''}"><strong>${peldany}</strong><small>${esc(kiadasFej)} · ${esc(l.nyomtatva)}${vevo ? '' : ` · ${i} / ${N}. lap`}</small></div></div>`
   const fejlecVege = `${l.kiadas > 1 && !l.ervenytelen ? `<p class="figy">${l.kiadas}. KIADÁS. A korábbi munkalap érvénytelen, dobd el.</p>` : ''}${l.megjegyzes ? `<p class="figy">${esc(l.megjegyzes)}</p>` : ''}`
-  const fejlecVevo = `${fejlecAlap}
-<div class="mezok vevo"><div><small>Rendelés</small><b>${esc(l.rendeles)}</b></div><div><small>Gyártás napja</small><b>${esc(l.gyartas)}</b></div></div>
-${fejlecVege}`
-  const fejlec = `${fejlecAlap}
-<div class="mezok"><div><small>Rendelés</small><b>${esc(l.rendeles)}</b></div><div><small>Gyártás napja</small><b>${esc(l.gyartas)}</b></div><div><small>Gép</small><b>${esc(l.gep)}</b></div><div><small>Összes tábla</small><b>${ossz}</b></div></div>
-${fejlecVege}`
   const ajanlatM2 = (a: LapAnyag) => {
     if (a.boardsCharged == null || a.chargedSqm == null || a.wasteMulti == null) {
       throw new Error(`Hiányzik az ajánlat mennyisége: ${a.nev}`)
@@ -632,13 +704,20 @@ ${fejlecVege}`
     const waste = a.wasteMulti > 0 ? a.wasteMulti : 1
     return a.chargedSqm / waste
   }
-  const m2sz = (n: number) => n.toFixed(2).replace('.', ',')
+  /** Teljes táblás árazásnál nincs m²-es rész: a 0,00 hiányzó adatnak látszana. */
+  const m2sz = (n: number) => {
+    const kerekitett = Number(n.toFixed(2))
+    return kerekitett === 0 ? '–' : kerekitett.toFixed(2).replace('.', ',')
+  }
   const m2k = l.anyagok.map((a) => ajanlatM2(a))
-  const m2Ossz = m2sz(m2k.reduce((s, n) => s + Number(n.toFixed(2)), 0))
+  const m2Kerekitett = m2k.map((n) => Number(n.toFixed(2)))
+  const m2Ossz = m2Kerekitett.every((n) => n === 0)
+    ? '–'
+    : m2Kerekitett.reduce((s, n) => s + n, 0).toFixed(2).replace('.', ',')
   const vevoTablaDb = l.anyagok.map((a) => a.boardsCharged ?? 0)
   const vevoTablaOssz = vevoTablaDb.reduce((n, db) => n + db, 0)
   const anyagSorEleje = (a: LapAnyag, i: number, tablaDb: number) =>
-    `<tr><td>${i + 1}.</td><td class="an">${esc(a.nev)}${a.beallitas.forgathato ? '' : '<small>szálirányos</small>'}</td><td>${sz(a.beallitas.hossz)} × ${sz(a.beallitas.szel)} × ${sz(a.vastagsag)} mm</td><td class="nagy">${tablaDb}</td><td class="m2">${m2sz(m2k[i]!)}</td><td class="vh">${vagasHosszFelirat(vagasokM[i])}</td>`
+    `<tr class="fo"><td>${i + 1}.</td><td class="an">${esc(a.nev)}${a.beallitas.forgathato ? '' : '<small>szálirányos</small>'}</td><td class="tm">${sz(a.beallitas.hossz)} × ${sz(a.beallitas.szel)} × ${sz(a.vastagsag)}</td><td class="nagy">${tablaDb > 0 ? tablaDb : '–'}</td><td class="m2">${m2sz(m2k[i]!)}</td><td class="vh">${vagasHosszFelirat(vagasokM[i])}</td>`
   const panelek = l.anyagok.map((a) => anyagPanelDb(a))
   const elTized = l.anyagok.map((a) => anyagElzarasTized(l, a.nev))
   const panelOssz = panelek.reduce((n, db) => n + db, 0)
@@ -649,53 +728,59 @@ ${fejlecVege}`
   const osszMuhely = l.anyagok.length > 1
     ? `<tr class="sum"><td colspan="3">Összesen</td><td class="nagy">${vevoTablaOssz}</td><td class="m2">${m2Ossz}</td><td class="vh">${vagasHosszFelirat(vagasHosszOsszegM(vagasokM))}</td><td></td><td></td><td></td><td></td></tr>`
     : ''
-  const tablaVevo = `<table class="ossz vevo${l.anyagok.length > 12 ? ' s' : ''}"><tr><th></th><th>Anyag</th><th>Tábla mérete</th><th>Tábla</th><th>m²</th><th>Vágáshossz</th><th>Panel</th><th>Élzárás</th></tr>${l.anyagok
-    .map((a, i) => `${anyagSorEleje(a, i, vevoTablaDb[i]!)}<td class="nagy">${panelek[i]}</td><td class="el">${elTized[i] == null ? '–' : elzarasFeliratTized(elTized[i]!)}</td></tr>`)
+  // Az anyag élzárói közvetlenül az anyag sora alatt (behúzott alsorok). Külön lapos módban nincsenek itt.
+  const anyagElzarok = (a: LapAnyag) => (kulon ? [] : (l.elzarok ?? []).filter((e) => e.anyag === a.nev))
+  const kellFelirat = (m: number) => `${(Math.ceil(m * 10 - 1e-6) / 10).toFixed(1).replace('.', ',')} m`
+  const alsorVevo = (a: LapAnyag) =>
+    anyagElzarok(a)
+      .map((e) => `<tr class="al"><td></td><td colspan="2"><span class="beh">└</span>${esc(e.elzaro)}</td><td></td><td></td><td></td><td></td><td class="el">${kellFelirat(e.hosszM)}</td></tr>`)
+      .join('')
+  const alsorMuhely = (a: LapAnyag) =>
+    anyagElzarok(a)
+      .map((e) => `<tr class="al"><td></td><td colspan="2"><span class="jel">${esc(e.jel)}</span>${esc(e.elzaro)}</td><td colspan="3" class="kell">${kellFelirat(e.hosszM)}</td><td></td><td><u class="k"></u></td><td></td><td></td></tr>`)
+      .join('')
+  const sur = surgu ? ' s' : ''
+  const COL_VEVO = '<colgroup><col class="c-n"><col><col class="c-tm"><col class="c-t"><col class="c-m2"><col class="c-vh"><col class="c-p"><col class="c-el"></colgroup>'
+  const COL_MUHELY = '<colgroup><col class="c-n"><col><col class="c-tm"><col class="c-t"><col class="c-m2"><col class="c-vh"><col class="c-lap"><col class="c-ki"><col class="c-ch"><col class="c-ch"></colgroup>'
+  const tablaVevo = `<table class="ossz vevo${sur}">${COL_VEVO}<tr><th></th><th>Anyag / élzáró</th><th>Tábla (mm)</th><th>Tábla</th><th>m²</th><th>Vágáshossz</th><th>Panel</th><th>Élzárás</th></tr>${l.anyagok
+    .map((a, i) => `${anyagSorEleje(a, i, vevoTablaDb[i]!)}<td class="nagy">${panelek[i]}</td><td class="el">${elTized[i] == null ? '–' : elzarasFeliratTized(elTized[i]!)}</td></tr>${alsorVevo(a)}`)
     .join('')}${osszVevo}</table>`
-  const tablaMuhely = `<table class="ossz${l.anyagok.length > 12 ? ' s' : ''}"><tr><th></th><th>Anyag</th><th>Tábla mérete</th><th>Tábla</th><th>m²</th><th>Vágáshossz</th><th>Lap</th><th>Kikészítve</th><th>Szabás</th><th>Élzárás</th></tr>${l.anyagok
+  const tablaMuhely = `<table class="ossz${sur}">${COL_MUHELY}<tr><th></th><th>Anyag / élzáró</th><th>Tábla (mm)</th><th>Tábla</th><th>m²</th><th>Vágáshossz</th><th>Lap</th><th>Kikészítve</th><th>Szabás</th><th>Élzárás</th></tr>${l.anyagok
     .map((a, i) => {
       const van = Object.values(a.adat).some((d) => [...elek(d.el1), ...elek(d.el2)].some(Boolean))
-      return `${anyagSorEleje(a, i, vevoTablaDb[i]!)}<td>${elsoLap[i]}.</td><td><u></u></td><td><u></u></td><td>${van ? '<u></u>' : '–'}</td></tr>`
+      return `${anyagSorEleje(a, i, vevoTablaDb[i]!)}<td>${elsoLap[i]}.</td><td><u></u></td><td><u></u></td><td>${van ? '<u></u>' : '–'}</td></tr>${alsorMuhely(a)}`
     })
     .join('')}${osszMuhely}</table>`
-  const elso = `${fejlec}${tablaMuhely}${kulon ? '' : elz}`
-  const vevoLap = `${fejlecVevo}${tablaVevo}${kulon ? '' : elzaroTabla(l, true)}${szolgaltatasBlokk(l)}${fizBlokk(l)}${atvetelBlokk(l)}`
-  const muhelyZar = `<div class="jel"><h4>Jelmagyarázat</h4><dl><dt><b>1-2</b></dt><dd>élzárás: 1 hossz és 2 szél oldal</dd><dt><b>12*</b></dt><dd>utómunka, lásd a lista megjegyzését</dd><dt><b>szétv 2db 85</b></dt><dd>a végén 2 darab 85-ösre vágni</dd><dt><b>visszav 85</b></dt><dd>a végén 85-re visszavágni</dd></dl>
-<p>A térképen a szám a szabáslista tétele, a csíkozott rész hulladék, a szaggatott keret eltehető maradék.</p></div>
-<div class="alair"><div>Szabta</div><div>Élzárta</div><div>Ellenőrizte</div></div>`
-  const logo = l.cegLogo
-    ? `<img src="${esc(l.cegLogo)}" alt="${esc(l.cegNev ?? '')}">`
-    : `<b>${esc(l.cegNev ?? '')}</b>`
-  const osszesitoFej = (i: number, peldany: string, vevo: boolean) =>
-    `<header class="elso">${logo}<div class="fejjobb"><strong>MUNKALAP</strong><span class="peldany${vevo ? ' vevo' : ''}">${peldany}</span><span class="kiad">${esc(kiadasFej)}, ${esc(l.nyomtatva)}${vevo ? '' : `<b>${i} / ${N}. lap</b>`}</span></div></header>`
+  // A szolgáltatások + fizetés blokk alul, fix helyen: a műhelyen az aláírások, a vevőn az átvétel felett.
+  const muhelyZar = `<div class="alair"><div>Szabta</div><div>Élzárta</div><div>Ellenőrizte</div></div>`
+  const elso = `${sav(2, 'MŰHELY PÉLDÁNY', false)}${fejlecVege}${tablaMuhely}${alsoBlokk(l)}${muhelyZar}`
+  const vevoLap = `${sav(1, 'VEVŐ PÉLDÁNY', true)}${fejlecVege}${tablaVevo}${alsoBlokk(l)}${atvetelBlokk(l)}`
   const lap = (i: number, cim: string, tart: string, fej?: string) =>
     `<article>${
       fej ??
       `<header><b>${esc(l.vevo)}</b><span>${esc(l.rendeles)}</span><span>${esc(cim)}</span><span>${esc(l.gep)}</span><span>${esc(kiadasFej)}</span><b class="lsz">${i} / ${N}. lap</b></header>`
-    }<main>${tart}</main><footer><span>Ez a munkalap a Turinova Vállalatirányítási Rendszerrel készült.</span>${l.turinovaLogo ? `<img src="${esc(l.turinovaLogo)}" alt="Turinova">` : ''}</footer></article>`
+    }<main${fej ? ' class="osszlap"' : ''}>${tart}</main><footer><span>Ez a munkalap a Turinova Vállalatirányítási Rendszerrel készült.</span>${l.turinovaLogo ? `<img src="${esc(l.turinovaLogo)}" alt="Turinova">` : ''}</footer></article>`
   const title = l.fajlnev?.trim() || `${l.rendeles} munkalap`
-  return `<!DOCTYPE html><html lang="hu"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${lap(1, 'Munkalap', vevoLap, osszesitoFej(1, 'VEVŐ PÉLDÁNY', true))}${lap(2, 'Munkalap', elso + muhelyZar, osszesitoFej(2, 'MŰHELY PÉLDÁNY', false))}${lapok.map((q, i) => lap(i + 3, q.cim, q.tart)).join('')}</body></html>`
+  return `<!DOCTYPE html><html lang="hu"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${lap(1, 'Munkalap', vevoLap, osszesitoFej(1, 'VEVŐ PÉLDÁNY', true))}${lap(2, 'Munkalap', elso, osszesitoFej(2, 'MŰHELY PÉLDÁNY', false))}${lapok.map((q, i) => lap(i + 3, q.cim, q.tart)).join('')}</body></html>`
 }
 
 const CSS = `@page{size:A4 portrait;margin:0}*{box-sizing:border-box;margin:0;padding:0}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font:3.4mm/1.25 Arial,"Liberation Sans",Helvetica,sans-serif;color:#000;background:#fff}
 article{width:210mm;height:297mm;padding:8mm 10mm 7mm 12mm;display:flex;flex-direction:column;break-after:page;overflow:hidden}article:last-child{break-after:auto}
 header{display:flex;gap:6mm;align-items:baseline;height:7mm;border-bottom:.5mm solid #000;font-size:3.4mm;white-space:nowrap}header b{font-size:4.2mm}header span:nth-of-type(2){flex:1;overflow:hidden;text-overflow:ellipsis}
-main{flex:1;padding-top:3mm;min-height:0}footer{display:flex;align-items:center;justify-content:space-between;border-top:.35mm solid #000;font-size:2.7mm;height:8mm;padding-top:1mm}footer img{height:5.2mm;width:auto;display:block}header .lsz{font-size:3.8mm}header.elso{height:19mm;align-items:center;justify-content:space-between;padding-bottom:2mm}header.elso img{height:11mm;width:auto}.fejjobb{display:flex;flex-direction:column;align-items:flex-end;text-align:right}.fejjobb strong{display:block;font-size:6mm;line-height:6.6mm;letter-spacing:.6mm;font-weight:700}.fejjobb .peldany{display:inline-block;margin:.8mm 0 .6mm;padding:.4mm 2mm;border:.5mm solid #000;background:#fff;color:#000;font-size:3.4mm;line-height:1.25;font-weight:700;letter-spacing:.3mm;white-space:nowrap}.fejjobb .peldany.vevo{background:#000;color:#fff}.fejjobb .kiad{font-size:3.2mm;line-height:4mm;white-space:nowrap}.fejjobb .kiad b{font-size:3.2mm;margin-left:4mm;font-weight:700}
+main{flex:1;padding-top:3mm;min-height:0}footer{display:flex;align-items:center;justify-content:space-between;border-top:.35mm solid #000;font-size:2.7mm;height:8mm;padding-top:1mm}footer img{height:5.2mm;width:auto;display:block}header .lsz{font-size:3.8mm}header.elso{display:grid;grid-template-columns:auto 1fr auto;gap:5mm;align-items:center;height:auto;border-bottom:0;padding:0;white-space:normal;font-size:3.4mm}header.elso img{height:9mm;width:auto}header.elso>b{font-size:5mm}header.elso .nev{min-width:0}header.elso h1{font-size:7.6mm;line-height:8.6mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header.elso h1 i,header.elso .elerhet i{font-style:normal;font-weight:400;color:#777;margin:0 2mm}header.elso h1 span{font-weight:400;font-size:5mm}header.elso .elerhet{font-size:3.4mm;margin-top:.4mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header.elso .elerhet b{font-size:3.4mm}.kod{text-align:center}.kod b{display:block;font-size:2.8mm;letter-spacing:.4mm;margin-top:.4mm}.vk{display:block}
 small{font-weight:400;font-size:3mm}u{display:inline-block;width:4mm;height:4mm;border:.35mm solid #000;vertical-align:middle}
-h2{font-size:6.4mm;line-height:8mm}.adat{display:flex;align-items:center;height:10mm;white-space:nowrap;font-size:3.7mm;gap:0}.adat .tablak{font-size:5.4mm;font-weight:700;line-height:1.05;border:.4mm solid #000;padding:.35mm 2.2mm}.adat .sep{border-left:.25mm solid #000;margin-left:3mm;padding-left:3mm;line-height:1.15}.adat .meret{font-size:3.7mm;font-weight:400}.adat .norm{font-size:3.7mm;font-weight:400}.adat .neg{font-size:3.5mm;font-weight:700;background:#000;color:#fff;padding:.45mm 1.8mm}
+.afej{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.4mm solid #000;padding-bottom:.6mm}h2{font-size:6.4mm;line-height:8mm}.afej .tablak{font-size:6.4mm;line-height:8mm;white-space:nowrap}.afej .tablak small{font-size:3.6mm;margin-left:1mm}.adat{display:flex;align-items:center;gap:2.5mm;height:7mm;white-space:nowrap;font-size:3.5mm;margin-bottom:1mm}.adat i{font-style:normal;color:#777}.adat .neg{font-size:3.2mm;font-weight:700;letter-spacing:.2mm;background:#000;color:#fff;padding:.4mm 1.8mm}
 table{width:100%;border-collapse:collapse}td,th{border:.2mm solid #000;padding:0 1.5mm;text-align:left}th{font-size:3mm;font-weight:700;border-bottom-width:.5mm}
-.lista{margin-bottom:3mm}.lista th{height:8mm}.lista td{height:5.6mm;line-height:5mm;vertical-align:middle}.lista th:nth-child(2),.lista th:nth-child(3){text-align:right}.lista th:nth-child(4),.lista th:nth-child(5){text-align:center}.lista .t{font-weight:700;font-size:4mm;width:13mm;text-align:center}.lista .me{width:17mm;text-align:right;font-size:4.2mm}.lista .db{width:12mm;text-align:center;font-weight:700;font-size:4.4mm}.lista .ek{width:20mm;text-align:center;font-weight:700;font-size:4.2mm;white-space:nowrap}.lista .el{width:22mm;font-size:3.6mm;white-space:nowrap}.lista .em{width:24mm;text-align:right;font-weight:400;font-size:3.6mm;white-space:nowrap}.lista th:nth-child(7){text-align:right;white-space:nowrap}.lista .tb{width:20mm}.lista .x{width:8mm;text-align:center}.lista .mj{font-weight:700;white-space:normal;line-height:1.15}.lista tr.m2 td{height:7.6mm}.lista tr.m3 td{height:11.4mm}.lista tr.m4 td{height:15.2mm}.lista .x u{width:3.2mm;height:3.2mm}
+.lista{margin-bottom:5mm}.lista th{height:7mm;text-align:center;white-space:nowrap}.lista th.me,.lista th.em{text-align:right}.lista th.el,.lista th.mj{text-align:left}.lista td{height:5.6mm;line-height:5mm;vertical-align:middle}.lista .t{font-weight:700;font-size:4mm;width:12mm;text-align:center}.lista .me{width:17mm;text-align:right;font-size:4.2mm;font-variant-numeric:tabular-nums}.lista .db{width:11mm;text-align:center;font-weight:700;font-size:4.4mm}.lista .ek{width:20mm;text-align:center;font-weight:700;font-size:4.2mm;white-space:nowrap}.lista .ek.szog{font-size:3.4mm}.lista .el{font-size:3.6mm;white-space:nowrap}.lista .em{text-align:right;font-size:3.6mm;white-space:nowrap;font-variant-numeric:tabular-nums}.lista .nul{color:#888;font-weight:400}.lista .tb{width:15mm;text-align:center}.lista .x{width:8mm;text-align:center}.lista .mj{font-weight:400;font-size:3.5mm;white-space:normal;line-height:1.15}.lista tr.m2 td{height:7.6mm}.lista tr.m3 td{height:11.4mm}.lista tr.m4 td{height:15.2mm}.lista .x u{width:3.2mm;height:3.2mm}.lista th,.lista th.t,.lista th.me,.lista th.db,.lista th.ek,.lista th.el,.lista th.em,.lista th.mj,.lista th.tb{font-size:3mm;font-weight:700}
 .szogracs{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:1mm}.szogkartya{border:.4mm solid #000;padding:2.5mm 3mm;break-inside:avoid}.szogfej{display:flex;justify-content:space-between;align-items:baseline;gap:3mm;font-size:3.8mm;font-weight:700}.szogjel{font-size:3.2mm;margin:.4mm 0 1.2mm}.szogadat{display:grid;grid-template-columns:1fr 1fr;border-top:.2mm solid #000;border-bottom:.2mm solid #000;margin:1.2mm 0;padding:1.2mm 0}.szogadat div+div{border-left:.2mm solid #000;padding-left:2.5mm}.szogadat small{display:block}.szogadat b{font-size:3.6mm}.szogel{margin-bottom:1.5mm;font-size:3.3mm}.szogel b{display:block;font-size:3mm}.szogel p{line-height:1.25}.szograjz{text-align:center}.szograjz svg{width:78mm;height:auto;max-height:68mm}
 
-.terkep{break-inside:avoid;margin-bottom:2mm}h3{display:flex;gap:5mm;align-items:center;height:8mm;font-size:3.8mm;font-weight:400;white-space:nowrap}h3 b{font-size:5.6mm;margin-right:-3.6mm}h3 small{margin-left:-3.6mm;font-size:3.8mm}h3 em{font-style:normal;font-weight:700;border:.4mm solid #000;padding:.6mm 1.8mm}h3 .vg{font-weight:400;border:.4mm solid #000;padding:.6mm 1.8mm}h3 .vg b{font-size:3.8mm;font-weight:700;margin:0}h3 i{font-style:normal;margin-left:auto}.rajz{display:block}.rajz text{font-family:Arial,"Liberation Sans",sans-serif;white-space:pre}
-.cimke{display:flex;justify-content:space-between;align-items:flex-start;padding:2mm 0 4mm}.cimke.van-elerhet{padding-bottom:1mm}.cimke h1{font-size:10mm;line-height:11mm}.cimke p{font-size:5mm}.cimke .elerhet{font-size:3.4mm;font-weight:400;line-height:3.6mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130mm}.kod{text-align:center}.kod b{display:block;font-size:4mm;letter-spacing:.4mm}.vk{display:block}
-.mezok{display:grid;grid-template-columns:1fr 1fr 1fr .7fr;border:.4mm solid #000}.mezok.vevo{grid-template-columns:1fr 1fr}.mezok div{padding:1.6mm 2.5mm;border-left:.2mm solid #000}.mezok div:first-child{border-left:0}.mezok small{display:block}.mezok b{font-size:5.2mm}
+.terkep{break-inside:avoid;margin-bottom:2mm}h3{display:flex;gap:2.5mm;align-items:center;height:8mm;font-size:3.6mm;font-weight:400;white-space:nowrap;border-bottom:.2mm solid #000;margin-bottom:1.5mm}h3 b{font-size:5mm}h3 small{font-size:3.4mm;margin-left:-1.5mm}h3 em{font-style:normal;font-weight:700;font-size:3.4mm;border:.4mm solid #000;padding:.4mm 1.6mm}h3 i.p{font-style:normal;color:#777}h3 .vg b{font-size:3.6mm}h3 .kesz{font-style:normal;margin-left:auto;display:flex;align-items:center;gap:1.5mm}.rajz{display:block}.rajz text{font-family:Arial,"Liberation Sans",sans-serif;white-space:pre}.rajz.szal text{paint-order:stroke;stroke:#fff;stroke-width:.5;stroke-linejoin:round}
+.sav{display:grid;grid-template-columns:1fr 1fr 1fr 1.3fr;border:.4mm solid #000;margin-top:2.5mm}.sav>div{padding:1.1mm 2.5mm 1.3mm;border-left:.2mm solid #000}.sav>div:first-child{border-left:0}.sav small{display:block;font-size:2.6mm}.sav b{font-size:4.8mm;line-height:5.6mm}.sav b.egy{font-size:3.8mm;font-weight:400;font-style:italic}.sav .peldany{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.sav .peldany strong{font-size:4.4mm;letter-spacing:.4mm;white-space:nowrap}.sav .peldany small{font-size:2.5mm;white-space:nowrap}.sav .peldany.vevo{background:#000;color:#fff}
 .figy{border:.7mm solid #000;font-weight:700;font-size:4.4mm;padding:2mm 3mm;margin-top:3mm}
-.ossz{margin-top:5mm}.ossz td:nth-child(3){white-space:nowrap}.ossz td{height:10.5mm}.ossz th{height:7mm}.ossz td:nth-child(n+4),.ossz th:nth-child(n+4){text-align:center}.ossz th:nth-child(6),.ossz td.vh{width:26mm;white-space:nowrap}.ossz td.vh{text-align:right;font-weight:700;font-size:4.6mm}.ossz:not(.vevo) td,.ossz:not(.vevo) th{padding-left:1mm;padding-right:1mm}.ossz th:nth-child(5),.ossz td.m2{width:16mm;white-space:nowrap}.ossz td.m2{text-align:right;font-weight:700;font-size:4.6mm}.ossz tr.sum td.m2{font-size:4.6mm;line-height:6mm}.ossz.vevo th:last-child,.ossz.vevo td.el{width:26mm;white-space:nowrap}.ossz.vevo td.el{text-align:right;font-weight:700;font-size:4.6mm}.ossz .an{font-weight:700;font-size:3.9mm;white-space:nowrap}.ossz .an small{display:block;white-space:nowrap}.ossz .nagy{font-size:7mm;font-weight:700}.ossz u{width:5mm;height:5mm}.ossz tr.sum{height:7mm}.ossz tr.sum td{height:7mm;max-height:7mm;padding-top:0;padding-bottom:0;line-height:6mm;font-weight:700;border-top:.55mm solid #000;vertical-align:middle}.ossz tr.sum td:first-child{text-align:left}.ossz tr.sum .nagy{font-size:4.6mm;line-height:6mm}
-.ossz.s td{height:6.5mm}.ossz.s tr.sum td{height:7mm}.ossz.s .nagy{font-size:5mm}.ossz.s td.m2{font-size:5mm}.ossz.s tr.sum .nagy,.ossz.s tr.sum td.m2{font-size:4.6mm}.ossz.s small{display:inline;margin-left:2mm}.ec{font-size:4.2mm;margin:5mm 0 1.5mm}.elz td{height:7mm;font-size:3.8mm;border-top-color:#999;border-bottom-color:#999}.elz th{height:6mm}.elz tr:nth-child(2) td,.elz .uj td{border-top:.35mm solid #000}.elz tr:last-child td{border-bottom:.2mm solid #000}.elz td:first-child{font-weight:700}.elz .j{font-weight:700;width:24mm}.elz .n{text-align:right;font-weight:700;font-size:4.6mm;width:26mm}.elz .p,.elz th:last-child{text-align:center;width:22mm}.elz th:nth-child(4){text-align:right}.elz.ev th:last-child{text-align:right;width:26mm}
-.jel{margin-top:6mm}.jel h4{font-size:3.8mm;margin-bottom:2mm}.jel dl{display:grid;grid-template-columns:26mm 1fr 26mm 1fr;gap:2mm 3mm;align-items:center}.jel p{margin-top:3mm}
-.alair{display:grid;grid-template-columns:repeat(3,1fr);gap:8mm;margin-top:13mm}.alair div{border-top:.25mm solid #000;padding-top:1mm;text-align:center}
-.szolg{width:100%;border-collapse:collapse;break-inside:avoid}.szolg th{height:6mm;font-size:3mm;font-weight:700;text-align:left;padding:0 1.5mm;border:.2mm solid #000;border-bottom-width:.5mm}.szolg th:last-child{text-align:right}.szolg td{height:7mm;font-size:3.8mm;padding:0 1.5mm;border:.2mm solid #000;border-top-color:#999;border-bottom-color:#999}.szolg tr:nth-child(2) td{border-top:.35mm solid #000}.szolg tr:last-child td{border-bottom:.2mm solid #000}.szolg .n{text-align:right;font-weight:700;font-size:4.6mm;width:32mm;white-space:nowrap}h4.ec + .szolg{break-before:avoid}
-.fiz{display:grid;grid-template-columns:1fr 1fr;border:.4mm solid #000;margin-top:5mm;break-inside:avoid}.fiz>div{padding:2.5mm 3mm;display:flex;flex-direction:column;justify-content:space-between;min-height:16mm}.fiz>div+div{border-left:.2mm solid #000;position:relative}.fiz small{font-size:3mm}.fiz b{font-size:6.4mm;font-weight:700;white-space:nowrap}.fiz .vonal{display:block;border-bottom:.25mm solid #000;height:7mm;margin-right:8mm}.fiz i{position:absolute;right:3mm;bottom:2.5mm;font-style:normal;font-size:4mm;font-weight:700}
-.atvetel{display:grid;grid-template-columns:1fr 1fr;border:.4mm solid #000;margin-top:5mm}.atvetel>div{padding:2.2mm 3mm}.atvetel>div+div{border-left:.2mm solid #000}.atvetel b{display:block;font-size:3.6mm;line-height:4.4mm;margin-bottom:.6mm}.atvetel p{font-size:3.4mm;line-height:4.2mm}
+.ossz{margin-top:4mm;table-layout:fixed}.ossz col.c-n{width:6mm}.ossz col.c-tm{width:27mm}.ossz col.c-t{width:11mm}.ossz col.c-m2{width:14mm}.ossz col.c-vh{width:20mm}.ossz col.c-p{width:12mm}.ossz col.c-el{width:20mm}.ossz col.c-lap{width:9mm}.ossz col.c-ki{width:16mm}.ossz col.c-ch{width:12mm}.ossz th{height:5.5mm;font-size:2.7mm;text-align:center;padding:0 1mm}.ossz th:nth-child(2),.ossz th:nth-child(3){text-align:left}.ossz th:nth-child(5),.ossz th:nth-child(6){text-align:right}.ossz.vevo th:last-child{text-align:right}.ossz td{padding:0 1.2mm;border-top:0;border-bottom:0;font-size:3.3mm}.ossz tr.fo td{height:9mm;border-top:.45mm solid #000;text-align:center}.ossz td.an{text-align:left;font-weight:700;font-size:3.7mm;line-height:4.2mm;padding-top:.8mm;padding-bottom:.8mm}.ossz .an small{display:block;font-size:2.5mm;line-height:2.8mm}.ossz td.tm{text-align:left;font-size:3mm;white-space:nowrap}.ossz td.vh,.ossz td.m2,.ossz td.el{text-align:right;font-weight:700;font-size:3.9mm;white-space:nowrap}.ossz .nagy{font-size:5.4mm;font-weight:700}.ossz u{width:4mm;height:4mm}.ossz tr.al td{height:6mm;font-size:3.1mm;border-top:.15mm dotted #999;white-space:nowrap;overflow:hidden}.ossz tr.al td:nth-child(n+3){text-align:center}.ossz tr.al td.el,.ossz tr.al td.kell{text-align:right;font-weight:700;font-size:3.5mm}.ossz tr.fo td.an,.ossz tr.fo td.tm{text-align:left}.ossz tr.fo td.vh,.ossz tr.fo td.m2,.ossz tr.fo td.el{text-align:right}.ossz .beh{color:#999;margin:0 1.5mm 0 3mm}.ossz .jel{display:inline-block;min-width:10mm;font-weight:700;margin-left:3mm}.ossz u.k{width:3.4mm;height:3.4mm}.ossz tr.sum td{height:7mm;padding-top:0;padding-bottom:0;font-weight:700;font-size:3.7mm;border-top:.55mm solid #000;vertical-align:middle}.ossz tr.sum td{text-align:center}.ossz tr.sum td:first-child{text-align:left}.ossz tr.sum td.vh,.ossz tr.sum td.m2,.ossz tr.sum td.el{text-align:right}.ossz tr.sum .nagy{font-size:3.9mm}.ossz tr:last-child td{border-bottom:.2mm solid #000}
+.ossz.s tr.fo td{height:7mm}.ossz.s tr.al td{height:5mm}.ossz.s .nagy{font-size:4.4mm}.ossz.s td.an small{display:inline;margin-left:2mm}.ec{font-size:3.6mm;margin:5mm 0 1.2mm}.elz td{height:7mm;font-size:3.8mm;border-top-color:#999;border-bottom-color:#999}.elz th{height:6mm}.elz tr:nth-child(2) td,.elz .uj td{border-top:.35mm solid #000}.elz tr:last-child td{border-bottom:.2mm solid #000}.elz td:first-child{font-weight:700}.elz .j{font-weight:700;width:24mm}.elz .n{text-align:right;font-weight:700;font-size:4.6mm;width:26mm}.elz .p,.elz th:last-child{text-align:center;width:22mm}.elz th:nth-child(4){text-align:right}.elz.ev th:last-child{text-align:right;width:26mm}
+main.osszlap{display:flex;flex-direction:column}.also{display:grid;grid-template-columns:1fr 1fr;gap:6mm;align-items:start;margin-top:auto;padding-top:5mm;break-inside:avoid}.also.egy{grid-template-columns:1fr}.also .ec{margin-top:0}.alair{display:grid;grid-template-columns:repeat(3,1fr);gap:8mm;padding-top:12mm;padding-bottom:4mm}.alair div{border-top:.25mm solid #000;padding-top:1mm;text-align:center}
+.szolg{width:100%;border-collapse:collapse}.szolg td{height:6mm;font-size:3.4mm;padding:0 1.5mm;border:0;border-bottom:.15mm solid #999}.szolg tr:first-child td{border-top:.4mm solid #000}.szolg tr:last-child td{border-bottom:.3mm solid #000}.szolg .n{text-align:right;font-weight:700;font-size:3.8mm;white-space:nowrap}
+.fiz{border:.4mm solid #000}.fiz .sor{display:flex;justify-content:space-between;align-items:baseline;padding:1.4mm 2.5mm;font-size:3.3mm}.fiz .sor b{font-size:4.2mm;white-space:nowrap}.fiz .sor+.sor{border-top:.2mm solid #999}.fiz .el b{font-weight:400}.fiz .fz{display:flex;justify-content:space-between;align-items:center;gap:3mm;padding:2mm 2.5mm;border-top:.8mm solid #000;background:#eee}.fiz .fz span{font-size:3.6mm;font-weight:700}.fiz .fz small{display:block;font-size:2.4mm;font-weight:400}.fiz .fz b{font-size:6.6mm;white-space:nowrap}
+.atvetel{border:.3mm solid #000;padding:1.6mm 2.5mm;margin-top:4mm;font-size:2.9mm;line-height:4mm}
 @media screen{body{background:#ddd}article{background:#fff;margin:6mm auto}}`

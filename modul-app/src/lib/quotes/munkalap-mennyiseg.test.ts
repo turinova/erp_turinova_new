@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ajanlatDisplayM2,
   ajanlatSzolgaltatasok,
+  applyElolegToMunkalap,
   applyMennyisegToMunkalap,
   applySzolgaltatasToMunkalap,
   m2Felirat,
@@ -90,5 +91,12 @@ describe('munkalap mennyiség', () => {
       applySzolgaltatasToMunkalap({ ...lap, szolgaltatasok: [] }, lista).szolgaltatasok
     ).toEqual([])
     expect(applySzolgaltatasToMunkalap(lap, null).szolgaltatasok).toBeUndefined()
+  })
+
+  it('az előleg élő összege a munkalapra kerül, hiányában 0', () => {
+    const lap = { anyagok: [] } as unknown as Munkalap
+    expect(applyElolegToMunkalap(lap, 20000.4).elolegOsszesen).toBe(20000)
+    expect(applyElolegToMunkalap(lap, null).elolegOsszesen).toBe(0)
+    expect(applyElolegToMunkalap(lap, undefined).elolegOsszesen).toBe(0)
   })
 })

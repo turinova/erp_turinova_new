@@ -117,7 +117,7 @@ Külön **Kiadás** / **Kiküldés** gomb **nincs** a topbaron.
 
 ## 6. Nem változik
 
-Adatmodell alap (`quote_cutting_plans`, kiadások, Újra küldendő), gépfájlnév, vonalkód-szabály, Kész, Átadás, L1c suggest (`37` §3). Korpusz Módosítás dialógus. Munkalap 1. lap: Megrendelő alatt `Tel.:` / `E-mail:`; anyag-összesítőben anyagonkénti vágáshossz és Összesen sor ([15](15-print-and-documents.md)).
+Adatmodell alap (`quote_cutting_plans`, kiadások, Újra küldendő), gépfájlnév, vonalkód-szabály, Kész, Átadás, L1c suggest (`37` §3). Korpusz Módosítás dialógus. Munkalap 1–2. lap: fejsávban a telefon és az e-mail címke nélkül; csoportosított anyag- és élzárótábla; alul szolgáltatások és fizetendő átvételkor ([15](15-print-and-documents.md)).
 
 ---
 

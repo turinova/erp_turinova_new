@@ -171,6 +171,7 @@ import {
 import { enrichMunkalapElIgeny } from '@/lib/opti/munkalap-el-igeny'
 import { enrichMunkalapMegmunkalas } from '@/lib/opti/munkalap-megmunkalas'
 import {
+  applyElolegToMunkalap,
   applyMennyisegToMunkalap,
   applySzolgaltatasToMunkalap
 } from '@/lib/quotes/munkalap-mennyiseg'
@@ -264,6 +265,8 @@ export type SzabasTerkepClientProps = {
   bruttoOsszesen?: number | null
   /** Régi snapshot pótlása: ajánlat szolgáltatásmennyiségei. */
   szolgaltatasok?: import('@/lib/opti/engine/munkalap').MunkalapSzolgaltatas[] | null
+  /** Nyomtatáskori élő befizetésösszeg. Hiányzik: 0. */
+  elolegOsszesen?: number | null
 }
 
 type DbPlanMeta = {
@@ -414,7 +417,8 @@ export function SzabasTerkepClient({
   elzarok = [],
   anyagMennyiseg = [],
   bruttoOsszesen = null,
-  szolgaltatasok = null
+  szolgaltatasok = null,
+  elolegOsszesen = 0
 }: SzabasTerkepClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -1933,14 +1937,17 @@ export function SzabasTerkepClient({
       const html = munkalapHtml(
         enrichMunkalapMegmunkalas(
           enrichMunkalapElIgeny(
-            applyMennyisegToMunkalap(
-              applySzolgaltatasToMunkalap(
-                lap.bruttoOsszesen != null || bruttoOsszesen == null
-                  ? lap
-                  : { ...lap, bruttoOsszesen },
-                szolgaltatasok
+            applyElolegToMunkalap(
+              applyMennyisegToMunkalap(
+                applySzolgaltatasToMunkalap(
+                  lap.bruttoOsszesen != null || bruttoOsszesen == null
+                    ? lap
+                    : { ...lap, bruttoOsszesen },
+                  szolgaltatasok
+                ),
+                anyagMennyiseg
               ),
-              anyagMennyiseg
+              elolegOsszesen
             ),
             panels,
             edgeMaterials
@@ -2034,14 +2041,17 @@ export function SzabasTerkepClient({
       const html = munkalapHtml(
         enrichMunkalapMegmunkalas(
           enrichMunkalapElIgeny(
-            applyMennyisegToMunkalap(
-              applySzolgaltatasToMunkalap(
-                lap.bruttoOsszesen != null || bruttoOsszesen == null
-                  ? lap
-                  : { ...lap, bruttoOsszesen },
-                szolgaltatasok
+            applyElolegToMunkalap(
+              applyMennyisegToMunkalap(
+                applySzolgaltatasToMunkalap(
+                  lap.bruttoOsszesen != null || bruttoOsszesen == null
+                    ? lap
+                    : { ...lap, bruttoOsszesen },
+                  szolgaltatasok
+                ),
+                anyagMennyiseg
               ),
-              anyagMennyiseg
+              elolegOsszesen
             ),
             panels,
             edgeMaterials
@@ -2514,14 +2524,17 @@ export function SzabasTerkepClient({
     const html = munkalapHtml(
       enrichMunkalapMegmunkalas(
         enrichMunkalapElIgeny(
-          applyMennyisegToMunkalap(
-            applySzolgaltatasToMunkalap(
-              lap.bruttoOsszesen != null || bruttoOsszesen == null
-                ? lap
-                : { ...lap, bruttoOsszesen },
-              szolgaltatasok
+          applyElolegToMunkalap(
+            applyMennyisegToMunkalap(
+              applySzolgaltatasToMunkalap(
+                lap.bruttoOsszesen != null || bruttoOsszesen == null
+                  ? lap
+                  : { ...lap, bruttoOsszesen },
+                szolgaltatasok
+              ),
+              anyagMennyiseg
             ),
-            anyagMennyiseg
+            elolegOsszesen
           ),
           panels,
           edgeMaterials
