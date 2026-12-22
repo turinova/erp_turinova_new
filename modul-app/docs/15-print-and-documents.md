@@ -35,6 +35,8 @@ Mindegyiknél legyen rögzítve:
 - kötelező mezők
 - mit hagyunk le képernyőről nyomtatásban
 
+**Munkalap nyomtatás:** külön ablak; a hívó az `afterprint`-ig vár (tartalék 60 s). Mentés PDF-be a nyomtatóablak címét kapja. A fejléc-logó a nyomtatott lapon legfeljebb 600 px, a lábléc 300 px; az ajánlat-PDF teljes felbontású marad.
+
 **Munkalap (A4 HTML print):** 1. lap a vevői példány, 2. lap a műhely példány. A vevői példányon nincs Jelmagyarázat és nincs aláírási hely (Szabta, Élzárta, Ellenőrizte). Ezek a műhely példányon maradnak. A fejléc jobb oldali blokkja mindkét példányon: `MUNKALAP`, alatta a példánycímke, alatta a kiadás sora. Az 1. lapon a címke **VEVŐ PÉLDÁNY**, fekete alap, fehér felirat, `.5mm` keret; a kiadás sorában nincs lapszám. A 2. lapon a címke **MŰHELY PÉLDÁNY**, fehér alap, fekete keret, fekete felirat; a kiadás sorában ott a lapszám. A fejléc magassága 19 mm. A 3. laptól a példányfelirat nincs a fejlécben.
 
 1–2. lap Megrendelő blokk — név, opcionális projektnév, alatta egy sorban `Tel.: … · E-mail: …` az ügyfél tárolt telefonjából és e-mailjéből. Hiányzó mező kimarad; mindkettő üres → a sor elmarad. A 3. laptól a fejlécben nincs elérhetőség. Az 1. lap, a vevői példány mezősora csak **Rendelés** és **Gyártás napja**. A 2. lapon, a műhely példányon megmarad a **Gép** és az **Összes tábla** is.

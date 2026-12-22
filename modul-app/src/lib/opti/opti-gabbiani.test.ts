@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { optiGabbianiProfile, pickDefaultGabbiani } from './opti-gabbiani'
+import {
+  OPTI_GABBIANI_HIANYZIK_PARTNER,
+  optiGabbianiProfile,
+  pickDefaultGabbiani
+} from './opti-gabbiani'
 
 describe('pickDefaultGabbiani', () => {
   it('az aktív Gabbiani gépek közül a kisebb priority nyer', () => {
@@ -19,6 +23,11 @@ describe('pickDefaultGabbiani', () => {
         { id: 'm', name: 'Gyuri', cut_controller: null, priority: 1, active: true }
       ])
     ).toBeNull()
+  })
+
+  it('partnernek nem a céges gép-hozzáadás a teendő', () => {
+    expect(OPTI_GABBIANI_HIANYZIK_PARTNER).toContain('kapcsolt cég')
+    expect(OPTI_GABBIANI_HIANYZIK_PARTNER).not.toContain('Add hozzá')
   })
 
   it('a profil a Gabbiani fűrészét adja', () => {

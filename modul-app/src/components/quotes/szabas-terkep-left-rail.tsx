@@ -1,8 +1,12 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { SzabasTerkepBoardCanvas } from '@/components/quotes/szabas-terkep-board-canvas'
+import {
+  buildGyartasiSorok,
+  type GyartasiSor
+} from '@/lib/opti/gyartasi-sorok'
 import { Button } from '@/components/ui/button'
 import type { CsikBeallitas } from '@/lib/opti/engine/csikok'
 import {
@@ -41,6 +45,7 @@ export type SzabasTerkepLeftRailProps = {
   panels?: OptiPanelDraft[]
   edgeMaterials?: OptiEdgeMaterialOption[]
   csikok?: CsikBeallitas
+  gyartasiSorok?: GyartasiSor[] | null
   /** Eltehető maradék küszöb (gépprofil). */
   eltehetoMin?: EltehetoMin
   /** Mentett terv táblái a kiválasztott anyaghoz — élő forgatásszám. */
@@ -61,6 +66,80 @@ export type SzabasTerkepLeftRailProps = {
   /** Műhelyszabály által módosított rendeléssorok száma (ezen az anyagon). */
   modositottSorCount?: number
   onOpenModositott?: () => void
+}
+
+function BoardThumb({
+  thumbW,
+  thumbH,
+  placements,
+  colorSourcePlacements,
+  panels,
+  material,
+  tabla,
+  beallitas,
+  edgeMaterials,
+  csikok,
+  gyartasiSorok,
+  eltehetoMin
+}: {
+  thumbW: number
+  thumbH: number
+  placements: Placement[]
+  colorSourcePlacements: Placement[]
+  panels: OptiPanelDraft[]
+  material: OptiSheetMaterialOption | null
+  tabla: Tabla | null
+  beallitas: Beallitas | null
+  edgeMaterials?: OptiEdgeMaterialOption[]
+  csikok?: CsikBeallitas
+  gyartasiSorok?: GyartasiSor[] | null
+  eltehetoMin: EltehetoMin
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true)
+      return
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setVisible(true)
+      },
+      { root: null, rootMargin: '120px', threshold: 0.01 }
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+
+  return (
+    <div
+      ref={ref}
+      className="pointer-events-none w-[88px] shrink-0 overflow-hidden rounded-md border border-border"
+      style={{ aspectRatio: `${thumbW} / ${thumbH}` }}
+    >
+      {visible ? (
+        <SzabasTerkepBoardCanvas
+          boardWidthMm={thumbW}
+          boardHeightMm={thumbH}
+          placements={placements}
+          colorSourcePlacements={colorSourcePlacements}
+          panels={panels}
+          material={material}
+          tabla={tabla}
+          beallitas={beallitas}
+          edgeMaterials={edgeMaterials}
+          csikok={csikok}
+          gyartasiSorok={gyartasiSorok}
+          eltehetoMin={eltehetoMin}
+          compact
+        />
+      ) : null}
+    </div>
+  )
 }
 
 function placementsByBoard(placements: Placement[]) {
@@ -109,6 +188,7 @@ export function SzabasTerkepLeftRail({
   panels = [],
   edgeMaterials,
   csikok,
+  gyartasiSorok,
   eltehetoMin = ELTEHETO_ALAP,
   selectedTerv = null,
   selectedBeallitas = null,
@@ -136,6 +216,20 @@ export function SzabasTerkepLeftRail({
         : null,
     [selected, sheetMaterials]
   )
+
+  const materialPanels = useMemo(
+    () =>
+      selected
+        ? panels.filter((p) => p.sheetMaterialId === selected.material_id)
+        : [],
+    [panels, selected]
+  )
+
+  const gyartasi = useMemo(() => {
+    if (gyartasiSorok !== undefined) return gyartasiSorok
+    if (!csikok || materialPanels.length === 0) return null
+    return buildGyartasiSorok(materialPanels, edgeMaterials, csikok)
+  }, [gyartasiSorok, csikok, materialPanels, edgeMaterials])
 
   const boardMap = useMemo(
     () => (selected ? placementsByBoard(selected.placements) : new Map()),
@@ -341,25 +435,20 @@ export function SzabasTerkepLeftRail({
                         aria-hidden
                       />
                     ) : null}
-                    <div
-                      className="pointer-events-none w-[88px] shrink-0 overflow-hidden rounded-md border border-border"
-                      style={{ aspectRatio: `${thumbW} / ${thumbH}` }}
-                    >
-                      <SzabasTerkepBoardCanvas
-                        boardWidthMm={thumbW}
-                        boardHeightMm={thumbH}
-                        placements={list}
-                        colorSourcePlacements={selected.placements}
-                        panels={panels}
-                        material={sheet}
-                        tabla={tabla}
-                        beallitas={selectedBeallitas}
-                        edgeMaterials={edgeMaterials}
-                        csikok={csikok}
-                        eltehetoMin={eltehetoMin}
-                        compact
-                      />
-                    </div>
+                    <BoardThumb
+                      thumbW={thumbW}
+                      thumbH={thumbH}
+                      placements={list}
+                      colorSourcePlacements={selected.placements}
+                      panels={panels}
+                      material={sheet}
+                      tabla={tabla}
+                      beallitas={selectedBeallitas}
+                      edgeMaterials={edgeMaterials}
+                      csikok={csikok}
+                      gyartasiSorok={gyartasi}
+                      eltehetoMin={eltehetoMin}
+                    />
                     <span className="min-w-0 pt-0.5 text-[13px] leading-snug">
                       <span
                         className={cn(

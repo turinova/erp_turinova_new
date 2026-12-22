@@ -79,6 +79,9 @@ export default async function PartnerSzabasTerkepPage({
       getTenantCompany(supabase, tenantId).catch(() => null),
       getTenantOpeningHours(supabase, tenantId).catch(() => null)
     ])
+  if (machineRows.error) {
+    console.error('partner szabas-terkep machines', machineRows.error.message)
+  }
   const workshopCsikok = workshopToCsikok(workshop)
 
   const quote = await getQuoteForOptiEdit(

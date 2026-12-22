@@ -13,6 +13,8 @@
 
 Az Opti, a partner Opti és a kiosk ára a sávos motorral készül, ugyanazzal a gyártási sorral, mint a szabástérkép. Az árazás alapgépe az aktív Gabbiani; több esetén a kisebb `priority` nyer. Nincs aktív Gabbiani, vagy a motor kimaradt darabot ad: nincs menthető ár. A már mentett ajánlat ára nem íródik át.
 
+Optimalizálás után az Opti accordion a szabástérkép Terv rajzát mutatja (álló/fekvő, szélezés, maradék, tételszám). A rajz csak megjelenítés: nincs húzás, tooltip vagy szerkesztés. Az Opti a friss futás tervét mutatja, nem a szabástérképen esetleg kézzel módosított mentett tervet.
+
 Opti mentéskor a meglévő `quote_panels` azonosító megmarad (`quote_opti_gyerek_mentes`, `20261086`). Új tétel új UUID-t kap, törölt tétel kikerül. A szabásterv fingerprint és a darabazonosító (`panelId-n`) így nem változik, ha a tétel mérete / éle ugyanaz.
 
 ---
@@ -69,7 +71,7 @@ Clear → vissza `ordered`.
 
 ### Gyártási javasló (L1c)
 
-Dialógus megnyitáskor **előre kitölti** a gépet és a szabásnapot (nincs auto-mentés). Átütemezéskor opcionális „Új javaslat”. A dialógus csak gépet, gyártás napját és várható kész napot mutat; részletek (találat, korán, csúszás) a géptörzsben.
+Dialógus megnyitáskor **előre kitölti** a szabásnapot (nincs auto-mentés). Detail és lista: a gépet is az L1c tölti. Szabástérkép ordered Gyártásba adás: a gép a topbar gépe marad; ha az L1c más gépet javasol, a sávban **Javaslat: {gép}** és **Javaslat átvétele** ([72](72-szabas-gyartasba-adas-pipeline.md)). Átütemezéskor opcionális „Új javaslat”. A dialógus csak gépet, gyártás napját és várható kész napot mutat; részletek (találat, korán, csúszás) a géptörzsben.
 
 | Szabály | Viselkedés |
 |---|---|

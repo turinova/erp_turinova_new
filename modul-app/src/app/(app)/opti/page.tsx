@@ -63,16 +63,20 @@ export default async function OptiPage({
               .is('deleted_at', null),
             getWorkshopSettings(supabase, user.tenantId)
           ])
-        sheetMaterials = sheets
-        edgeMaterials = edges
-        cuttingFee = toOptiCuttingFeeConfig(feeRow)
-        customers = customerRows
-        savosProfile = optiGabbianiProfile(
-          machineRows.data ?? [],
-          workshopToCsikok(workshop)
-        )
+        if (machineRows.error) {
+          loadError = 'A gyártógépek nem olvashatók.'
+        } else {
+          sheetMaterials = sheets
+          edgeMaterials = edges
+          cuttingFee = toOptiCuttingFeeConfig(feeRow)
+          customers = customerRows
+          savosProfile = optiGabbianiProfile(
+            machineRows.data ?? [],
+            workshopToCsikok(workshop)
+          )
+        }
 
-        if (quoteId) {
+        if (quoteId && !loadError) {
           const edit = await getQuoteForOptiEdit(
             supabase,
             user.tenantId,

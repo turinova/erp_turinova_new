@@ -9,6 +9,38 @@ import type { ExportFile } from '@/lib/opti/szabas-plan'
 
 export const PROBE_FILE_NAME = 'turinova_proba.txt'
 
+/** Engedély-lekérdezés / fájlművelet: ha a JS szál fut, ennyi után ZIP. */
+export const MAPPA_MUVELET_MS = 3000
+/** requestPermission: a felhasználó dönt. */
+export const MAPPA_ENGEDELY_KERES_MS = 60_000
+/** Egy fájl írása / olvasása lassú, de élő megosztáson. */
+export const MAPPA_IRAS_MS = 15_000
+
+export const MAPPA_ELERHETETLEN =
+  'A gép mappája nem érhető el'
+
+export function withFsaTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label = MAPPA_ELERHETETLEN
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(label))
+    }, ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (err) => {
+        clearTimeout(timer)
+        reject(err)
+      }
+    )
+  })
+}
+
 export type FolderRole = 'program' | 'list'
 
 export type MachineFolderExpectations = {
@@ -344,7 +376,10 @@ export async function queryDirPermission(
   const q = handle as DirPermissionHandle
   if (typeof q.queryPermission !== 'function') return 'unsupported'
   try {
-    const state = await q.queryPermission(opts)
+    const state = await withFsaTimeout(
+      q.queryPermission(opts),
+      MAPPA_MUVELET_MS
+    )
     if (state === 'granted') return 'granted'
     if (state === 'denied') return 'denied'
     return 'prompt'
@@ -364,14 +399,24 @@ export async function ensureDirPermission(
   const q = handle as DirPermissionHandle
   if (typeof q.queryPermission === 'function') {
     try {
-      if ((await q.queryPermission(opts)) === 'granted') return true
+      if (
+        (await withFsaTimeout(q.queryPermission(opts), MAPPA_MUVELET_MS)) ===
+        'granted'
+      ) {
+        return true
+      }
     } catch {
       return false
     }
   }
   if (typeof q.requestPermission === 'function') {
     try {
-      return (await q.requestPermission(opts)) === 'granted'
+      return (
+        (await withFsaTimeout(
+          q.requestPermission(opts),
+          MAPPA_ENGEDELY_KERES_MS
+        )) === 'granted'
+      )
     } catch {
       return false
     }
@@ -395,30 +440,44 @@ export function directoryHandleToAdapter(
     async listFileNames() {
       const names: string[] = []
       // @ts-expect-error async iterator
-      for await (const [name, entry] of handle.entries()) {
+      const entries = handle.entries()
+      const started = Date.now()
+      for await (const [name, entry] of entries) {
+        if (Date.now() - started > MAPPA_IRAS_MS) {
+          throw new Error(MAPPA_ELERHETETLEN)
+        }
         if (entry.kind === 'file') names.push(name)
       }
       return names
     },
     async readFileBytes(name: string) {
       try {
-        const fh = await handle.getFileHandle(name)
-        const file = await fh.getFile()
-        return new Uint8Array(await file.arrayBuffer())
-      } catch {
+        const fh = await withFsaTimeout(
+          handle.getFileHandle(name),
+          MAPPA_IRAS_MS
+        )
+        const file = await withFsaTimeout(fh.getFile(), MAPPA_IRAS_MS)
+        return new Uint8Array(
+          await withFsaTimeout(file.arrayBuffer(), MAPPA_IRAS_MS)
+        )
+      } catch (e) {
+        if (e instanceof Error && e.message === MAPPA_ELERHETETLEN) throw e
         return null
       }
     },
     async writeFileBytes(name: string, data: Uint8Array) {
-      const fh = await handle.getFileHandle(name, { create: true })
-      const w = await fh.createWritable()
+      const fh = await withFsaTimeout(
+        handle.getFileHandle(name, { create: true }),
+        MAPPA_IRAS_MS
+      )
+      const w = await withFsaTimeout(fh.createWritable(), MAPPA_IRAS_MS)
       const ab = new ArrayBuffer(data.byteLength)
       new Uint8Array(ab).set(data)
-      await w.write(ab)
-      await w.close()
+      await withFsaTimeout(w.write(ab), MAPPA_IRAS_MS)
+      await withFsaTimeout(w.close(), MAPPA_IRAS_MS)
     },
     async removeFile(name: string) {
-      await handle.removeEntry(name)
+      await withFsaTimeout(handle.removeEntry(name), MAPPA_IRAS_MS)
     }
   }
 }

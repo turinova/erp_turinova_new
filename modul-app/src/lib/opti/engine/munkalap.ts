@@ -226,7 +226,7 @@ const tol = (s: Set<number>) => {
   return ki.join(', ')
 }
 
-function terkep(a: LapAnyag, ti: number, szamok: Map<string, Tetel>, M: number, vagasFelirat: string): string {
+function terkep(a: LapAnyag, ti: number, szamok: Map<string, Tetel>, M: number, vagasFelirat: string, hid: string): string {
   const t = a.terv[ti]
   const b = tablaBeallitas(t, a.beallitas)
   const r = elhelyez(t, a.beallitas)
@@ -234,7 +234,7 @@ function terkep(a: LapAnyag, ti: number, szamok: Map<string, Tetel>, M: number, 
   const ki: string[] = []
   const Y = (y: number, mag: number) => (b.szel - y - mag) / M
   const szoveg = (x: number, y: number, s: string, m: number, o = '') => `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${m.toFixed(2)}" ${o}>${esc(s)}</text>`
-  ki.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="url(#h)"/>`)
+  ki.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="url(#${hid})"/>`)
   for (const m of r.maradek) {
     if (hatsoSzelE(m, b) || !eltehetoE(m)) continue
     const [x, y, w, h] = [m.x / M, Y(m.y, m.mag), m.szel / M, m.mag / M]
@@ -274,7 +274,7 @@ function terkep(a: LapAnyag, ti: number, szamok: Map<string, Tetel>, M: number, 
   ki.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#000" stroke-width=".7"/>`)
   const db = r.darabok.length
   return `<section class="terkep"><h3><b>${ti + 1}.</b> tábla <small>/ ${a.terv.length}</small><em>${t.allo ? 'ÁLLÓ TÁBLA' : 'FEKVŐ TÁBLA'}</em><span>${szEgesz(b.hossz)} × ${szEgesz(b.szel)} mm</span><span>${db} db</span><span class="vg">vágás <b>${esc(vagasFelirat)}</b></span>${a.beallitas.forgathato ? '' : `<span>szál ${t.allo ? '↕' : '↔'}</span>`}<i>kész <u></u></i></h3>
-<svg class="rajz" viewBox="${-BAL} -0.5 ${W + BAL + 1} ${H + 1}" style="width:${(W + BAL + 1).toFixed(2)}mm;height:${(H + 1).toFixed(2)}mm"><defs><pattern id="h" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="#000" stroke-width=".12"/></pattern></defs>${ki.join('')}</svg></section>`
+<svg class="rajz" viewBox="${-BAL} -0.5 ${W + BAL + 1} ${H + 1}" style="width:${(W + BAL + 1).toFixed(2)}mm;height:${(H + 1).toFixed(2)}mm"><defs><pattern id="${hid}" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="#000" stroke-width=".12"/></pattern></defs>${ki.join('')}</svg></section>`
 }
 
 function darab(d: Elhelyezett, M: number, y: number, p: LapDarab, q: Tetel): string {
@@ -606,7 +606,7 @@ export function munkalapHtml(l: Munkalap): string {
       if (hely > 0 && szukseges > M && szukseges <= ALLO_MIN) M = szukseges
       const m = mag / M + 11
       if (hely + m > LAP_M + 0.01) zar()
-      puffer.push(terkep(a, ti, szamok, M, vagasFeliratok[ti]!))
+      puffer.push(terkep(a, ti, szamok, M, vagasFeliratok[ti]!, `h${ai}-${ti}`))
       hely += m
     })
     zar()

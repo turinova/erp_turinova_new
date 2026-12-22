@@ -34,7 +34,6 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { SavosResult } from '@/lib/opti/engine/savos-adapter'
 import {
   anyagVagasHosszM,
-  elhelyez,
   vagasHosszOsszegM,
   meretSzinek,
   tablaBeallitas,
@@ -42,6 +41,7 @@ import {
   type Maradek,
   type Tabla
 } from '@/lib/opti/engine/szabasterkep'
+import { elhelyezCached } from '@/lib/opti/rajz-cache'
 import {
   forditHelyben,
   csoportEgyezik,
@@ -181,12 +181,25 @@ import {
   exportFilesToSentEntries,
   formatSendSuccess,
   formatZipFallback,
+  MAPPA_ELERHETETLEN,
   mappaEngedelySorban,
   removeExportFilesFromDirs,
   writeExportFilesToDirs
 } from '@/lib/opti/machine-folder-send'
 import { loadMachineFolders } from '@/lib/opti/machine-folder-store'
 import { printHtmlDocument } from '@/lib/opti/print-html'
+import {
+  kicsinyitPrintLogo,
+  MUNKALAP_FEJLEC_LOGO_PX,
+  MUNKALAP_LABLEC_LOGO_PX
+} from '@/lib/opti/print-logo'
+import {
+  fagyasEsemenyAllit,
+  fagyasFigyeloIndit,
+  fagyasValtasElsoRajz,
+  fagyasValtasStart,
+  fagyasValtasTervBetoltve
+} from '@/lib/quotes/szabas-fagyas-log'
 import { SZABAS } from '@/lib/quotes/szabas-terkep-design'
 import { cn } from '@/lib/utils'
 
@@ -641,6 +654,11 @@ export function SzabasTerkepClient({
     csoportok: Record<string, Csoport[]>
   } | null>(null)
   const loadGenRef = useRef(0)
+  const optimizeAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return fagyasFigyeloIndit()
+  }, [])
 
   useEffect(() => {
     if (!gepfajlMenuOpen && !zipMenuOpen) return
@@ -675,6 +693,7 @@ export function SzabasTerkepClient({
     let cancelled = false
     void (async () => {
       for (const m of machines) {
+        if (!canExportMachineFiles(m)) continue
         try {
           const row = await loadMachineFolders(m.id)
           if (cancelled) return
@@ -693,7 +712,12 @@ export function SzabasTerkepClient({
   useEffect(() => {
     let cancelled = false
     async function checkFolders() {
-      if (!machineId || !canUseDirectoryPicker()) {
+      const gep = machines.find((m) => m.id === machineId)
+      if (
+        !machineId ||
+        !canUseDirectoryPicker() ||
+        (gep != null && !canExportMachineFiles(gep))
+      ) {
         if (!cancelled) setMachineFoldersReady(false)
         return
       }
@@ -710,7 +734,7 @@ export function SzabasTerkepClient({
     return () => {
       cancelled = true
     }
-  }, [machineId])
+  }, [machineId, machines])
 
   const grainByMaterialId = useMemo(() => {
     const m: Record<string, boolean> = {}
@@ -954,6 +978,7 @@ export function SzabasTerkepClient({
     source: 'optimize' | 'manual'
     replacedMaterialIds?: string[] | 'all'
     confirmWarnings?: boolean
+    expectedGen?: number
   }): Promise<boolean> {
     if (!persistEnabled || !dbPersistable) return false
     if (!machineId) return false
@@ -982,6 +1007,12 @@ export function SzabasTerkepClient({
         replacedMaterialIds: args.replacedMaterialIds,
         munkalap: buildMunkalapFejlec()
       })
+      if (
+        args.expectedGen != null &&
+        loadGenRef.current !== args.expectedGen
+      ) {
+        return false
+      }
       if (!result.ok) {
         if (result.code === 'warnings_need_confirm') {
           const ok = window.confirm(
@@ -1077,6 +1108,11 @@ export function SzabasTerkepClient({
     keepSelection?: boolean
   }) {
     if (!profile || !selectedMachine) return
+    const gen = loadGenRef.current
+    optimizeAbortRef.current?.abort()
+    const ac = new AbortController()
+    optimizeAbortRef.current = ac
+    fagyasEsemenyAllit('optimalizalas')
     setStatus('loading')
     setErrorMessage(null)
     setSaveError(null)
@@ -1103,11 +1139,14 @@ export function SzabasTerkepClient({
       const response = await fetch('/api/optimize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: ac.signal
       })
+      if (loadGenRef.current !== gen) return
       const data = (await response.json()) as
         | OptimizationResult[]
         | { error?: string; detail?: string }
+      if (loadGenRef.current !== gen) return
       if (!response.ok || !Array.isArray(data)) {
         setStatus('error')
         setErrorMessage(
@@ -1118,6 +1157,7 @@ export function SzabasTerkepClient({
         setMaterials([])
         return
       }
+      if (loadGenRef.current !== gen) return
       const nextPlan = applyResults(
         data,
         profile,
@@ -1132,6 +1172,7 @@ export function SzabasTerkepClient({
         }
       )
       if (!nextPlan) return
+      if (loadGenRef.current !== gen) return
       setPanelsStale(false)
       if (!dbPersistable) {
         setCleanSnapshot({
@@ -1139,15 +1180,26 @@ export function SzabasTerkepClient({
           csoportok: {}
         })
         setSaveError(null)
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => fagyasValtasElsoRajz())
+        })
         return
       }
+      fagyasEsemenyAllit('mentes')
       await persistPlan({
         plan: nextPlan,
         csoportok: {},
         source: 'optimize',
-        replacedMaterialIds: opts?.onlyMaterialIds ?? 'all'
+        replacedMaterialIds: opts?.onlyMaterialIds ?? 'all',
+        expectedGen: gen
       })
-    } catch {
+      if (loadGenRef.current !== gen) return
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => fagyasValtasElsoRajz())
+      })
+    } catch (e) {
+      if (ac.signal.aborted || loadGenRef.current !== gen) return
+      if (e instanceof DOMException && e.name === 'AbortError') return
       setStatus('error')
       setErrorMessage('Nem sikerült elérni az optimalizálást.')
       setMaterials([])
@@ -1187,6 +1239,7 @@ export function SzabasTerkepClient({
     const machine = selectedMachine
 
     async function boot() {
+      fagyasEsemenyAllit('terv-betoltes')
       setStatus('loading')
       setErrorMessage(null)
       setSaveError(null)
@@ -1194,6 +1247,7 @@ export function SzabasTerkepClient({
 
       const loaded = await cuttingPlanLoad(quoteId, machine.id)
       if (cancelled || loadGenRef.current !== gen) return
+      fagyasValtasTervBetoltve()
 
       if (loaded.ok) {
         const stale = loaded.panelsFingerprint !== currentPanelsFp
@@ -1221,6 +1275,9 @@ export function SzabasTerkepClient({
             hydrateKezi: false
           })
           setSaveError(PANELS_STALE_MSG)
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => fagyasValtasElsoRajz())
+          })
           return
         }
         const kept = keptDirtyRef.current
@@ -1236,6 +1293,9 @@ export function SzabasTerkepClient({
             csoportok: structuredClone(loaded.csoportok)
           })
           void refreshKiadasList()
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => fagyasValtasElsoRajz())
+          })
           return
         }
         showPlanOnCanvas(loaded.plan, {
@@ -1245,6 +1305,9 @@ export function SzabasTerkepClient({
           hydrateKezi: true
         })
         void refreshKiadasList()
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => fagyasValtasElsoRajz())
+        })
         return
       }
 
@@ -1266,6 +1329,9 @@ export function SzabasTerkepClient({
           hydrateKezi: dbPersistable,
           alapPlan: cached
         })
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => fagyasValtasElsoRajz())
+        })
         return
       }
       if (cached) clearPlanStorage(quoteId)
@@ -1281,6 +1347,7 @@ export function SzabasTerkepClient({
     }, 0)
     return () => {
       cancelled = true
+      optimizeAbortRef.current?.abort()
       window.clearTimeout(bootTimer)
     }
     // machineId / profile váltáskor új boot
@@ -1324,6 +1391,11 @@ export function SzabasTerkepClient({
     }
 
     if (!profile || !selectedMachine) return
+    const gen = loadGenRef.current
+    optimizeAbortRef.current?.abort()
+    const ac = new AbortController()
+    optimizeAbortRef.current = ac
+    fagyasEsemenyAllit('optimalizalas')
     setStatus('loading')
     setErrorMessage(null)
     setSaveError(null)
@@ -1347,11 +1419,14 @@ export function SzabasTerkepClient({
       const response = await fetch('/api/optimize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: ac.signal
       })
+      if (loadGenRef.current !== gen) return
       const data = (await response.json()) as
         | OptimizationResult[]
         | { error?: string; detail?: string }
+      if (loadGenRef.current !== gen) return
       if (!response.ok || !Array.isArray(data)) {
         setStatus('error')
         setErrorMessage(
@@ -1361,6 +1436,7 @@ export function SzabasTerkepClient({
         )
         return
       }
+      if (loadGenRef.current !== gen) return
       const nextPlan = applyResults(
         data,
         profile,
@@ -1380,6 +1456,7 @@ export function SzabasTerkepClient({
         }
       )
       if (!nextPlan) return
+      if (loadGenRef.current !== gen) return
       setCsoportokById(csoportokKeep)
       setPanelsStale(false)
       if (!dbPersistable) {
@@ -1388,15 +1465,26 @@ export function SzabasTerkepClient({
           csoportok: structuredClone(csoportokKeep)
         })
         setSaveError(null)
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => fagyasValtasElsoRajz())
+        })
         return
       }
+      fagyasEsemenyAllit('mentes')
       await persistPlan({
         plan: nextPlan,
         csoportok: csoportokKeep,
         source: 'optimize',
-        replacedMaterialIds: materialIds ?? 'all'
+        replacedMaterialIds: materialIds ?? 'all',
+        expectedGen: gen
       })
-    } catch {
+      if (loadGenRef.current !== gen) return
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => fagyasValtasElsoRajz())
+      })
+    } catch (e) {
+      if (ac.signal.aborted || loadGenRef.current !== gen) return
+      if (e instanceof DOMException && e.name === 'AbortError') return
       setStatus('error')
       setErrorMessage('Nem sikerült elérni az optimalizálást.')
     }
@@ -1425,6 +1513,8 @@ export function SzabasTerkepClient({
   function handleMachineChange(nextId: string) {
     if (nextId === machineId) return
     // Gépváltás: átállított értékek maradnak, minden anyag újraszámolódik.
+    fagyasValtasStart()
+    optimizeAbortRef.current?.abort()
     clearPlanStorage(quoteId)
     clearAllKeziSessionsForQuote(quoteId)
     setSavedPlan(null)
@@ -1551,6 +1641,9 @@ export function SzabasTerkepClient({
   function mappaEngedelyElore(gepId: string | null | undefined) {
     mappaEngedelyRef.current = null
     if (!gepId || !canUseDirectoryPicker()) return
+    const gep = machines.find((m) => m.id === gepId)
+    if (gep && !canExportMachineFiles(gep)) return
+    fagyasEsemenyAllit('mappa')
     const cached = mappaCacheRef.current.get(gepId)
     mappaEngedelyRef.current = cached
       ? mappaEngedelySorban(cached)
@@ -1639,6 +1732,7 @@ export function SzabasTerkepClient({
       return 'zip'
     }
 
+    fagyasEsemenyAllit('mappa')
     try {
       const result = await writeExportFilesToDirs(files, {
         program: directoryHandleToAdapter(stored.program),
@@ -1680,6 +1774,8 @@ export function SzabasTerkepClient({
         toast.error(detail)
       }
       return 'zip'
+    } finally {
+      fagyasEsemenyAllit('idle')
     }
   }
 
@@ -1824,9 +1920,10 @@ export function SzabasTerkepClient({
         quoteNumber
       }
       const fajlnev = munkalapFajlnev(nevInput)
+      const logok = await nyomtatasiLogok()
       const lap = munkalapFromKiadasSnapshot(row, {
-        cegLogo: companyLogoDataUrl,
-        turinovaLogo: turinovaLogoDataUrl,
+        cegLogo: logok.ceg,
+        turinovaLogo: logok.turinova,
         fajlnev,
         nyomtatva: formatNyomtatva(),
         vonalkodFallback: barcode,
@@ -1853,10 +1950,15 @@ export function SzabasTerkepClient({
           sheetMaterials
         )
       )
-      await printHtmlDocument(html, {
-        fileTitle: fajlnev,
-        rendeles: gepfajlNevReszek(nevInput).rendeles
-      })
+      fagyasEsemenyAllit('nyomtatas')
+      try {
+        await printHtmlDocument(html, {
+          fileTitle: fajlnev,
+          rendeles: gepfajlNevReszek(nevInput).rendeles
+        })
+      } finally {
+        fagyasEsemenyAllit('idle')
+      }
     } catch (e) {
       setExportError(
         e instanceof Error ? e.message : 'A munkalap nyomtatása sikertelen.'
@@ -1918,9 +2020,10 @@ export function SzabasTerkepClient({
         quoteNumber
       }
       const fajlnev = munkalapFajlnev(nevInput)
+      const logok = await nyomtatasiLogok()
       const lap = munkalapFromKiadasSnapshot(full, {
-        cegLogo: companyLogoDataUrl,
-        turinovaLogo: turinovaLogoDataUrl,
+        cegLogo: logok.ceg,
+        turinovaLogo: logok.turinova,
         fajlnev,
         ervenytelen,
         nyomtatva: formatNyomtatva(),
@@ -1948,10 +2051,15 @@ export function SzabasTerkepClient({
           sheetMaterials
         )
       )
-      await printHtmlDocument(html, {
-        fileTitle: fajlnev,
-        rendeles: gepfajlNevReszek(nevInput).rendeles
-      })
+      fagyasEsemenyAllit('nyomtatas')
+      try {
+        await printHtmlDocument(html, {
+          fileTitle: fajlnev,
+          rendeles: gepfajlNevReszek(nevInput).rendeles
+        })
+      } finally {
+        fagyasEsemenyAllit('idle')
+      }
     } catch (e) {
       setExportError(
         e instanceof Error ? e.message : 'A munkalap nyomtatása sikertelen.'
@@ -2346,6 +2454,16 @@ export function SzabasTerkepClient({
     () => cutMachines.map((m) => ({ id: m.id, name: m.name })),
     [cutMachines]
   )
+  const assignExisting = useMemo(
+    () => ({
+      // Csak a quote tényleges gyártógépe — NE a topbar machineId
+      // (az isEdit-et true-ra állítaná, és kihagyná a Turinova pipeline-t).
+      productionMachineId: productionMachineId ?? null,
+      productionDate: productionDate ?? null,
+      barcode: barcode ?? null
+    }),
+    [productionMachineId, productionDate, barcode]
+  )
 
   async function refreshKiadasList() {
     if (!machineId || !persistEnabled) return
@@ -2356,6 +2474,17 @@ export function SzabasTerkepClient({
         prev ? { ...prev, kiadas: r.latestKiadas } : prev
       )
     }
+  }
+
+  async function nyomtatasiLogok(): Promise<{
+    ceg: string | null
+    turinova: string | null
+  }> {
+    const [ceg, turinova] = await Promise.all([
+      kicsinyitPrintLogo(companyLogoDataUrl, MUNKALAP_FEJLEC_LOGO_PX),
+      kicsinyitPrintLogo(turinovaLogoDataUrl, MUNKALAP_LABLEC_LOGO_PX)
+    ])
+    return { ceg, turinova }
   }
 
   async function printKiadasMunkalap(
@@ -2372,9 +2501,10 @@ export function SzabasTerkepClient({
       quoteNumber
     }
     const fajlnev = munkalapFajlnev(nevInput)
+    const logok = await nyomtatasiLogok()
     const lap = munkalapFromKiadasSnapshot(full, {
-      cegLogo: companyLogoDataUrl,
-      turinovaLogo: turinovaLogoDataUrl,
+      cegLogo: logok.ceg,
+      turinovaLogo: logok.turinova,
       fajlnev,
       nyomtatva: formatNyomtatva(),
       vonalkodFallback: vonalkodFallback ?? barcode,
@@ -2401,10 +2531,15 @@ export function SzabasTerkepClient({
         sheetMaterials
       )
     )
-    await printHtmlDocument(html, {
-      fileTitle: fajlnev,
-      rendeles: gepfajlNevReszek(nevInput).rendeles
-    })
+    fagyasEsemenyAllit('nyomtatas')
+    try {
+      await printHtmlDocument(html, {
+        fileTitle: fajlnev,
+        rendeles: gepfajlNevReszek(nevInput).rendeles
+      })
+    } finally {
+      fagyasEsemenyAllit('idle')
+    }
   }
 
   /** Turinova Gyártásba adás: Mentés → atomi kiadás+assign → mappa → munkalap. */
@@ -2415,6 +2550,7 @@ export function SzabasTerkepClient({
   }): Promise<
     { ok: true } | { ok: false; message: string; cancelled?: boolean }
   > {
+    fagyasEsemenyAllit('gyartasba')
     gyartasbaPerfStart('gyartasba')
     mappaEngedelyElore(input.productionMachineId)
     const kiadottGepId = input.productionMachineId
@@ -2545,13 +2681,13 @@ export function SzabasTerkepClient({
           }
         }
         if (masikGep) setMachineId(kiadottGepId)
-        router.refresh()
         return { ok: true }
       } finally {
         setKiadasBusy(false)
       }
     } finally {
       gyartasbaPerfFinish()
+      fagyasEsemenyAllit('idle')
     }
   }
 
@@ -2620,6 +2756,7 @@ export function SzabasTerkepClient({
     setKiadasBusy(true)
     setExportError(null)
     const previousMachineId = productionMachineId
+    fagyasEsemenyAllit('gyartasba')
     gyartasbaPerfStart('ujra_kiadas')
     try {
       if (dirty) {
@@ -2682,10 +2819,12 @@ export function SzabasTerkepClient({
         await cleanupOldMachineFiles(previousMachineId)
       }
       gyartasbaPerfMark('t7_toast')
+      fagyasEsemenyAllit('frissites')
       router.refresh()
     } finally {
       gyartasbaPerfFinish()
       setKiadasBusy(false)
+      fagyasEsemenyAllit('idle')
     }
   }
 
@@ -3171,7 +3310,7 @@ export function SzabasTerkepClient({
     const pt = clientToBoardMm(event.clientX, event.clientY, tb0)
     let regiCel: Maradek | null = null
     if (!fromWaiting && fromTabla === ti && tabla) {
-      const rajz = elhelyez(tabla, beallitas)
+      const rajz = elhelyezCached(tabla, beallitas)
       const cells = dragIdk
         .map((id) => rajz.darabok.find((q) => q.id === id))
         .filter(Boolean) as { x: number; y: number; szel: number; mag: number }[]
@@ -3657,7 +3796,7 @@ export function SzabasTerkepClient({
     if (!selectedTabla || !selectedBeallitas || !selectedCsoportok.length) {
       return [] as { id: string; cells: (Maradek & { id: string })[] }[]
     }
-    const rajz = elhelyez(selectedTabla, selectedBeallitas)
+    const rajz = elhelyezCached(selectedTabla, selectedBeallitas)
     return selectedCsoportok
       .map((g) => {
         const cells = g.darabok
@@ -3776,6 +3915,11 @@ export function SzabasTerkepClient({
     )
   }, [materialPanels, edgeMaterials, effectiveCsikok])
 
+  const selectedGyartasiSorok = useMemo(() => {
+    if (!effectiveCsikok || materialPanels.length === 0) return null
+    return buildGyartasiSorok(materialPanels, edgeMaterials, effectiveCsikok)
+  }, [materialPanels, edgeMaterials, effectiveCsikok])
+
   /** Tételszám = munkalap `tetelek()` — kiadás snapshot adat, hiányzó id gyártási sorból. */
   const boardTetelById = useMemo(() => {
     if (
@@ -3788,10 +3932,7 @@ export function SzabasTerkepClient({
     const adat: Record<string, LapDarab> = {
       ...(selectedPlanMaterial.adat ?? {})
     }
-    const gyartasi =
-      effectiveCsikok != null
-        ? buildGyartasiSorok(materialPanels, edgeMaterials, effectiveCsikok)
-        : null
+    const gyartasi = selectedGyartasiSorok
     const ensure = (id: string) => {
       if (adat[id]) return
       if (gyartasi) {
@@ -3839,9 +3980,7 @@ export function SzabasTerkepClient({
     selectedPlanMaterial,
     selectedAnyagTerv,
     selectedBeallitas,
-    effectiveCsikok,
-    materialPanels,
-    edgeMaterials,
+    selectedGyartasiSorok,
     panels
   ])
 
@@ -4417,6 +4556,7 @@ export function SzabasTerkepClient({
           panels={panels}
           edgeMaterials={edgeMaterials}
           csikok={effectiveCsikok}
+          gyartasiSorok={selectedGyartasiSorok}
           eltehetoMin={eltehetoMin}
           selectedTerv={selectedAnyagTerv?.tablak ?? null}
           selectedBeallitas={selectedBeallitas}
@@ -4586,6 +4726,7 @@ export function SzabasTerkepClient({
                 beallitas={selectedBeallitas}
                 edgeMaterials={edgeMaterials}
                 csikok={effectiveCsikok}
+                gyartasiSorok={selectedGyartasiSorok}
                 eltehetoMin={eltehetoMin}
                 tetelById={boardTetelById}
                 onPieceDragStart={
@@ -5309,13 +5450,8 @@ export function SzabasTerkepClient({
           quoteId={quoteId}
           orderNumber={orderLabel}
           machines={assignMachines}
-          existing={{
-            // Csak a quote tényleges gyártógépe — NE a topbar machineId
-            // (az isEdit-et true-ra állítaná, és kihagyná a Turinova pipeline-t).
-            productionMachineId: productionMachineId ?? null,
-            productionDate: productionDate ?? null,
-            barcode: barcode ?? null
-          }}
+          existing={assignExisting}
+          screenMachineId={machineId}
           turinovaOnly={quoteStatus === 'ordered'}
           prefetchedSuggestion={suggestPrefetch}
           turinovaSubmit={
@@ -5325,6 +5461,7 @@ export function SzabasTerkepClient({
           }
           onSuccess={() => {
             setAssignOpen(false)
+            fagyasEsemenyAllit('frissites')
             router.refresh()
           }}
         />

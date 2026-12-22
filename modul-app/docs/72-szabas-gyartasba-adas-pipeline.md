@@ -33,7 +33,7 @@ Ha a tételek tényleg változtak: a sávban és a primary helyén **Optimalizá
 
 ## 3. Turinova pipeline (`ordered` → `in_production`)
 
-Dialógus: meglévő **L1c javasló** (gép + nap + várható kész). Nap default **nem ma** — legkorábbi következő munkanap; aznapi = `same_day_override`. Gép előtöltés = topbar gép.
+Dialógus: meglévő **L1c javasló** (nap + várható kész). Nap default **nem ma** — legkorábbi következő munkanap; aznapi = `same_day_override`. Gép előtöltés = topbar gép. Az L1c a gépet megnyitáskor nem írja felül; ha más gépet javasol, a sávban **Javaslat: {gép}** és **Javaslat átvétele**. **Új javaslat** továbbra is átállíthatja a gépet.
 
 ### DB (atomi — együtt siker / együtt bukás)
 
@@ -55,7 +55,11 @@ Ha a DB-pipeline **bármely** lépése hibázik: **nincs új kiadás-snapshot**,
 4. Kiküldés a **kiadott gép** mappájába — **kézi gépnél kihagyva**. A mappaengedély a kattintáskor, sorban indul (program, majd lista). A programok és a listák legfeljebb 5-ösével íródnak; a lista csak akkor, ha minden program visszaolvasása sikerült. Eltérő létező fájlnál egy fájl sem íródik ki. Hiba / ZIP → `in_production` + **„Nincs gépre küldve”** amíg nincs sikeres `gepre_kuldve_*`  
 5. Munkalap nyomtatás (dátum már megvan → nincs „nincs gyártás napja” confirm)
 
-Prepare: a fingerprint-ellenőrzéshez a mostani tételeket mindig beolvassa. Ha a plan már embedelt, utána csak a gyártás napját írja be. A DB hívás fetch (`/api/quotes/cutting-plan`), nem Server Action — a lap nem frissül a mappaírás közben. `router.refresh()` a pipeline végén. A képernyő gépe a sikeres kiadás után vált a dialógus gépére, nem előtte.
+Prepare: a fingerprint-ellenőrzéshez a mostani tételeket mindig beolvassa. Ha a plan már embedelt, utána csak a gyártás napját írja be. A DB hívás fetch (`/api/quotes/cutting-plan`), nem Server Action — a lap nem frissül a mappaírás közben. Sikeres gyártásba adás után **egy** `router.refresh()` a dialógus `onSuccess`-ében; a pipeline maga nem frissít másodszor. A képernyő gépe a sikeres kiadás után vált a dialógus gépére, nem előtte.
+
+Kézi gépnél a mappa-handle betöltése és az engedélykérés kimarad. A mappaengedély / fájlírás időkorlátos, ha a JS szál még fut: lekérdezés 3 s, engedélykérés 60 s, egy fájlművelet 15 s. Időtúllépés után ZIP tartalék, üzenet: „A gép mappája nem érhető el”. Ha a renderer szál maga akad el a File System Access hívásban, az időzítő sem fut — ez a korlát ezt nem oldja.
+
+Gépváltáskor a folyamatban lévő optimalizálás megszakad; elavult válasz nem kerül a vászonra és nem mentődik az új gép tervére.
 
 Gomb előfeltétel = mai gépfájl / Kiküldés tiltások (stale, régi motor, cimke élhiba, …); tooltip indoklással.
 
@@ -141,9 +145,21 @@ Cél (javaslat, mérés után zárolható): M helyi teljes < 4 s; M-share teljes
 
 ---
 
-## 8. Elfogadás
+## 8. Főszál-mérés (Chrome fagyás)
 
-- Turinova `ordered` → térkép → Gyártásba adás (L1c nap) → egy kattintás: kiadás + barcode + munkalap dátummal + (automata) mappa vagy „Nincs gépre küldve” + `in_production`  
+A szabástérkép 200 ms fölötti longtask / long-animation-frame eseményt a konzolra írja: `[fagyas]`. Ugyanez a `localStorage` `turinova-fagyas-log` gyűrűben, utolsó 50. Olvasás: `window.__turinovaFagyasLog()`. Gépváltás ideje: konzol `[fagyas-valtas]` (`terv_betoltve`, `elso_rajz_kesz` ms a váltástól).
+
+A mérés a teljes böngészőfagyást csak akkor rögzíti, ha a szál újra fut. A gyökérok továbbra is a naplóból derül ki, nem ebből a listából előre.
+
+Munkalap nyomtatás: külön ablak, `afterprint` vagy 60 s. A címzár csak a `<title>` elemet figyeli. A nyomtatott logó kisebb (fejléc 600 px, lábléc 300 px); az ajánlat-PDF logója változatlan. Ismétlődő data URL a nyomtatási HTML-ben egy blob címre megy.
+
+A bal sáv táblabélyege akkor rajzol, ha a sor a nézet közelébe kerül. A gyártási sor anyagonként egyszer készül.
+
+---
+
+## 9. Elfogadás
+
+- Turinova `ordered` → térkép → Gyártásba adás (L1c nap) → egy kattintás: kiadás + barcode + munkalap dátummal + (automata) mappa vagy „Nincs gépre küldve” + `in_production`. A dialógus gépe a topbar gépe; rövid munka L1c javaslata (pl. Gyuri) a selectet nem írja felül.  
 - Kézi: nincs mappaírás, nincs téves figyelmeztetés  
 - Korpusz: régi dialógus  
 - Draft: sem Mentés, sem Gyártásba adás  

@@ -20,6 +20,9 @@ export type OptiGabbianiMachine = {
 export const OPTI_GABBIANI_HIANYZIK =
   'Nincs aktív Gabbiani gép. Add hozzá a gyártási gépekhez.'
 
+export const OPTI_GABBIANI_HIANYZIK_PARTNER =
+  'A kapcsolt cégnél nincs aktív Gabbiani gép. Az optimalizáláshoz a cégnek kell ilyen gépet beállítania.'
+
 export function pickDefaultGabbiani<T extends OptiGabbianiMachine>(
   machines: T[]
 ): T | null {

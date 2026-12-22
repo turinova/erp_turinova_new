@@ -21,7 +21,6 @@ import {
   type PieceTooltipInfo
 } from '@/lib/opti/engine/darab-felirat'
 import {
-  elhelyez,
   eltehetoE,
   hatsoSzelE,
   tablaBeallitas,
@@ -29,6 +28,7 @@ import {
   type Maradek,
   type Tabla
 } from '@/lib/opti/engine/szabasterkep'
+import { elhelyezCached } from '@/lib/opti/rajz-cache'
 import {
   buildGyartasiSorok,
   resolveGyartasiSor
@@ -82,6 +82,8 @@ export type SzabasTerkepBoardCanvasProps = {
   edgeMaterials?: OptiEdgeMaterialOption[]
   /** Keskeny-csík szabály — ha megvan, a méret/megjegyzés a gyártási sorból jön. */
   csikok?: CsikBeallitas
+  /** Anyagonként egyszer számolt gyártási sorok — a bélyeg ne építse újra. */
+  gyartasiSorok?: ReturnType<typeof buildGyartasiSorok> | null
   /** Eltehető maradék küszöb (gépprofil). Alap: 250 × 600. */
   eltehetoMin?: EltehetoMin
   /** Mini thumb: no size/name labels. */
@@ -168,6 +170,7 @@ export function SzabasTerkepBoardCanvas({
   beallitas = null,
   edgeMaterials,
   csikok,
+  gyartasiSorok,
   eltehetoMin = ELTEHETO_ALAP,
   compact = false,
   className,
@@ -245,10 +248,12 @@ export function SzabasTerkepBoardCanvas({
 
   const gyartasi = useMemo(
     () =>
-      csikok
-        ? buildGyartasiSorok(materialPanels, edgeMaterials, csikok)
-        : null,
-    [materialPanels, edgeMaterials, csikok]
+      gyartasiSorok !== undefined
+        ? gyartasiSorok
+        : csikok
+          ? buildGyartasiSorok(materialPanels, edgeMaterials, csikok)
+          : null,
+    [gyartasiSorok, materialPanels, edgeMaterials, csikok]
   )
 
   const colorBySize = useMemo(() => {
@@ -274,7 +279,7 @@ export function SzabasTerkepBoardCanvas({
 
   const maradekRajz = useMemo(() => {
     if (!tabla || !beallitas) return null
-    return elhelyez(tabla, beallitas)
+    return elhelyezCached(tabla, beallitas)
   }, [tabla, beallitas])
 
   const labelForId = (id: string, wMm: number, hMm: number) => {

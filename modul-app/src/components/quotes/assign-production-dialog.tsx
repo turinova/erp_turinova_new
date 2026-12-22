@@ -48,6 +48,10 @@ import {
 } from '@/lib/quotes/quote-barcode'
 import { isWorkdayYmd } from '@/lib/orders/late-cutoff'
 import { computeReadyEtaYmd } from '@/lib/quotes/production-eta'
+import {
+  keepScreenMachineOnSuggest,
+  resolveAssignDialogMachineId
+} from '@/lib/quotes/assign-production-machine'
 import { defaultProductionDateIso } from '@/lib/quotes/production-utils'
 import type { SuggestProductionResult } from '@/lib/quotes/suggest-production-action'
 import type { ProductionSuggestion } from '@/lib/quotes/suggest-production'
@@ -85,6 +89,11 @@ type AssignProductionDialogProps = {
   turinovaOnly?: boolean
   /** Page-ready után előtöltött L1c javaslat. */
   prefetchedSuggestion?: SuggestProductionResult | null
+  /**
+   * Szabástérkép topbar gépe. ordered Gyártásba adáskor ez kerül a selectbe;
+   * az L1c javaslat a gépet megnyitáskor nem írja felül.
+   */
+  screenMachineId?: string | null
 }
 
 function formatWeekdayHu(ymd: string): string {
@@ -134,13 +143,17 @@ export function AssignProductionDialog({
   onSuccess,
   turinovaSubmit,
   turinovaOnly = false,
-  prefetchedSuggestion = null
+  prefetchedSuggestion = null,
+  screenMachineId = null
 }: AssignProductionDialogProps) {
   const router = useRouter()
   const cancelRef = useRef<HTMLButtonElement>(null)
   const barcodeRef = useRef<HTMLInputElement>(null)
   const isEdit = Boolean(existing?.productionMachineId)
+  const existingMachineId = existing?.productionMachineId ?? null
+  const existingDate = existing?.productionDate ?? null
   const existingBarcode = normalizeQuoteBarcode(existing?.barcode)
+  const machineIdsKey = machines.map((m) => m.id).join('|')
 
   const [machineId, setMachineId] = useState('')
   const [productionDate, setProductionDate] = useState('')
@@ -187,18 +200,17 @@ export function AssignProductionDialog({
     else if (isTurinovaBarcode(existingBarcode)) setWhere('turinova')
     else setWhere('turinova')
 
+    const ids = machineIdsKey ? machineIdsKey.split('|') : []
+    const initialMachine = resolveAssignDialogMachineId({
+      isEdit,
+      existingMachineId,
+      screenMachineId,
+      machineIds: ids
+    })
+    setMachineId(initialMachine)
     if (isEdit) {
-      setMachineId(
-        existing?.productionMachineId &&
-          machines.some((m) => m.id === existing.productionMachineId)
-          ? existing.productionMachineId
-          : (machines[0]?.id ?? '')
-      )
-      setProductionDate(
-        existing?.productionDate ?? defaultProductionDateIso()
-      )
+      setProductionDate(existingDate ?? defaultProductionDateIso())
     } else {
-      setMachineId(machines[0]?.id ?? '')
       setProductionDate(defaultProductionDateIso())
     }
 
@@ -209,7 +221,8 @@ export function AssignProductionDialog({
       setMaxKiadas(r.maxKiadas)
     })
 
-    if (!isEdit && machines.length > 0) {
+    if (!isEdit && ids.length > 0) {
+      const keepScreen = keepScreenMachineOnSuggest(screenMachineId, ids)
       const applyResult = (result: SuggestProductionResult) => {
         if (cancelled) return
         setSuggestLoading(false)
@@ -225,7 +238,7 @@ export function AssignProductionDialog({
         }
         const s = result.suggestion
         setSuggestion(s)
-        if (machines.some((m) => m.id === s.machineId)) {
+        if (!keepScreen && ids.includes(s.machineId)) {
           setMachineId(s.machineId)
         }
         setProductionDate(s.productionDate)
@@ -243,7 +256,17 @@ export function AssignProductionDialog({
     return () => {
       cancelled = true
     }
-  }, [open, existing, machines, quoteId, isEdit, existingBarcode, turinovaOnly])
+  }, [
+    open,
+    existingMachineId,
+    existingDate,
+    machineIdsKey,
+    quoteId,
+    isEdit,
+    existingBarcode,
+    turinovaOnly,
+    screenMachineId
+  ])
 
   useEffect(() => {
     if (!open || isEdit || dirty) return
@@ -262,14 +285,24 @@ export function AssignProductionDialog({
       return
     }
     const s = prefetchedSuggestion.suggestion
+    const ids = machineIdsKey ? machineIdsKey.split('|') : []
+    const keepScreen = keepScreenMachineOnSuggest(screenMachineId, ids)
     setSuggestLoading(false)
     setSuggestion(s)
-    if (machines.some((m) => m.id === s.machineId)) {
+    if (!keepScreen && ids.includes(s.machineId)) {
       setMachineId(s.machineId)
     }
     setProductionDate(s.productionDate)
     setDirty(false)
-  }, [open, isEdit, dirty, prefetchedSuggestion, suggestion, machines])
+  }, [
+    open,
+    isEdit,
+    dirty,
+    prefetchedSuggestion,
+    suggestion,
+    machineIdsKey,
+    screenMachineId
+  ])
 
   // Hol készül? alapérték a KIVÁLASZTOTT gépre (ha a user még nem nyúlt hozzá).
   // turinovaOnly (szabástérkép): soha ne ugorjon Korpuszra — pl. Gyuri, ha nincs
@@ -474,6 +507,9 @@ export function AssignProductionDialog({
   const chipKey =
     machineId || suggestion?.machineId || suggestion?.machineName || ''
   const chipName = selectedMachineName ?? suggestion?.machineName ?? ''
+  const suggestionDiffers = Boolean(
+    suggestion && machineId && suggestion.machineId !== machineId
+  )
 
   return (
     <>
@@ -548,6 +584,11 @@ export function AssignProductionDialog({
                       {dirty ? (
                         <StatusBadge tone="warning">Módosítva</StatusBadge>
                       ) : null}
+                      {suggestionDiffers ? (
+                        <span className="text-hint text-ink-muted">
+                          Javaslat: {suggestion?.machineName}
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="ml-auto flex items-center gap-3">
@@ -575,9 +616,9 @@ export function AssignProductionDialog({
                       ) : null}
                     </div>
 
-                    {dirty || isEdit ? (
+                    {dirty || isEdit || suggestionDiffers ? (
                       <div className="flex w-full justify-end gap-1">
-                        {dirty ? (
+                        {dirty || suggestionDiffers ? (
                           <Button
                             type="button"
                             variant="ghost"
@@ -586,7 +627,7 @@ export function AssignProductionDialog({
                             onClick={applySuggestion}
                           >
                             <Undo2 className="size-3.5" aria-hidden />
-                            Javaslat vissza
+                            Javaslat átvétele
                           </Button>
                         ) : null}
                         {isEdit ? (

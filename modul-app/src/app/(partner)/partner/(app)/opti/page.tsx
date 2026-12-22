@@ -102,15 +102,19 @@ export default async function PartnerOptiPage({
           .is('deleted_at', null),
         getWorkshopSettings(supabase, tenantId)
       ])
-      sheetMaterials = sheets
-      edgeMaterials = edges
-      cuttingFee = toOptiCuttingFeeConfig(feeRow)
-      savosProfile = optiGabbianiProfile(
-        machineRows.data ?? [],
-        workshopToCsikok(workshop)
-      )
+      if (machineRows.error) {
+        loadError = 'A gyártógépek nem olvashatók.'
+      } else {
+        sheetMaterials = sheets
+        edgeMaterials = edges
+        cuttingFee = toOptiCuttingFeeConfig(feeRow)
+        savosProfile = optiGabbianiProfile(
+          machineRows.data ?? [],
+          workshopToCsikok(workshop)
+        )
+      }
 
-      if (quoteId) {
+      if (quoteId && !loadError) {
         const edit = await getQuoteForOptiEdit(
           supabase,
           tenantId,

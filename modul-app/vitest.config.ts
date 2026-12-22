@@ -23,6 +23,9 @@ export default defineConfig({
       'src/lib/opti/machine-folder-send.test.ts',
       'src/lib/opti/szabas-cimke.test.ts',
       'src/lib/opti/print-html.test.ts',
+      'src/lib/opti/print-logo.test.ts',
+      'src/lib/opti/rajz-cache.test.ts',
+      'src/lib/quotes/szabas-fagyas-log.test.ts',
       'src/lib/opti/gepfajl-nev.test.ts',
       'src/lib/opti/cutting-plan-hash.test.ts',
       'src/lib/opti/cutting-plan-validate.test.ts',
@@ -39,7 +42,8 @@ export default defineConfig({
       'src/lib/safe-filename.test.ts',
       'src/lib/quotes/pdf-filename.test.ts',
       'src/lib/quotes/szabas-terkep-design.test.ts',
-      'src/lib/quotes/szabas-default-machine.test.ts'
+      'src/lib/quotes/szabas-default-machine.test.ts',
+      'src/lib/quotes/assign-production-machine.test.ts'
     ],
     exclude: ['**/._*', '**/node_modules/**']
   },

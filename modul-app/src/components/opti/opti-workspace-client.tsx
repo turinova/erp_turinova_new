@@ -36,8 +36,15 @@ import {
   summarizeOptimizeResults,
   type OptiRunResult
 } from '@/lib/opti/build-optimize-request'
-import type { CutMachineProfile } from '@/lib/opti/machine-profile'
-import { OPTI_GABBIANI_HIANYZIK } from '@/lib/opti/opti-gabbiani'
+import {
+  eltehetoMinFromProfile,
+  type CutMachineProfile
+} from '@/lib/opti/machine-profile'
+import { ELTEHETO_ALAP } from '@/lib/quotes/szabas-terkep-design'
+import {
+  OPTI_GABBIANI_HIANYZIK,
+  OPTI_GABBIANI_HIANYZIK_PARTNER
+} from '@/lib/opti/opti-gabbiani'
 import {
   clearOptiSession,
   readOptiSession,
@@ -1131,7 +1138,9 @@ export function OptiWorkspaceClient({
     setOptiError(null)
     try {
       if (!savosProfile) {
-        setOptiError(OPTI_GABBIANI_HIANYZIK)
+        setOptiError(
+          isPartner ? OPTI_GABBIANI_HIANYZIK_PARTNER : OPTI_GABBIANI_HIANYZIK
+        )
         return
       }
       const body = buildSavosOptimizeRequest(
@@ -1790,6 +1799,14 @@ export function OptiWorkspaceClient({
           <OptiResultsStrip
             result={optiResult}
             sheetMaterials={allSheetMaterials}
+            panels={panels}
+            edgeMaterials={edgeMaterials}
+            csikok={savosProfile?.csikok}
+            eltehetoMin={
+              savosProfile
+                ? eltehetoMinFromProfile(savosProfile)
+                : ELTEHETO_ALAP
+            }
           />
           {isPartner ? (
             <p

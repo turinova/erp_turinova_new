@@ -14,6 +14,8 @@ import {
   warnFolderChoice,
   writeExportFilesToDirs,
   poolban,
+  withFsaTimeout,
+  MAPPA_ELERHETETLEN,
   type DirAdapter
 } from '@/lib/opti/machine-folder-send'
 
@@ -279,6 +281,19 @@ describe('writeExportFilesToDirs – párhuzamos írás', () => {
     expect(program.files.has('p0.xPrg')).toBe(false)
     expect(program.files.has('p2.xPrg')).toBe(false)
     expect(list.files.size).toBe(0)
+  })
+})
+
+describe('withFsaTimeout', () => {
+  it('időben kész: az eredmény megjön', async () => {
+    await expect(withFsaTimeout(Promise.resolve(7), 50)).resolves.toBe(7)
+  })
+
+  it('lassú művelet: MAPPA_ELERHETETLEN', async () => {
+    const slow = new Promise<number>((resolve) => {
+      setTimeout(() => resolve(1), 40)
+    })
+    await expect(withFsaTimeout(slow, 5)).rejects.toThrow(MAPPA_ELERHETETLEN)
   })
 })
 

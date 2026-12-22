@@ -5,7 +5,11 @@
  * A Cursor / IDE böngésző a szülő tabhoz gyakran „ — erp_turinova_new”
  * toldalékot tesz — ezért nem a szülő iframe-re támaszkodunk, hanem
  * sync window.open + title lock a print alatt.
+ *
+ * A hívó az afterprint-ig vár. Tartalék: 60 s.
  */
+
+import { adatUrlBolBlobSrc } from '@/lib/opti/print-logo'
 
 function waitForImages(doc: Document): Promise<void> {
   const imgs = Array.from(doc.images)
@@ -60,18 +64,51 @@ function forceDocumentTitle(doc: Document, title: string): () => void {
     if (el && el.textContent !== title) el.textContent = title
   }
   apply()
-  const root = doc.documentElement
-  if (!root || typeof MutationObserver === 'undefined') {
+  if (typeof MutationObserver === 'undefined') {
     return () => undefined
   }
   const obs = new MutationObserver(() => apply())
-  obs.observe(root, {
-    subtree: true,
-    childList: true,
-    characterData: true
-  })
+  const titleEl = doc.querySelector('title')
+  if (titleEl) {
+    obs.observe(titleEl, { characterData: true, childList: true, subtree: true })
+  }
+  if (doc.head) {
+    obs.observe(doc.head, { childList: true })
+  }
   return () => obs.disconnect()
 }
+
+function waitForPrintEnd(
+  targets: Array<Window | null | undefined>,
+  timeoutMs: number
+): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      for (const w of targets) {
+        try {
+          w?.removeEventListener('afterprint', finish)
+        } catch {
+          /* ignore */
+        }
+      }
+      window.clearTimeout(timer)
+      resolve()
+    }
+    for (const w of targets) {
+      try {
+        w?.addEventListener('afterprint', finish)
+      } catch {
+        /* ignore */
+      }
+    }
+    const timer = window.setTimeout(finish, timeoutMs)
+  })
+}
+
+const PRINT_FALLBACK_MS = 60_000
 
 export async function printHtmlDocument(
   html: string,
@@ -80,6 +117,7 @@ export async function printHtmlDocument(
   if (typeof document === 'undefined' || typeof window === 'undefined') return
   const fileTitle = stripPrintTitleSuffix(resolvePrintTitle(opts))
   const prevParentTitle = document.title
+  const prepared = adatUrlBolBlobSrc(html)
 
   // Sync open — await előtt, különben popup blocker.
   const popup = window.open('about:blank', '_blank')
@@ -99,85 +137,66 @@ export async function printHtmlDocument(
     }
   }
 
-  if (popup) {
-    try {
-      popup.document.open()
-      popup.document.write(html)
-      popup.document.close()
-      const unlockPopup = forceDocumentTitle(popup.document, fileTitle)
-      await waitForImages(popup.document)
-      await new Promise((r) => setTimeout(r, 50))
-      forceDocumentTitle(popup.document, fileTitle)
-
-      const onAfter = () => {
-        restoreParent()
-        cleanupPopup(popup, unlockPopup)
-        popup.removeEventListener('afterprint', onAfter)
-        window.removeEventListener('afterprint', onAfter)
-      }
-      popup.addEventListener('afterprint', onAfter)
-      window.addEventListener('afterprint', onAfter)
-
-      popup.focus()
-      popup.print()
-
-      window.setTimeout(() => {
-        restoreParent()
-        cleanupPopup(popup, unlockPopup)
-      }, 1000)
-      return
-    } catch (e) {
+  try {
+    if (popup) {
       try {
-        popup.close()
-      } catch {
-        /* ignore */
+        popup.document.open()
+        popup.document.write(prepared.html)
+        popup.document.close()
+        const unlockPopup = forceDocumentTitle(popup.document, fileTitle)
+        await waitForImages(popup.document)
+        await new Promise((r) => setTimeout(r, 50))
+        forceDocumentTitle(popup.document, fileTitle)
+
+        const printed = waitForPrintEnd([popup, window], PRINT_FALLBACK_MS)
+        popup.focus()
+        popup.print()
+        await printed
+        restoreParent()
+        cleanupPopup(popup, unlockPopup)
+        return
+      } catch (e) {
+        try {
+          popup.close()
+        } catch {
+          /* ignore */
+        }
+        console.error(
+          '[printHtmlDocument] popup print failed, iframe fallback',
+          e
+        )
       }
-      console.error('[printHtmlDocument] popup print failed, iframe fallback', e)
     }
-  }
 
-  // Fallback: rejtett iframe (ha a popup blokkolva van)
-  const iframe = document.createElement('iframe')
-  iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.cssText =
-    'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none'
-  document.body.appendChild(iframe)
-  const doc = iframe.contentDocument
-  const win = iframe.contentWindow
-  if (!doc || !win) {
-    iframe.remove()
-    restoreParent()
-    throw new Error('A nyomtatási keret nem nyílt meg.')
-  }
-  doc.open()
-  doc.write(html)
-  doc.close()
-  await waitForImages(doc)
-  await new Promise((r) => setTimeout(r, 50))
+    const iframe = document.createElement('iframe')
+    iframe.setAttribute('aria-hidden', 'true')
+    iframe.style.cssText =
+      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none'
+    document.body.appendChild(iframe)
+    const doc = iframe.contentDocument
+    const win = iframe.contentWindow
+    if (!doc || !win) {
+      iframe.remove()
+      restoreParent()
+      throw new Error('A nyomtatási keret nem nyílt meg.')
+    }
+    doc.open()
+    doc.write(prepared.html)
+    doc.close()
+    await waitForImages(doc)
+    await new Promise((r) => setTimeout(r, 50))
 
-  const unlockIframe = forceDocumentTitle(doc, fileTitle)
-  forceDocumentTitle(document, fileTitle)
+    const unlockIframe = forceDocumentTitle(doc, fileTitle)
+    forceDocumentTitle(document, fileTitle)
 
-  const onAfterPrint = () => {
-    restoreParent()
-    unlockIframe()
-    win.removeEventListener('afterprint', onAfterPrint)
-    window.removeEventListener('afterprint', onAfterPrint)
-  }
-  win.addEventListener('afterprint', onAfterPrint)
-  window.addEventListener('afterprint', onAfterPrint)
-
-  win.focus()
-  win.print()
-
-  window.setTimeout(() => {
-    restoreParent()
-    unlockIframe()
-  }, 1000)
-
-  window.setTimeout(() => {
+    const printed = waitForPrintEnd([win, window], PRINT_FALLBACK_MS)
+    win.focus()
+    win.print()
+    await printed
     restoreParent()
     unlockIframe()
     iframe.remove()
-  }, 60_000)
+  } finally {
+    prepared.revoke()
+  }
 }
